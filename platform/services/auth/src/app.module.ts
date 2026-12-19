@@ -1,0 +1,23 @@
+import { Module } from '@nestjs/common';
+import { AuthController } from './auth.controller';
+import { AuthRateLimitGuard } from './auth-rate-limit.guard';
+import { AuthRateLimitService } from './auth-rate-limit.service';
+import { AuthService } from './auth.service';
+import { BillingController } from './billing.controller';
+import { BillingService } from './billing.service';
+import { DatabaseService } from './database.service';
+import { HealthController } from './health.controller';
+import { TokenService } from './token.service';
+
+@Module({
+  controllers: [AuthController, BillingController, HealthController],
+  providers: [
+    AuthService,
+    AuthRateLimitGuard,
+    AuthRateLimitService,
+    BillingService,
+    DatabaseService,
+    TokenService,
+  ],
+})
+export class AppModule {}

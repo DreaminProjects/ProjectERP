@@ -1,0 +1,1078 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import * as argon2 from 'argon2';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import type { PoolClient } from 'pg';
+import {
+  calculateDiscount,
+  compareDecimalAmounts,
+  isBillingFeature,
+  isDecimalAmount,
+  matchesReceiptType,
+  type DiscountType,
+} from './billing';
+import { DatabaseService } from './database.service';
+import { TokenService } from './token.service';
+
+const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
+const REFRESH_TOKEN_TTL_MILLISECONDS = 7 * 24 * 60 * 60 * 1000;
+const TRIAL_LENGTH_DAYS = 15;
+const RECEIPT_MAX_BYTES = 5 * 1024 * 1024;
+const dummyPasswordHash = argon2.hash(randomBytes(32).toString('base64url'), {
+  type: argon2.argon2id,
+  memoryCost: 19456,
+  timeCost: 2,
+  parallelism: 1,
+});
+
+export interface TrialRequestInput {
+  companyName: string;
+  companyDomain?: string;
+  businessType: 'furniture' | 'tiles_marble' | 'hardware';
+  location: string;
+  expectedMonthlySalesNpr?: string;
+  ownerEmail: string;
+  ownerName: string;
+  planCode: string;
+}
+
+export interface ReceiptInput {
+  transactionReference: string;
+  receiptContentType: 'image/jpeg' | 'image/png' | 'application/pdf';
+  receiptFileName: string;
+  receiptBase64: string;
+}
+
+interface TenantActor {
+  userId: string;
+  tenantId: string;
+  role: string;
+}
+
+@Injectable()
+export class BillingService {
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly tokens: TokenService,
+  ) {}
+
+  async listPlans(): Promise<unknown[]> {
+    const result = await this.database.pool.query<{
+      code: string;
+      name: string;
+      monthly_price_npr: string;
+      max_users: number;
+      features: unknown;
+    }>(
+      `SELECT p.code, p.name, p.monthly_price_npr, p.max_users,
+              COALESCE(
+                jsonb_agg(jsonb_build_object('code', f.code, 'name', f.name, 'category', f.category)
+                  ORDER BY f.category, f.name) FILTER (WHERE pf.enabled),
+                '[]'::jsonb
+              ) AS features
+       FROM billing_plans p
+       LEFT JOIN billing_plan_features pf ON pf.plan_id = p.id
+       LEFT JOIN billing_features f ON f.code = pf.feature_code
+       WHERE p.active
+       GROUP BY p.id
+       ORDER BY p.monthly_price_npr`,
+    );
+    return result.rows;
+  }
+
+  async submitTrialRequest(input: TrialRequestInput): Promise<{ id: string; status: 'pending' }> {
+    const plan = await this.database.pool.query<{ id: string }>(
+      'SELECT id FROM billing_plans WHERE code = $1 AND active',
+      [input.planCode],
+    );
+    if (!plan.rows[0]) {
+      throw new BadRequestException('Select an available plan.');
+    }
+
+    const id = randomUUID();
+    await this.database.pool.query(
+      `INSERT INTO trial_requests (
+         id, company_name, company_domain, business_type, location,
+         expected_monthly_sales_npr, owner_email, owner_name, selected_plan_id
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [
+        id,
+        input.companyName.trim(),
+        normalizeDomain(input.companyDomain),
+        input.businessType,
+        input.location.trim(),
+        input.expectedMonthlySalesNpr ?? null,
+        input.ownerEmail.trim().toLowerCase(),
+        input.ownerName.trim(),
+        plan.rows[0].id,
+      ],
+    );
+
+    return { id, status: 'pending' };
+  }
+
+  async loginPlatformAdmin(email: string, password: string): Promise<{
+    accessToken: string;
+    refreshToken: string;
+    expiresIn: number;
+    admin: { id: string; email: string; displayName: string };
+  }> {
+    const result = await this.database.pool.query<{
+      id: string;
+      email: string;
+      display_name: string;
+      password_hash: string;
+      status: string;
+    }>(
+      `SELECT id, email, display_name, password_hash, status
+       FROM platform_admins
+       WHERE email = $1`,
+      [email.trim().toLowerCase()],
+    );
+    const admin = result.rows[0];
+    const valid = await argon2.verify(admin?.password_hash ?? await dummyPasswordHash, password);
+    if (!admin || admin.status !== 'active' || !valid) {
+      throw new UnauthorizedException('Invalid administrator credentials.');
+    }
+
+    const refreshToken = randomBytes(32).toString('base64url');
+    await this.database.pool.query(
+      `INSERT INTO platform_admin_sessions (id, admin_id, family_id, token_hash, expires_at)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [
+        randomUUID(),
+        admin.id,
+        randomUUID(),
+        hashToken(refreshToken),
+        new Date(Date.now() + REFRESH_TOKEN_TTL_MILLISECONDS),
+      ],
+    );
+    await this.database.pool.query(
+      'UPDATE platform_admins SET last_login_at = now() WHERE id = $1',
+      [admin.id],
+    );
+
+    return {
+      accessToken: await this.tokens.createPlatformAdminAccessToken(admin.id),
+      refreshToken,
+      expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+      admin: { id: admin.id, email: admin.email, displayName: admin.display_name },
+    };
+  }
+
+  async refreshPlatformAdmin(refreshToken: string): Promise<{
+    accessToken: string;
+    refreshToken: string;
+    expiresIn: number;
+    admin: { id: string; email: string; displayName: string };
+  }> {
+    const client = await this.database.pool.connect();
+    let admin: { id: string; email: string; display_name: string } | undefined;
+    let replacement: string | undefined;
+    let denied = false;
+    try {
+      await client.query('BEGIN');
+      const result = await client.query<{
+        id: string;
+        family_id: string;
+        admin_id: string;
+        expires_at: Date;
+        revoked_at: Date | null;
+        status: string;
+        email: string;
+        display_name: string;
+      }>(
+        `SELECT s.id, s.family_id, s.admin_id, s.expires_at, s.revoked_at,
+                a.status, a.email, a.display_name
+         FROM platform_admin_sessions s
+         JOIN platform_admins a ON a.id = s.admin_id
+         WHERE s.token_hash = $1
+         FOR UPDATE OF s`,
+        [hashToken(refreshToken)],
+      );
+      const session = result.rows[0];
+      if (!session) {
+        denied = true;
+      } else if (session.revoked_at) {
+        await client.query(
+          `UPDATE platform_admin_sessions
+           SET revoked_at = COALESCE(revoked_at, now())
+           WHERE family_id = $1`,
+          [session.family_id],
+        );
+        denied = true;
+      } else if (session.expires_at.getTime() <= Date.now() || session.status !== 'active') {
+        await client.query('UPDATE platform_admin_sessions SET revoked_at = now() WHERE id = $1', [session.id]);
+        denied = true;
+      } else {
+        admin = { id: session.admin_id, email: session.email, display_name: session.display_name };
+        replacement = randomBytes(32).toString('base64url');
+        const replacementId = randomUUID();
+        await client.query(
+          `INSERT INTO platform_admin_sessions (id, admin_id, family_id, token_hash, expires_at)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [
+            replacementId,
+            session.admin_id,
+            session.family_id,
+            hashToken(replacement),
+            new Date(Date.now() + REFRESH_TOKEN_TTL_MILLISECONDS),
+          ],
+        );
+        await client.query(
+          `UPDATE platform_admin_sessions
+           SET revoked_at = now(), replaced_by = $2
+           WHERE id = $1`,
+          [session.id, replacementId],
+        );
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+        console.error('Failed to roll back administrator refresh rotation:', rollbackError);
+      });
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    if (denied || !admin || !replacement) {
+      throw new UnauthorizedException('Invalid administrator refresh token.');
+    }
+    return {
+      accessToken: await this.tokens.createPlatformAdminAccessToken(admin.id),
+      refreshToken: replacement,
+      expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+      admin: { id: admin.id, email: admin.email, displayName: admin.display_name },
+    };
+  }
+
+  async logoutPlatformAdmin(refreshToken: string): Promise<void> {
+    await this.database.pool.query(
+      'UPDATE platform_admin_sessions SET revoked_at = COALESCE(revoked_at, now()) WHERE token_hash = $1',
+      [hashToken(refreshToken)],
+    );
+  }
+
+  async requirePlatformAdmin(authorization: string | undefined): Promise<string> {
+    const token = readBearerToken(authorization);
+    let payload: Record<string, unknown>;
+    try {
+      payload = await this.tokens.verifyAccessToken(token);
+    } catch {
+      throw new UnauthorizedException('Administrator sign-in is required.');
+    }
+    if (
+      payload.role !== 'platform_admin' ||
+      payload.tokenType !== 'platform_admin' ||
+      typeof payload.sub !== 'string'
+    ) {
+      throw new UnauthorizedException('Administrator sign-in is required.');
+    }
+    const result = await this.database.pool.query(
+      `SELECT 1 FROM platform_admins
+       WHERE id = $1 AND status = 'active'`,
+      [payload.sub],
+    );
+    if (!result.rows[0]) {
+      throw new UnauthorizedException('Administrator account is unavailable.');
+    }
+    return payload.sub;
+  }
+
+  async requireTenantOwner(authorization: string | undefined): Promise<TenantActor> {
+    const token = readBearerToken(authorization);
+    let payload: Record<string, unknown>;
+    try {
+      payload = await this.tokens.verifyAccessToken(token);
+    } catch {
+      throw new UnauthorizedException('Sign-in is required.');
+    }
+    if (
+      typeof payload.sub !== 'string' ||
+      typeof payload.tid !== 'string' ||
+      payload.role !== 'owner'
+    ) {
+      throw new UnauthorizedException('An owner sign-in is required.');
+    }
+    const result = await this.database.pool.query<{ id: string }>(
+      `SELECT u.id
+       FROM users u
+       JOIN tenants t ON t.id = u.tenant_id
+       WHERE u.id = $1 AND u.tenant_id = $2
+         AND u.role = 'owner' AND u.status = 'active' AND t.status = 'active'`,
+      [payload.sub, payload.tid],
+    );
+    if (!result.rows[0]) {
+      throw new UnauthorizedException('Owner account is unavailable.');
+    }
+    return { userId: payload.sub, tenantId: payload.tid, role: 'owner' };
+  }
+
+  async getAdminDashboard(): Promise<{
+    totalClients: number;
+    pendingTrials: number;
+    activeTrials: number;
+    expiredTrials: number;
+    activeSubscriptions: number;
+    pendingPayments: number;
+  }> {
+    const result = await this.database.pool.query<{
+      total_clients: string;
+      pending_trials: string;
+      active_trials: string;
+      expired_trials: string;
+      active_subscriptions: string;
+      pending_payments: string;
+    }>(
+      `SELECT
+         (SELECT count(*) FROM tenants) AS total_clients,
+         (SELECT count(*) FROM trial_requests WHERE status = 'pending') AS pending_trials,
+         (SELECT count(*) FROM tenant_subscriptions
+          WHERE status = 'trialing' AND trial_ends_at > now()) AS active_trials,
+         (SELECT count(*) FROM tenant_subscriptions
+          WHERE status = 'expired' OR (status = 'trialing' AND trial_ends_at <= now())) AS expired_trials,
+         (SELECT count(*) FROM tenant_subscriptions
+          WHERE status = 'active' AND period_ends_at > now()) AS active_subscriptions,
+         (SELECT count(*) FROM subscription_payments WHERE status = 'pending') AS pending_payments`,
+    );
+    const row = result.rows[0];
+    return {
+      totalClients: Number(row.total_clients),
+      pendingTrials: Number(row.pending_trials),
+      activeTrials: Number(row.active_trials),
+      expiredTrials: Number(row.expired_trials),
+      activeSubscriptions: Number(row.active_subscriptions),
+      pendingPayments: Number(row.pending_payments),
+    };
+  }
+
+  async listAdminPlans(): Promise<unknown[]> {
+    const result = await this.database.pool.query(
+      `SELECT p.code, p.name, p.monthly_price_npr, p.max_users, p.active,
+              COALESCE(
+                jsonb_agg(jsonb_build_object(
+                  'code', f.code, 'name', f.name, 'description', f.description,
+                  'category', f.category, 'enabled', COALESCE(pf.enabled, false)
+                ) ORDER BY f.category, f.name),
+                '[]'::jsonb
+              ) AS features
+       FROM billing_plans p
+       CROSS JOIN billing_features f
+       LEFT JOIN billing_plan_features pf
+         ON pf.plan_id = p.id AND pf.feature_code = f.code
+       GROUP BY p.id
+       ORDER BY p.monthly_price_npr`,
+    );
+    return result.rows;
+  }
+
+  async updatePlan(
+    code: string,
+    input: { monthlyPriceNpr: string; maxUsers: number; enabledFeatures: string[] },
+    adminId: string,
+  ): Promise<void> {
+    if (!isDecimalAmount(input.monthlyPriceNpr) || !Number.isInteger(input.maxUsers) || input.maxUsers < 1) {
+      throw new BadRequestException('Enter a valid monthly price and user limit.');
+    }
+    if (
+      new Set(input.enabledFeatures).size !== input.enabledFeatures.length ||
+      !input.enabledFeatures.every(isBillingFeature)
+    ) {
+      throw new BadRequestException('The feature selection contains an unsupported feature.');
+    }
+    const client = await this.database.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query<{ id: string }>(
+        'UPDATE billing_plans SET monthly_price_npr = $2, max_users = $3, updated_at = now() WHERE code = $1 RETURNING id',
+        [code, input.monthlyPriceNpr, input.maxUsers],
+      );
+      const planId = result.rows[0]?.id;
+      if (!planId) {
+        throw new NotFoundException('Plan not found.');
+      }
+      await client.query(
+        `UPDATE billing_plan_features SET enabled = false WHERE plan_id = $1`,
+        [planId],
+      );
+      if (input.enabledFeatures.length > 0) {
+        await client.query(
+          `UPDATE billing_plan_features SET enabled = true
+           WHERE plan_id = $1 AND feature_code = ANY($2::text[])`,
+          [planId, input.enabledFeatures],
+        );
+      }
+      await writeAudit(client, adminId, 'plan_updated', 'billing_plan', planId, {
+        monthlyPriceNpr: input.monthlyPriceNpr,
+        maxUsers: input.maxUsers,
+        enabledFeatures: input.enabledFeatures,
+      });
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+        console.error('Failed to roll back plan update:', rollbackError);
+      });
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async listTrialRequests(): Promise<unknown[]> {
+    const result = await this.database.pool.query(
+      `SELECT r.id, r.company_name, r.company_domain, r.business_type, r.location,
+              r.expected_monthly_sales_npr, r.owner_email, r.owner_name, r.status,
+              r.submitted_at, p.code AS plan_code, p.name AS plan_name,
+              p.monthly_price_npr
+       FROM trial_requests r
+       JOIN billing_plans p ON p.id = r.selected_plan_id
+       ORDER BY (r.status = 'pending') DESC, r.submitted_at DESC`,
+    );
+    return result.rows;
+  }
+
+  async decideTrialRequest(
+    requestId: string,
+    decision: 'approve' | 'reject',
+    reason: string | undefined,
+    adminId: string,
+  ): Promise<{ status: string; activationPath?: string; tenantSlug?: string; deliveryStatus?: string }> {
+    const client = await this.database.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query<{
+        id: string;
+        company_name: string;
+        business_type: 'furniture' | 'tiles_marble' | 'hardware';
+        owner_email: string;
+        owner_name: string;
+        selected_plan_id: string;
+        plan_code: string;
+        monthly_price_npr: string;
+      }>(
+        `SELECT r.id, r.company_name, r.business_type, r.owner_email, r.owner_name,
+                r.selected_plan_id, p.code AS plan_code, p.monthly_price_npr
+         FROM trial_requests r
+         JOIN billing_plans p ON p.id = r.selected_plan_id
+         WHERE r.id = $1 AND r.status = 'pending'
+         FOR UPDATE OF r`,
+        [requestId],
+      );
+      const trialRequest = result.rows[0];
+      if (!trialRequest) {
+        throw new NotFoundException('Pending trial request not found.');
+      }
+
+      if (decision === 'reject') {
+        const rejectionReason = reason?.trim() ?? '';
+        if (rejectionReason.length < 2 || rejectionReason.length > 500) {
+          throw new BadRequestException('Provide a rejection reason between 2 and 500 characters.');
+        }
+        await client.query(
+          `UPDATE trial_requests
+           SET status = 'rejected', decided_at = now(), decided_by = $2, rejection_reason = $3
+           WHERE id = $1`,
+          [requestId, adminId, rejectionReason],
+        );
+        await writeAudit(client, adminId, 'trial_rejected', 'trial_request', requestId, {
+          reason: rejectionReason,
+        });
+        await client.query('COMMIT');
+        return { status: 'rejected' };
+      }
+
+      const tenantId = randomUUID();
+      const userId = randomUUID();
+      const subscriptionId = randomUUID();
+      const inviteId = randomUUID();
+      const inviteToken = randomBytes(32).toString('base64url');
+      const slug = await createUniqueTenantSlug(client, trialRequest.company_name);
+      const unusablePasswordHash = await argon2.hash(randomBytes(48).toString('base64url'), {
+        type: argon2.argon2id,
+        memoryCost: 19456,
+        timeCost: 2,
+        parallelism: 1,
+      });
+
+      await client.query(
+        `INSERT INTO tenants (id, name, slug, business_type)
+         VALUES ($1, $2, $3, $4)`,
+        [tenantId, trialRequest.company_name, slug, trialRequest.business_type],
+      );
+      await client.query(
+        `INSERT INTO users (id, tenant_id, email, display_name, password_hash, role)
+         VALUES ($1, $2, $3, $4, $5, 'owner')`,
+        [userId, tenantId, trialRequest.owner_email.trim().toLowerCase(), trialRequest.owner_name, unusablePasswordHash],
+      );
+      await client.query(
+        `INSERT INTO tenant_subscriptions (
+           id, tenant_id, plan_id, status, trial_started_at, trial_ends_at, monthly_price_snapshot_npr
+         )
+         VALUES ($1, $2, $3, 'trialing', now(), now() + ($4 * interval '1 day'), $5)`,
+        [
+          subscriptionId,
+          tenantId,
+          trialRequest.selected_plan_id,
+          TRIAL_LENGTH_DAYS,
+          trialRequest.monthly_price_npr,
+        ],
+      );
+      await client.query(
+        `INSERT INTO owner_invites (id, tenant_id, user_id, token_hash, created_by, expires_at)
+         VALUES ($1, $2, $3, $4, $5, now() + interval '48 hours')`,
+        [inviteId, tenantId, userId, hashToken(inviteToken), adminId],
+      );
+      await client.query(
+        `UPDATE trial_requests
+         SET status = 'approved', decided_at = now(), decided_by = $2
+         WHERE id = $1`,
+        [requestId, adminId],
+      );
+      await writeAudit(client, adminId, 'trial_approved', 'trial_request', requestId, {
+        tenantId,
+        tenantSlug: slug,
+        planCode: trialRequest.plan_code,
+        trialLengthDays: TRIAL_LENGTH_DAYS,
+      });
+      await client.query('COMMIT');
+      return {
+        status: 'approved',
+        activationPath: `/activate#token=${encodeURIComponent(inviteToken)}`,
+        tenantSlug: slug,
+        deliveryStatus: 'email_provider_not_configured',
+      };
+    } catch (error) {
+      await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+        console.error('Failed to roll back trial decision:', rollbackError);
+      });
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async activateOwner(token: string, password: string): Promise<string> {
+    if (!isStrongPassword(password)) {
+      throw new BadRequestException('Password does not meet the required complexity.');
+    }
+    const tokenHash = hashToken(token);
+    const passwordHash = await argon2.hash(password, {
+      type: argon2.argon2id,
+      memoryCost: 19456,
+      timeCost: 2,
+      parallelism: 1,
+    });
+    const client = await this.database.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const lookup = await client.query<{
+        id: string;
+        user_id: string;
+        tenant_id: string;
+      }>(
+        'SELECT id, user_id, tenant_id FROM owner_invites WHERE token_hash = $1',
+        [tokenHash],
+      );
+      const inviteLookup = lookup.rows[0];
+      if (!inviteLookup) {
+        throw new BadRequestException('This activation link is invalid or expired.');
+      }
+      const ownerResult = await client.query<{
+        email_verified_at: Date | null;
+        tenant_slug: string;
+      }>(
+        `SELECT u.email_verified_at, t.slug AS tenant_slug
+         FROM users u
+         JOIN tenants t ON t.id = u.tenant_id
+         WHERE u.id = $1 AND u.tenant_id = $2 AND u.role = 'owner' AND u.status = 'active'
+         FOR UPDATE OF u`,
+        [inviteLookup.user_id, inviteLookup.tenant_id],
+      );
+      const owner = ownerResult.rows[0];
+      if (!owner || owner.email_verified_at) {
+        throw new BadRequestException('This activation link is invalid or expired.');
+      }
+      const inviteResult = await client.query<{ id: string }>(
+        `SELECT id FROM owner_invites
+         WHERE id = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > now()
+         FOR UPDATE`,
+        [inviteLookup.id],
+      );
+      const invite = inviteResult.rows[0];
+      if (!invite) {
+        throw new BadRequestException('This activation link is invalid or expired.');
+      }
+      const updatedOwner = await client.query(
+        `UPDATE users SET password_hash = $2, email_verified_at = now()
+         WHERE id = $1 AND tenant_id = $3 AND email_verified_at IS NULL`,
+        [inviteLookup.user_id, passwordHash, inviteLookup.tenant_id],
+      );
+      if (updatedOwner.rowCount !== 1) {
+        throw new NotFoundException('Owner account is unavailable.');
+      }
+      await client.query('UPDATE owner_invites SET used_at = now() WHERE id = $1', [invite.id]);
+      await client.query('COMMIT');
+      return owner.tenant_slug;
+    } catch (error) {
+      await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+        console.error('Failed to roll back owner activation:', rollbackError);
+      });
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async issueOwnerInvite(
+    tenantId: string,
+    adminId: string,
+  ): Promise<{ activationPath: string; tenantSlug: string }> {
+    const client = await this.database.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query<{ user_id: string; tenant_slug: string }>(
+        `SELECT u.id AS user_id, t.slug AS tenant_slug
+         FROM users u
+         JOIN tenants t ON t.id = u.tenant_id
+         WHERE t.id = $1 AND u.role = 'owner' AND u.status = 'active'
+           AND u.email_verified_at IS NULL
+         FOR UPDATE OF u`,
+        [tenantId],
+      );
+      const owner = result.rows[0];
+      if (!owner) {
+        throw new NotFoundException('An unactivated owner account was not found for this workspace.');
+      }
+      await client.query(
+        `UPDATE owner_invites
+         SET revoked_at = now()
+         WHERE user_id = $1 AND used_at IS NULL AND revoked_at IS NULL`,
+        [owner.user_id],
+      );
+      const inviteToken = randomBytes(32).toString('base64url');
+      await client.query(
+        `INSERT INTO owner_invites (id, tenant_id, user_id, token_hash, created_by, expires_at)
+         VALUES ($1, $2, $3, $4, $5, now() + interval '48 hours')`,
+        [randomUUID(), tenantId, owner.user_id, hashToken(inviteToken), adminId],
+      );
+      await writeAudit(client, adminId, 'owner_invite_issued', 'tenant', tenantId, {
+        tenantSlug: owner.tenant_slug,
+      });
+      await client.query('COMMIT');
+      return {
+        activationPath: `/activate#token=${encodeURIComponent(inviteToken)}`,
+        tenantSlug: owner.tenant_slug,
+      };
+    } catch (error) {
+      await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+        console.error('Failed to roll back owner activation-link issue:', rollbackError);
+      });
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async requireTenantOwnerBilling(authorization: string | undefined): Promise<TenantActor> {
+    return this.requireTenantOwner(authorization);
+  }
+
+  async getTenantBilling(actor: TenantActor): Promise<unknown> {
+    const result = await this.database.pool.query(
+      `SELECT s.status, s.trial_started_at, s.trial_ends_at, s.period_started_at, s.period_ends_at,
+              s.monthly_price_snapshot_npr, s.discount_type, s.discount_value,
+              p.code AS plan_code, p.name AS plan_name, p.max_users,
+              (SELECT count(*) FROM users u WHERE u.tenant_id = s.tenant_id AND u.status = 'active') AS active_users
+       FROM tenant_subscriptions s
+       JOIN billing_plans p ON p.id = s.plan_id
+       WHERE s.tenant_id = $1`,
+      [actor.tenantId],
+    );
+    const subscription = result.rows[0];
+    if (!subscription) {
+      throw new NotFoundException('No subscription is configured for this workspace.');
+    }
+    const effectiveStatus =
+      (subscription.status === 'trialing' && new Date(subscription.trial_ends_at).getTime() <= Date.now()) ||
+      (subscription.status === 'active' &&
+        (!subscription.period_ends_at || new Date(subscription.period_ends_at).getTime() <= Date.now()))
+          ? 'expired'
+        : subscription.status;
+    const amount = calculateDiscount(
+      subscription.monthly_price_snapshot_npr as string,
+      subscription.discount_type as DiscountType | null,
+      subscription.discount_value as string | null,
+    );
+    return {
+      ...subscription,
+      effectiveStatus,
+      discountAmountNpr: amount.discount,
+      payableAmountNpr: amount.payable,
+      canUseBusinessFeatures: effectiveStatus === 'trialing' || effectiveStatus === 'active',
+    };
+  }
+
+  async submitPayment(actor: TenantActor, input: ReceiptInput): Promise<{ id: string; payableAmountNpr: string }> {
+    const subscriptionResult = await this.database.pool.query<{
+      id: string;
+      status: string;
+      plan_code: string;
+      monthly_price_snapshot_npr: string;
+      discount_type: DiscountType | null;
+      discount_value: string | null;
+    }>(
+      `SELECT s.id, s.status, p.code AS plan_code, s.monthly_price_snapshot_npr,
+              s.discount_type, s.discount_value
+       FROM tenant_subscriptions s
+       JOIN billing_plans p ON p.id = s.plan_id
+       WHERE s.tenant_id = $1`,
+      [actor.tenantId],
+    );
+    const subscription = subscriptionResult.rows[0];
+    if (!subscription) {
+      throw new NotFoundException('No subscription is configured for this workspace.');
+    }
+
+    const basePrice = subscription.monthly_price_snapshot_npr;
+    if (!isDecimalAmount(basePrice) || compareDecimalAmounts(basePrice, '0.00') <= 0) {
+      throw new BadRequestException('This plan does not have a payable monthly price.');
+    }
+    const amounts = calculateDiscount(basePrice, subscription.discount_type, subscription.discount_value);
+    const receiptBytes = decodeReceipt(input.receiptBase64);
+    const fileName = input.receiptFileName.split(/[\\/]/).pop()?.trim() ?? '';
+    if (!fileName || fileName.length > 180) {
+      throw new BadRequestException('Enter a valid receipt file name.');
+    }
+    if (!matchesReceiptType(receiptBytes, input.receiptContentType)) {
+      throw new BadRequestException('The receipt file does not match its declared content type.');
+    }
+
+    const id = randomUUID();
+    try {
+      await this.database.pool.query(
+        `INSERT INTO subscription_payments (
+           id, tenant_id, subscription_id, submitted_by, base_amount_npr,
+           discount_type, discount_value, discount_amount_npr, payable_amount_npr,
+           transaction_reference, receipt_content_type, receipt_file_name, receipt_bytes
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+        [
+          id,
+          actor.tenantId,
+          subscription.id,
+          actor.userId,
+          basePrice,
+          subscription.discount_type,
+          subscription.discount_value,
+          amounts.discount,
+          amounts.payable,
+          input.transactionReference.trim(),
+          input.receiptContentType,
+          fileName,
+          receiptBytes,
+        ],
+      );
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ConflictException('This transaction reference has already been submitted.');
+      }
+      throw error;
+    }
+    return { id, payableAmountNpr: amounts.payable };
+  }
+
+  async listClients(): Promise<unknown[]> {
+    const result = await this.database.pool.query(
+      `SELECT t.id, t.name, t.slug, t.business_type, t.created_at,
+              s.status AS subscription_status, s.trial_ends_at, s.period_ends_at,
+              s.discount_type, s.discount_value,
+              p.code AS plan_code, p.name AS plan_name,
+              (SELECT count(*)::int FROM users u WHERE u.tenant_id = t.id AND u.status = 'active') AS active_users,
+              owner.email AS owner_email,
+              (owner.email_verified_at IS NOT NULL) AS owner_activated
+       FROM tenants t
+       LEFT JOIN tenant_subscriptions s ON s.tenant_id = t.id
+       LEFT JOIN billing_plans p ON p.id = s.plan_id
+       LEFT JOIN LATERAL (
+         SELECT u.email, u.email_verified_at
+         FROM users u
+         WHERE u.tenant_id = t.id AND u.role = 'owner' AND u.status = 'active'
+         ORDER BY u.created_at
+         LIMIT 1
+       ) owner ON true
+       ORDER BY t.created_at DESC`,
+    );
+    return result.rows;
+  }
+
+  async listPayments(): Promise<unknown[]> {
+    const result = await this.database.pool.query(
+      `SELECT p.id, p.tenant_id, t.name AS company_name, t.slug,
+              p.base_amount_npr, p.discount_type, p.discount_value,
+              p.discount_amount_npr, p.payable_amount_npr, p.transaction_reference,
+              p.receipt_content_type, p.receipt_file_name, p.status, p.submitted_at,
+              p.verified_at, p.verified_by, p.admin_note,
+              bp.code AS plan_code
+       FROM subscription_payments p
+       JOIN tenants t ON t.id = p.tenant_id
+       JOIN tenant_subscriptions s ON s.id = p.subscription_id
+       JOIN billing_plans bp ON bp.id = s.plan_id
+       ORDER BY (p.status = 'pending') DESC, p.submitted_at DESC`,
+    );
+    return result.rows;
+  }
+
+  async readPaymentReceipt(paymentId: string): Promise<{
+    contentType: string;
+    fileName: string;
+    bytes: Buffer;
+  }> {
+    const result = await this.database.pool.query<{
+      receipt_content_type: string;
+      receipt_file_name: string;
+      receipt_bytes: Buffer;
+    }>(
+      `SELECT receipt_content_type, receipt_file_name, receipt_bytes
+       FROM subscription_payments WHERE id = $1`,
+      [paymentId],
+    );
+    const receipt = result.rows[0];
+    if (!receipt) {
+      throw new NotFoundException('Payment receipt not found.');
+    }
+    return {
+      contentType: receipt.receipt_content_type,
+      fileName: receipt.receipt_file_name,
+      bytes: receipt.receipt_bytes,
+    };
+  }
+
+  async decidePayment(
+    paymentId: string,
+    decision: 'verify' | 'reject',
+    note: string | undefined,
+    adminId: string,
+  ): Promise<void> {
+    if (decision === 'reject' && (note?.trim().length ?? 0) < 2) {
+      throw new BadRequestException('Provide a reason of at least 2 characters for rejecting a payment.');
+    }
+    const client = await this.database.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query<{
+        id: string;
+        tenant_id: string;
+        subscription_id: string;
+        status: string;
+        payable_amount_npr: string;
+      }>(
+        `SELECT id, tenant_id, subscription_id, status, payable_amount_npr
+         FROM subscription_payments WHERE id = $1 FOR UPDATE`,
+        [paymentId],
+      );
+      const payment = result.rows[0];
+      if (!payment || payment.status !== 'pending') {
+        throw new NotFoundException('Pending payment not found.');
+      }
+      if (decision === 'verify') {
+        await client.query(
+          `UPDATE subscription_payments
+           SET status = 'verified', verified_at = now(), verified_by = $2, admin_note = $3
+           WHERE id = $1`,
+          [paymentId, adminId, note?.trim() || null],
+        );
+        await client.query(
+          `UPDATE tenant_subscriptions
+           SET status = 'active',
+               period_started_at = CASE
+                 WHEN period_ends_at > now() THEN period_started_at
+                 ELSE now()
+               END,
+               period_ends_at = GREATEST(COALESCE(period_ends_at, now()), now())
+                 + interval '1 month',
+               updated_at = now()
+           WHERE id = $1 AND tenant_id = $2`,
+          [payment.subscription_id, payment.tenant_id],
+        );
+      } else {
+        await client.query(
+          `UPDATE subscription_payments
+           SET status = 'rejected', verified_at = now(), verified_by = $2, admin_note = $3
+           WHERE id = $1`,
+          [paymentId, adminId, note?.trim() || null],
+        );
+      }
+      await writeAudit(client, adminId, `payment_${decision}d`, 'subscription_payment', paymentId, {
+        tenantId: payment.tenant_id,
+        payableAmountNpr: payment.payable_amount_npr,
+      });
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+        console.error('Failed to roll back payment decision:', rollbackError);
+      });
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async applyDiscount(
+    tenantId: string,
+    input: { discountType: DiscountType | null; discountValue: string | null; note: string },
+    adminId: string,
+  ): Promise<void> {
+    if (
+      input.discountType === null
+        ? input.discountValue !== null
+        : !input.discountValue || !isDecimalAmount(input.discountValue)
+    ) {
+      throw new BadRequestException('Enter a valid fixed or percentage discount.');
+    }
+    if (
+      input.discountType === 'percentage' &&
+      input.discountValue &&
+      compareDecimalAmounts(input.discountValue, '100.00') > 0
+    ) {
+      throw new BadRequestException('Percentage discounts cannot exceed 100%.');
+    }
+
+    const client = await this.database.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query<{ id: string; monthly_price_snapshot_npr: string }>(
+        `SELECT s.id, s.monthly_price_snapshot_npr
+         FROM tenant_subscriptions s
+         WHERE s.tenant_id = $1 FOR UPDATE`,
+        [tenantId],
+      );
+      const subscription = result.rows[0];
+      if (!subscription) {
+        throw new NotFoundException('Workspace subscription not found.');
+      }
+      if (
+        input.discountType === 'fixed' &&
+        input.discountValue &&
+        compareDecimalAmounts(input.discountValue, subscription.monthly_price_snapshot_npr) > 0
+      ) {
+        throw new BadRequestException('A fixed discount cannot exceed the monthly plan price.');
+      }
+      await client.query(
+        `UPDATE tenant_subscriptions
+         SET discount_type = $2, discount_value = $3, updated_at = now()
+         WHERE id = $1`,
+        [subscription.id, input.discountType, input.discountValue],
+      );
+      await writeAudit(client, adminId, 'subscription_discount_updated', 'tenant_subscription', subscription.id, {
+        tenantId,
+        discountType: input.discountType,
+        discountValue: input.discountValue,
+        note: input.note.trim(),
+      });
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+        console.error('Failed to roll back subscription discount:', rollbackError);
+      });
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+}
+
+async function writeAudit(
+  client: PoolClient,
+  adminId: string,
+  action: string,
+  entityType: string,
+  entityId: string,
+  details: Record<string, unknown>,
+): Promise<void> {
+  await client.query(
+    `INSERT INTO platform_admin_audit (admin_id, action, entity_type, entity_id, details)
+     VALUES ($1, $2, $3, $4, $5::jsonb)`,
+    [adminId, action, entityType, entityId, JSON.stringify(details)],
+  );
+}
+
+async function createUniqueTenantSlug(client: PoolClient, companyName: string): Promise<string> {
+  const base = companyName
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 52) || 'business';
+  await client.query("SELECT pg_advisory_xact_lock(hashtext('smart-business-tenant-slugs'))");
+  for (let suffix = 1; suffix <= 100; suffix += 1) {
+    const candidate = suffix === 1 ? base : `${base}-${suffix}`.slice(0, 63);
+    if (candidate.length < 3) {
+      continue;
+    }
+    const result = await client.query('SELECT 1 FROM tenants WHERE slug = $1', [candidate]);
+    if (result.rowCount === 0) {
+      return candidate;
+    }
+  }
+  throw new ConflictException('Could not generate an available workspace URL.');
+}
+
+function readBearerToken(authorization: string | undefined): string {
+  const match = typeof authorization === 'string' && /^Bearer ([^\s]+)$/.exec(authorization);
+  if (!match || match[1].length > 4096) {
+    throw new UnauthorizedException('Bearer sign-in is required.');
+  }
+  return match[1];
+}
+
+function hashToken(token: string): Buffer {
+  return createHash('sha256').update(token, 'utf8').digest();
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === '23505';
+}
+
+function normalizeDomain(domain: string | undefined): string | null {
+  if (!domain?.trim()) {
+    return null;
+  }
+  const normalized = domain.trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
+  if (!/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(normalized)) {
+    throw new BadRequestException('Enter a valid company domain or leave it blank.');
+  }
+  return normalized;
+}
+
+function decodeReceipt(value: string): Buffer {
+  if (
+    value.length > Math.ceil(RECEIPT_MAX_BYTES / 3) * 4 ||
+    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
+  ) {
+    throw new BadRequestException('Receipt must be a valid base64-encoded file up to 5 MB.');
+  }
+  const bytes = Buffer.from(value, 'base64');
+  if (bytes.length === 0 || bytes.length > RECEIPT_MAX_BYTES) {
+    throw new BadRequestException('Receipt must be a valid base64-encoded file up to 5 MB.');
+  }
+  return bytes;
+}
+
+function isStrongPassword(password: string): boolean {
+  return (
+    password.length >= 12 &&
+    password.length <= 256 &&
+    /[a-z]/.test(password) &&
+    /[A-Z]/.test(password) &&
+    /\d/.test(password) &&
+    /[^A-Za-z0-9]/.test(password)
+  );
+}
