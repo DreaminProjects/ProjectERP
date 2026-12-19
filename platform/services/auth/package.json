@@ -1,0 +1,33 @@
+{
+  "name": "@smart-business/auth-service",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test ../../tests/*.test.cjs",
+    "start:dev": "npm run build && concurrently -k -n tsc,server \"tsc -p tsconfig.json --watch --preserveWatchOutput\" \"node --watch dist/main.js\"",
+    "start": "node dist/main.js",
+    "migrate": "node dist/migrate.js",
+    "provision:owner": "node dist/provision-owner.js",
+    "provision:platform-admin": "node dist/provision-platform-admin.js",
+    "seed:user": "node dist/seed-user.js"
+  },
+  "dependencies": {
+    "@inquirer/prompts": "^7.8.0",
+    "@nestjs/common": "^11.0.0",
+    "@nestjs/core": "^11.0.0",
+    "@nestjs/platform-express": "^11.0.0",
+    "argon2": "^0.44.0",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.14.2",
+    "cookie-parser": "^1.4.7",
+    "jose": "^6.1.0",
+    "pg": "^8.16.0",
+    "reflect-metadata": "^0.2.0",
+    "rxjs": "^7.8.0"
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "^1.4.9"
+  }
+}
