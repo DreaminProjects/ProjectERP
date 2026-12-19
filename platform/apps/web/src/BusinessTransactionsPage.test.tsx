@@ -187,10 +187,13 @@ describe('persisted business transactions', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<BusinessTransactionsPage accessToken="test-token" mode="purchase" title="Purchase receiving" />);
     await screen.findByRole('heading', { name: 'Receive purchase' });
-    fireEvent.click(screen.getByRole('button', { name: 'Create new supplier' }));
-    fireEvent.change(screen.getByLabelText('Quick supplier name'), { target: { value: supplier.name } });
-    fireEvent.change(screen.getByLabelText('Quick contact phone'), { target: { value: supplier.phone } });
-    fireEvent.change(screen.getByLabelText('Quick contact email'), { target: { value: supplier.email } });
+    const createSupplierButton = screen.getByRole('button', { name: 'Create new supplier' });
+    expect(createSupplierButton).toHaveTextContent('Create new supplier');
+    expect(screen.getByLabelText('Supplier').closest('.party-select-group')).toContainElement(createSupplierButton);
+    fireEvent.click(createSupplierButton);
+    fireEvent.change(screen.getByLabelText('Supplier name'), { target: { value: supplier.name } });
+    fireEvent.change(screen.getByLabelText('Contact phone'), { target: { value: supplier.phone } });
+    fireEvent.change(screen.getByLabelText('Contact email'), { target: { value: supplier.email } });
     fireEvent.click(screen.getByRole('button', { name: 'Save & select supplier' }));
 
     await screen.findByRole('option', { name: /sales@timber\.example/ });
@@ -236,10 +239,13 @@ describe('persisted business transactions', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales receipts" />);
     await screen.findByRole('heading', { name: 'Create sales receipt' });
-    fireEvent.click(screen.getByRole('button', { name: 'Create new customer' }));
-    fireEvent.change(screen.getByLabelText('Quick customer name'), { target: { value: customer.name } });
-    fireEvent.change(screen.getByLabelText('Quick contact phone'), { target: { value: customer.phone } });
-    fireEvent.change(screen.getByLabelText('Quick contact email'), { target: { value: customer.email } });
+    const createCustomerButton = screen.getByRole('button', { name: 'Create new customer' });
+    expect(createCustomerButton).toHaveTextContent('Create new customer');
+    expect(screen.getByLabelText('Customer').closest('.party-select-group')).toContainElement(createCustomerButton);
+    fireEvent.click(createCustomerButton);
+    fireEvent.change(screen.getByLabelText('Customer name'), { target: { value: customer.name } });
+    fireEvent.change(screen.getByLabelText('Contact phone'), { target: { value: customer.phone } });
+    fireEvent.change(screen.getByLabelText('Contact email'), { target: { value: customer.email } });
     fireEvent.click(screen.getByRole('button', { name: 'Save & select customer' }));
 
     await screen.findByRole('option', { name: /buyer@example\.test/ });

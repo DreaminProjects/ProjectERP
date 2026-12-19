@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BriefcaseBusiness, Eye, Plus, ReceiptText, Trash2, UserPlus, X } from 'lucide-react';
+import { BriefcaseBusiness, Eye, Plus, ReceiptText, Trash2, X } from 'lucide-react';
 import { PartySelectorWithCreate, type InlineNewParty, type PartyOption } from './PartySelectorWithCreate';
 
 type Mode = 'purchase' | 'sale' | 'supplier' | 'customer';
@@ -347,7 +347,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
           </div>
         )}
         <form className="live-form-card panel transaction-form" onSubmit={(event) => void createTransaction(event)}>
-          <div className="live-form-heading"><span className="metric-icon metric-icon-sales"><ReceiptText size={18} /></span><div><h2>{mode === 'purchase' ? 'Receive purchase' : 'Create sales receipt'}</h2><p>Document, stock movement, and account entry are committed in one inventory transaction. Add a new {partyType} anytime with the <UserPlus size={12} style={{ verticalAlign: 'middle' }} /> icon.</p></div></div>
+          <div className="live-form-heading"><span className="metric-icon metric-icon-sales"><ReceiptText size={18} /></span><div><h2>{mode === 'purchase' ? 'Receive purchase' : 'Create sales receipt'}</h2><p>Document, stock movement, and account entry are committed in one inventory transaction. Select a saved {partyType} or create one below the selector.</p></div></div>
           <PartySelectorWithCreate
             accessToken={accessToken}
             partyType={partyType}

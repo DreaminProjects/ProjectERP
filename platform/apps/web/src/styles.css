@@ -607,11 +607,12 @@ h1, h2, h3, p { margin-top: 0; }
 .transaction-history { margin: 18px 0; }
 .party-picker-block { margin: 0 0 18px; }
 .party-picker-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(220px, .8fr); gap: 12px; }
-.party-select-label, .party-search-label { display: flex; flex-direction: column; gap: 6px; color: #4b5964; font-size: 11px; font-weight: 700; }
-.party-select-controls { display: flex; gap: 7px; }
-.party-select-controls select, .party-search-wrap input, .party-quick-grid input { width: 100%; min-width: 0; min-height: 38px; padding: 8px 10px; border: 1px solid var(--live-form-border); border-radius: 8px; color: #26333c; background: #fff; font: inherit; font-size: 12px; }
-.party-icon-action { display: grid; width: 40px; min-width: 40px; min-height: 38px; place-items: center; border: 1px solid #dcd7fb; border-radius: 8px; color: #5e51c8; background: #f7f5ff; cursor: pointer; }
-.party-icon-action:hover { border-color: #bdb5f1; background: #eeebff; }
+.party-select-group { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; gap: 8px; }
+.party-select-label, .party-search-label { display: flex; min-width: 0; flex-direction: column; gap: 6px; color: #4b5964; font-size: 11px; font-weight: 700; }
+.party-select-label { width: 100%; }
+.party-select-label select, .party-search-wrap input, .party-quick-grid input { width: 100%; min-width: 0; min-height: 38px; padding: 8px 10px; border: 1px solid var(--live-form-border); border-radius: 8px; color: #26333c; background: #fff; font: inherit; font-size: 12px; }
+.party-create-trigger { width: 100%; min-height: 38px; justify-content: flex-start; border-color: #dcd7fb; color: #5e51c8; background: #f7f5ff; }
+.party-create-trigger:hover { border-color: #bdb5f1; color: #5146aa; background: #eeebff; }
 .party-search-wrap { display: flex; align-items: center; gap: 8px; min-height: 38px; padding-left: 10px; border: 1px solid var(--live-form-border); border-radius: 8px; color: #8993a2; background: #fff; }
 .party-search-wrap input { min-height: 36px; border: 0; outline: 0; }
 .party-empty-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 9px; padding: 10px 12px; border: 1px solid #edeafc; border-radius: 8px; color: #687286; background: #faf9ff; font-size: 11px; }
