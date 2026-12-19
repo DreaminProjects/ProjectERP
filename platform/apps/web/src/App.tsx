@@ -1,0 +1,653 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Activity,
+  ArrowRight,
+  Boxes,
+  BriefcaseBusiness,
+  Check,
+  CircleHelp,
+  ClipboardList,
+  CreditCard,
+  LayoutDashboard,
+  LockKeyhole,
+  LogOut,
+  PackageSearch,
+  ReceiptText,
+  RotateCw,
+  ShieldCheck,
+  Sparkles,
+  Store,
+  Clock3,
+  Users,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { ActivationPage, AdminPortal, OwnerBillingPage, TrialRequestPage } from './BillingPortal';
+import { BusinessTransactionsPage } from './BusinessTransactionsPage';
+import { PeoplePage } from './PeoplePage';
+import {
+  dashboards,
+  getReviewFeatures,
+  type BusinessType,
+  type ReviewChoice,
+  type ReviewFeature,
+} from './dashboard-data';
+import { getPageTitle, PagePreview, type PreviewPageId } from './PagePreview';
+
+interface AuthUser {
+  id: string;
+  tenantId: string;
+  email: string;
+  displayName: string;
+  role: string;
+  businessType: BusinessType;
+  subscriptionStatus: 'trialing' | 'active' | 'expired' | 'suspended' | 'unconfigured';
+  billingAccessUntil: number | null;
+  entitlements: string[];
+  maxUsers: number;
+  activeUserCount: number;
+}
+
+interface AuthResponse {
+  accessToken: string;
+  user: AuthUser;
+}
+
+const reviewChoices: { value: ReviewChoice; label: string }[] = [
+  { value: 'keep', label: 'Keep' },
+  { value: 'discuss', label: 'Discuss' },
+  { value: 'remove', label: 'Remove' },
+];
+
+type PageId = 'overview' | 'review' | PreviewPageId;
+
+const navigationGroups: {
+  label: string;
+  items: { id: PageId; label: string; icon: typeof LayoutDashboard }[];
+}[] = [
+  {
+    label: 'WORKSPACE',
+    items: [
+      { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+      { id: 'sales', label: 'Sales & invoices', icon: ReceiptText },
+      { id: 'inventory', label: 'Inventory', icon: Boxes },
+      { id: 'workflow', label: 'Industry workflow', icon: Activity },
+      { id: 'adjustments', label: 'Returns & adjustments', icon: RotateCw },
+    ],
+  },
+  {
+    label: 'BUSINESS',
+    items: [
+      { id: 'customers', label: 'Customers & credit', icon: Users },
+      { id: 'suppliers', label: 'Purchases & suppliers', icon: BriefcaseBusiness },
+      { id: 'employees', label: 'Employees & attendance', icon: Clock3 },
+      { id: 'payroll', label: 'Payees & partial pay', icon: Wallet },
+      { id: 'accounting', label: 'Accounting & cashbook', icon: CreditCard },
+    ],
+  },
+  {
+    label: 'INTELLIGENCE',
+    items: [
+      { id: 'scanner', label: 'Supplier bill scanner', icon: PackageSearch },
+      { id: 'copilot', label: 'Business insights', icon: Sparkles },
+    ],
+  },
+  {
+    label: 'MANAGE',
+    items: [
+      { id: 'reports', label: 'Reports & insights', icon: ClipboardList },
+      { id: 'compliance', label: 'IRD & sync center', icon: ShieldCheck },
+      { id: 'settings', label: 'Settings', icon: Store },
+      { id: 'review', label: 'Feature review', icon: ClipboardList },
+    ],
+  },
+];
+
+export function App() {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState('');
+  const [previewType, setPreviewType] = useState<BusinessType>('furniture');
+  const [activePage, setActivePage] = useState<PageId>('overview');
+  const [review, setReview] = useState<Record<string, ReviewChoice>>({});
+  const [reviewMessage, setReviewMessage] = useState('');
+  const [billingOpen, setBillingOpen] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (['/request-trial', '/activate', '/admin'].includes(window.location.pathname)) {
+      setLoading(false);
+      return () => {
+        active = false;
+      };
+    }
+    void fetch('/api/v1/auth/refresh', {
+      method: 'POST',
+      credentials: 'include',
+    })
+      .then(async (response) => {
+        if (response.status === 401) return null;
+        if (!response.ok) throw new Error('Could not restore your sign-in session.');
+        return (await response.json()) as AuthResponse;
+      })
+      .then((session) => {
+        if (!active) return;
+        if (session && isBusinessType(session.user?.businessType)) {
+          setUser(session.user);
+          setAccessToken(session.accessToken);
+          setPreviewType(session.user.businessType);
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) setAuthError(error instanceof Error ? error.message : 'Could not reach the sign-in service.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const currentDashboard = dashboards[previewType];
+  const activePageTitle = activePage === 'overview'
+    ? 'Overview'
+    : activePage === 'review'
+      ? 'Feature review'
+      : getPageTitle(activePage, previewType);
+  const reviewFeatures = useMemo(() => getReviewFeatures(previewType), [previewType]);
+  const groupedFeatures = useMemo(
+    () => groupReviewFeatures(reviewFeatures),
+    [reviewFeatures],
+  );
+
+  async function handleLogin(event: React.FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    setAuthError('');
+    const formData = new FormData(event.currentTarget);
+    const payload = {
+      tenantSlug: String(formData.get('tenantSlug') ?? '').trim(),
+      email: String(formData.get('email') ?? '').trim(),
+      password: String(formData.get('password') ?? ''),
+    };
+
+    try {
+      const response = await fetch('/api/v1/auth/login', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const result = await readResponse(response);
+      if (!isBusinessType(result.user?.businessType) || typeof result.accessToken !== 'string') {
+        throw new Error('The sign-in service returned an invalid session.');
+      }
+      setUser(result.user);
+      setAccessToken(result.accessToken);
+      setPreviewType(result.user.businessType);
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Sign-in failed. Please try again.');
+    }
+  }
+
+  async function handleLogout(): Promise<void> {
+    try {
+      const response = await fetch('/api/v1/auth/logout', {
+        method: 'POST',
+        credentials: 'include',
+      });
+      if (!response.ok) throw new Error('Sign-out could not be confirmed by the server.');
+      setUser(null);
+      setAccessToken(null);
+      setReview({});
+      setReviewMessage('');
+      setActivePage('overview');
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Sign-out failed.');
+    }
+  }
+
+  function chooseReview(featureId: string, choice: ReviewChoice): void {
+    setReview((current) => ({ ...current, [featureId]: choice }));
+    setReviewMessage('');
+  }
+
+  async function copyReview(): Promise<void> {
+    const lines = [
+      `Dashboard review: ${currentDashboard.label}`,
+      ...reviewFeatures.map((feature) => `${review[feature.id] ?? 'discuss'} - ${feature.title}`),
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setReviewMessage('Your review list was copied. Paste it into your reply when ready.');
+    } catch {
+      setReviewMessage('Clipboard access is unavailable in this browser. You can still review the choices on screen.');
+    }
+  }
+
+  const route = window.location.pathname;
+  if (route === '/request-trial') return <TrialRequestPage />;
+  if (route === '/activate') return <ActivationPage />;
+  if (route === '/admin') return <AdminPortal />;
+
+  if (loading) {
+    return <LoadingScreen />;
+  }
+
+  if (!user || !accessToken) {
+    return (
+      <LoginScreen
+        error={authError}
+        onSubmit={handleLogin}
+        onClearError={() => setAuthError('')}
+      />
+    );
+  }
+
+  const businessAccessActive =
+    (user.subscriptionStatus === 'trialing' || user.subscriptionStatus === 'active') &&
+    user.billingAccessUntil !== null &&
+    user.billingAccessUntil > Math.floor(Date.now() / 1000);
+  if (!businessAccessActive) {
+    if (user.role === 'owner') {
+      return (
+        <OwnerBillingPage
+          accessToken={accessToken}
+          displayName={user.displayName}
+          onLogout={() => void handleLogout()}
+        />
+      );
+    }
+    return (
+      <main className="portal-page">
+        <section className="portal-card">
+          <div className="portal-heading"><span className="portal-icon"><LockKeyhole size={18} /></span><h1>Workspace access is paused</h1></div>
+          <p>Your workspace subscription has expired or is inactive. Ask the workspace owner to renew access.</p>
+          <button className="portal-primary" type="button" onClick={() => void handleLogout()}>Sign out</button>
+        </section>
+      </main>
+    );
+  }
+  if (billingOpen) {
+    return (
+      <OwnerBillingPage
+        accessToken={accessToken}
+        displayName={user.displayName}
+        onBack={() => setBillingOpen(false)}
+        onLogout={() => void handleLogout()}
+      />
+    );
+  }
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <a className="brand" href="/" aria-label="Smart Business Nepal home">
+          <span className="brand-mark">sb</span>
+          <span>
+            <strong>smartbusiness</strong>
+            <small>NEPAL</small>
+          </span>
+        </a>
+
+        <div className="workspace-label">WORKSPACE</div>
+        <div className="workspace-switcher">
+          <span className="workspace-icon"><Store size={17} /></span>
+          <span className="workspace-copy">
+            <strong>{user.displayName}</strong>
+            <small>{currentDashboard.shortLabel} workspace</small>
+          </span>
+        </div>
+
+        <nav className="primary-nav" aria-label="Main navigation">
+          {navigationGroups.map((group) => (
+            <div className="nav-group" key={group.label}>
+              <span className="workspace-label nav-label">{group.label}</span>
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const label = item.id === 'inventory' || item.id === 'workflow' || item.id === 'adjustments'
+                  ? getPageTitle(item.id, previewType)
+                  : item.label;
+                return (
+                  <button
+                    className={`nav-item ${activePage === item.id ? 'active' : ''}`}
+                    type="button"
+                    aria-current={activePage === item.id ? 'page' : undefined}
+                    key={item.id}
+                    onClick={() => setActivePage(item.id)}
+                  >
+                    <Icon size={18} />
+                    <span>{label}</span>
+                    {item.id === 'review' && <span className="nav-count">{reviewFeatures.length}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
+
+        <div className="sidebar-card">
+          <span className="sidebar-card-icon"><Sparkles size={16} /></span>
+          <strong>Built around your business</strong>
+          <p>Review the first dashboard concepts and tell us what to keep, change, or remove.</p>
+          <button type="button" onClick={() => setActivePage('review')}>Review features <ArrowRight size={14} /></button>
+        </div>
+
+        <div className="sidebar-bottom">
+          <div className="security-note"><ShieldCheck size={16} /><span>Secure workspace</span></div>
+          <button className="profile-button" type="button" onClick={() => void handleLogout()}>
+            <span className="avatar">{initials(user.displayName)}</span>
+            <span className="profile-copy"><strong>{user.displayName}</strong><small>{formatRole(user.role)}</small></span>
+            <LogOut size={16} aria-label="Sign out" />
+          </button>
+        </div>
+      </aside>
+
+      <main className="main-content">
+        <header className="topbar">
+          <div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activePageTitle}</strong></div>
+          <div className="topbar-actions">
+            <span className="preview-chip"><span className="preview-dot" /> {isLiveBusinessPage(activePage) ? 'Live business records' : 'Workspace'}</span>
+            {user.role === 'owner' && <button className="icon-button" type="button" aria-label="Workspace billing" title="Workspace billing" onClick={() => setBillingOpen(true)}><CreditCard size={17} /></button>}
+            <button className="icon-button help-button" type="button" aria-label="About workspace data" title="Workspace information">
+              <CircleHelp size={18} />
+            </button>
+            <button className="top-profile" type="button" onClick={() => void handleLogout()} aria-label="Sign out">
+              <span className="avatar small-avatar">{initials(user.displayName)}</span>
+            </button>
+          </div>
+        </header>
+
+        <div className="page-wrap">
+          {activePage === 'overview' && <section className="welcome-row" id="overview">
+            <div>
+              <div className="eyebrow"><span className="eyebrow-line" /> YOUR BUSINESS, AT A GLANCE</div>
+              <h1>Good to see you, {firstName(user.displayName)} <span className="wave">✦</span></h1>
+              <p className="welcome-subtitle">A first look at the workflows that matter to your store.</p>
+            </div>
+            <div className="date-card">
+              <span className="date-label">TODAY</span>
+              <strong>{new Intl.DateTimeFormat('en-NP', { dateStyle: 'medium', timeZone: 'Asia/Kathmandu' }).format(new Date())}</strong>
+            </div>
+          </section>}
+
+          {isLiveBusinessPage(activePage) && (
+            <section className="preview-notice" aria-label="Live business records notice">
+              <span className="notice-icon"><Boxes size={16} /></span>
+              <p><strong>Live business records</strong><span> Records on this page are saved to your tenant workspace.</span></p>
+              <span className="live-record-pill">LIVE</span>
+            </section>
+          )}
+
+          {activePage === 'overview' && <>
+          <section className="dashboard-heading" id="operations">
+            <div>
+              <div className="dashboard-title-line">
+                <span className={`business-mark ${previewType}`}>{currentDashboard.shortLabel.slice(0, 1)}</span>
+                <h2>{currentDashboard.label}</h2>
+              </div>
+              <p>{currentDashboard.description}</p>
+            </div>
+          </section>
+
+          <section className="preview-table-panel panel" aria-label="Workspace overview status">
+            <div className="preview-table-title">
+              <h3>Overview metrics are not available yet</h3>
+              <p>This page does not display placeholder figures. Use the live Inventory, Sales, Purchases, Employees, and Payees pages to work with saved records.</p>
+            </div>
+          </section>
+
+          <section className="module-strip panel">
+            <div className="module-intro">
+              <span className="module-icon"><BriefcaseBusiness size={17} /></span>
+              <div><h3>Business modules</h3><p>Modules available for this business type</p></div>
+            </div>
+            <div className="module-chips">
+              {currentDashboard.modules.map((module) => <span className="module-chip" key={module}>{module}</span>)}
+            </div>
+          </section>
+          </>}
+
+          {activePage === 'review' && <section className="review-section" id="review">
+            <div className="review-header">
+              <div>
+                <div className="eyebrow"><span className="eyebrow-line" /> YOUR PRODUCT REVIEW</div>
+                <h2>Which features should we build?</h2>
+                <p>Choose Keep, Discuss, or Remove. Your choices stay in this browser; nothing is submitted automatically.</p>
+              </div>
+              <button className="copy-review-button" type="button" onClick={() => void copyReview()}>
+                <ClipboardList size={16} /> Copy review
+              </button>
+            </div>
+
+            <div className="review-columns">
+              {groupedFeatures.map(([group, features]) => (
+                <section className="review-group" key={group}>
+                  <div className="review-group-title">
+                    {group === 'People & pay' ? <Users size={16} /> : group === 'Credit & collections' ? <CreditCard size={16} /> : <Store size={16} />}
+                    <h3>{group}</h3>
+                  </div>
+                  {features.map((feature) => (
+                    <FeatureReviewCard
+                      feature={feature}
+                      choice={review[feature.id] ?? 'discuss'}
+                      onChoose={chooseReview}
+                      key={feature.id}
+                    />
+                  ))}
+                </section>
+              ))}
+            </div>
+            <div className={`review-footer ${reviewMessage ? 'has-message' : ''}`}>
+              <span><ShieldCheck size={15} /> These are proposals, not active payroll or credit features.</span>
+              <span aria-live="polite">{reviewMessage}</span>
+            </div>
+          </section>}
+
+          {activePage === 'sales' && <BusinessTransactionsPage key="sales" accessToken={accessToken} mode="sale" title="Sales receipts" />}
+          {activePage === 'suppliers' && <BusinessTransactionsPage key="purchase" accessToken={accessToken} mode="purchase" title="Purchase receiving & suppliers" />}
+          {activePage === 'customers' && <BusinessTransactionsPage key="customers" accessToken={accessToken} mode="customer" title="Customers & balances" />}
+          {activePage === 'employees' && <PeoplePage key="employees" accessToken={accessToken} mode="employees" />}
+          {activePage === 'payroll' && <PeoplePage key="payroll" accessToken={accessToken} mode="payroll" />}
+
+          {activePage !== 'overview' && activePage !== 'review' && !isTransactionPage(activePage) && !isPeoplePage(activePage) && (
+            <PagePreview
+              key={`${activePage}-${previewType}`}
+              page={activePage}
+              businessType={previewType}
+              accessToken={accessToken}
+            />
+          )}
+
+          <footer className="page-footer">
+            <span>Smart Business Nepal <span className="footer-dot">·</span> {activePage === 'inventory' ? 'Live inventory workspace' : 'Product concept review'}</span>
+            <span>Built for Nepal's growing businesses <span className="footer-spark">✦</span></span>
+          </footer>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function isLiveBusinessPage(page: PageId): boolean {
+  return page === 'inventory' || page === 'sales' || page === 'customers' ||
+    page === 'suppliers' || page === 'employees' || page === 'payroll' ||
+    page === 'workflow' || page === 'adjustments';
+}
+
+function isTransactionPage(page: PageId): boolean {
+  return page === 'sales' || page === 'customers' || page === 'suppliers';
+}
+
+function isPeoplePage(page: PageId): boolean {
+  return page === 'employees' || page === 'payroll';
+}
+
+function LoginScreen({
+  error,
+  onSubmit,
+  onClearError,
+}: {
+  error: string;
+  onSubmit: (event: React.FormEvent<HTMLFormElement>) => Promise<void>;
+  onClearError: () => void;
+}) {
+  const [submitting, setSubmitting] = useState(false);
+
+  async function submit(event: React.FormEvent<HTMLFormElement>): Promise<void> {
+    setSubmitting(true);
+    try {
+      await onSubmit(event);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <main className="login-page">
+      <div className="login-backdrop" />
+      <div className="login-card">
+        <a className="brand login-brand" href="/" aria-label="Smart Business Nepal">
+          <span className="brand-mark">sb</span>
+          <span><strong>smartbusiness</strong><small>NEPAL</small></span>
+        </a>
+        <div className="login-art" aria-hidden="true">
+          <div className="login-art-orbit orbit-one" />
+          <div className="login-art-orbit orbit-two" />
+          <div className="login-art-center"><Store size={28} /></div>
+          <span className="art-dot art-dot-one"><Boxes size={16} /></span>
+          <span className="art-dot art-dot-two"><ReceiptText size={16} /></span>
+          <span className="art-dot art-dot-three"><Users size={16} /></span>
+        </div>
+        <div className="login-heading">
+          <span className="eyebrow"><span className="eyebrow-line" /> YOUR BUSINESS WORKSPACE</span>
+          <h1>Welcome back</h1>
+          <p>Sign in to continue to your Smart Business Nepal workspace.</p>
+        </div>
+        <form className="login-form" onSubmit={(event) => void submit(event)}>
+          <label htmlFor="tenantSlug">Business workspace</label>
+          <div className="input-wrap"><Store size={17} /><input id="tenantSlug" name="tenantSlug" autoComplete="organization" placeholder="Your business slug" required minLength={3} maxLength={64} /></div>
+          <label htmlFor="email">Email address</label>
+          <div className="input-wrap"><Users size={17} /><input id="email" name="email" type="email" autoComplete="username" placeholder="name@business.com" required maxLength={254} /></div>
+          <div className="password-label"><label htmlFor="password">Password</label><span><LockKeyhole size={13} /> Protected sign-in</span></div>
+          <div className="input-wrap"><LockKeyhole size={17} /><input id="password" name="password" type="password" autoComplete="current-password" placeholder="Enter your password" required minLength={1} maxLength={256} /></div>
+          {error && <div className="login-error" role="alert"><span>{error}</span><button type="button" onClick={onClearError} aria-label="Dismiss error"><X size={15} /></button></div>}
+          <button className="sign-in-button" type="submit" disabled={submitting}>
+            {submitting ? 'Signing in…' : 'Sign in'} {!submitting && <ArrowRight size={17} />}
+          </button>
+        </form>
+        <div className="login-security"><ShieldCheck size={16} /><span>Encrypted sign-in · Tenant-scoped access</span></div>
+        <div className="login-links"><a href="/request-trial">Request a 15-day trial</a><a href="/admin">Platform administrator</a></div>
+      </div>
+      <p className="login-footnote">For first-time setup, ask your administrator to provision your business workspace.</p>
+    </main>
+  );
+}
+
+function LoadingScreen() {
+  return (
+    <main className="loading-screen" aria-label="Restoring your session">
+      <span className="brand-mark loading-mark">sb</span>
+      <span className="loading-spinner" />
+      <p>Securely restoring your workspace…</p>
+    </main>
+  );
+}
+
+function FeatureReviewCard({
+  feature,
+  choice,
+  onChoose,
+}: {
+  feature: ReviewFeature;
+  choice: ReviewChoice;
+  onChoose: (featureId: string, choice: ReviewChoice) => void;
+}) {
+  return (
+    <article className="feature-review-card">
+      <div className="feature-copy">
+        <strong>{feature.title}</strong>
+        <p>{feature.description}</p>
+      </div>
+      <div className="choice-group" aria-label={`Review ${feature.title}`}>
+        {reviewChoices.map((option) => (
+          <button
+            type="button"
+            className={`choice-button ${choice === option.value ? `choice-${option.value}` : ''}`}
+            aria-pressed={choice === option.value}
+            key={option.value}
+            onClick={() => onChoose(feature.id, option.value)}
+          >
+            {option.value === 'keep' ? <Check size={12} /> : option.value === 'remove' ? <X size={12} /> : <CircleHelp size={12} />}
+            {option.label}
+          </button>
+        ))}
+      </div>
+    </article>
+  );
+}
+
+function groupReviewFeatures(features: ReviewFeature[]): [ReviewFeature['group'], ReviewFeature[]][] {
+  const order: ReviewFeature['group'][] = ['Industry workflow', 'People & pay', 'Credit & collections'];
+  return order
+    .map((group) => [group, features.filter((feature) => feature.group === group)] as [ReviewFeature['group'], ReviewFeature[]])
+    .filter(([, groupFeatures]) => groupFeatures.length > 0);
+}
+
+async function readResponse(response: Response): Promise<AuthResponse> {
+  const body: unknown = await response.json();
+  if (!response.ok) {
+    if (response.status === 401) throw new Error('The business workspace, email, or password is not correct.');
+    if (response.status === 429) throw new Error('Too many sign-in attempts. Please wait before trying again.');
+    throw new Error('Sign-in is temporarily unavailable. Please try again later.');
+  }
+  if (!isAuthResponse(body)) throw new Error('The sign-in service returned an invalid response.');
+  return body;
+}
+
+function isAuthResponse(value: unknown): value is AuthResponse {
+  if (typeof value !== 'object' || value === null || !('user' in value) || !('accessToken' in value)) return false;
+  const response = value as { accessToken?: unknown; user?: Partial<AuthUser> };
+  return typeof response.accessToken === 'string' &&
+    typeof response.user?.id === 'string' &&
+    typeof response.user.tenantId === 'string' &&
+    typeof response.user.email === 'string' &&
+    typeof response.user?.displayName === 'string' &&
+    typeof response.user.role === 'string' &&
+    isSubscriptionStatus(response.user.subscriptionStatus) &&
+    (response.user.billingAccessUntil === null ||
+      (typeof response.user.billingAccessUntil === 'number' && Number.isSafeInteger(response.user.billingAccessUntil))) &&
+    Array.isArray(response.user.entitlements) &&
+    response.user.entitlements.every((feature) => typeof feature === 'string') &&
+    typeof response.user.maxUsers === 'number' &&
+    typeof response.user.activeUserCount === 'number' &&
+    Number.isSafeInteger(response.user.activeUserCount) &&
+    response.user.activeUserCount >= 0 &&
+    isBusinessType(response.user.businessType);
+}
+
+function isSubscriptionStatus(value: unknown): value is AuthUser['subscriptionStatus'] {
+  return value === 'trialing' ||
+    value === 'active' ||
+    value === 'expired' ||
+    value === 'suspended' ||
+    value === 'unconfigured';
+}
+
+function isBusinessType(value: unknown): value is BusinessType {
+  return value === 'furniture' || value === 'tiles_marble' || value === 'hardware';
+}
+
+function initials(name: string): string {
+  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('');
+}
+
+function firstName(name: string): string {
+  return name.trim().split(/\s+/)[0] ?? 'there';
+}
+
+function formatRole(role: string): string {
+  return role.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
