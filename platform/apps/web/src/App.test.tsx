@@ -1,0 +1,183 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from './App';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function response(body: unknown, status = 200): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  } as Response;
+}
+
+describe('industry dashboard review', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/catalog/products')) return response({ products: [] });
+      if (url.endsWith('/inventory/balances')) return response({ balances: [] });
+      if (url.endsWith('/inventory/cashbook')) return response({ entries: [] });
+      if (url.endsWith('/inventory/reports/summary')) return response({ summary: {
+        stocked_products: '0',
+        inventory_value_npr: '0.00',
+        sales_month_npr: '0.00',
+        purchases_month_npr: '0.00',
+        customer_credit_npr: '0.00',
+        supplier_credit_npr: '0.00',
+      } });
+      return response({}, 401);
+    }));
+  });
+
+  it('keeps a furniture tenant in the selected industry and records requested review choices', async () => {
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Welcome back' });
+
+    fireEvent.change(screen.getByLabelText('Business workspace'), { target: { value: 'sample-store' } });
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'owner@example.test' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'not-a-real-password' } });
+    vi.mocked(fetch).mockResolvedValueOnce(response({
+      accessToken: 'test-access-token',
+      user: {
+        id: '550e8400-e29b-41d4-a716-446655440000',
+        tenantId: '6ba7b810-9dad-41d1-80b4-00c04fd430c8',
+        email: 'owner@example.test',
+        displayName: 'Sample Owner',
+        role: 'owner',
+        businessType: 'furniture',
+        subscriptionStatus: 'trialing',
+        billingAccessUntil: Math.floor(Date.now() / 1000) + 3600,
+        entitlements: ['inventory', 'sales', 'purchases'],
+        maxUsers: 1,
+        activeUserCount: 1,
+      },
+    }));
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+
+    await screen.findByRole('heading', { name: 'Furniture store' });
+    expect(screen.queryByText('Rs 8.42L')).not.toBeInTheDocument();
+    expect(screen.getByText('Overview metrics are not available yet')).toBeInTheDocument();
+    expect(screen.queryByText('Choose a business dashboard')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Switch dashboard preview/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Area & quote calculator/ })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Feature review/ }));
+    const supplierCreditCard = screen.getByText('Supplier credit').closest('article');
+    expect(supplierCreditCard).not.toBeNull();
+    fireEvent.click(within(supplierCreditCard!).getByRole('button', { name: 'Keep' }));
+    expect(within(supplierCreditCard!).getByRole('button', { name: 'Keep' })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Customers & credit' }));
+    expect(await screen.findByRole('heading', { name: 'Customers & balances' })).toBeInTheDocument();
+    expect(screen.getAllByText('Live business records').length).toBeGreaterThan(0);
+
+    expect(screen.getByText('Furniture workspace')).toBeInTheDocument();
+    expect(screen.queryByText('Tiles & Marble workspace')).not.toBeInTheDocument();
+    expect(screen.queryByText('Hardware workspace')).not.toBeInTheDocument();
+  });
+
+  it('opens live pages and clearly marks unfinished modules without sample data', async () => {
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Welcome back' });
+    vi.mocked(fetch).mockResolvedValueOnce(response({
+      accessToken: 'test-access-token',
+      user: {
+        id: '550e8400-e29b-41d4-a716-446655440000',
+        tenantId: '6ba7b810-9dad-41d1-80b4-00c04fd430c8',
+        email: 'owner@example.test',
+        displayName: 'Sample Owner',
+        role: 'owner',
+        businessType: 'furniture',
+        subscriptionStatus: 'trialing',
+        billingAccessUntil: Math.floor(Date.now() / 1000) + 3600,
+        entitlements: ['inventory', 'sales', 'purchases'],
+        maxUsers: 1,
+        activeUserCount: 1,
+      },
+    }));
+    fireEvent.change(screen.getByLabelText('Business workspace'), { target: { value: 'sample-store' } });
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'owner@example.test' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'not-a-real-password' } });
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+    await screen.findByRole('heading', { name: 'Furniture store' });
+
+    const pages = [
+      ['Sales & invoices', 'Sales receipts'],
+      ['Inventory & materials', 'Inventory & materials'],
+      ['Custom orders & workshop', 'Custom orders & workshop'],
+      ['Returns & adjustments', 'Returns & adjustments'],
+      ['Customers & credit', 'Customers & balances'],
+      ['Purchases & suppliers', 'Purchase receiving & suppliers'],
+      ['Employees & attendance', 'Employees & attendance'],
+      ['Payees & partial pay', 'Payees & partial pay'],
+      ['Accounting & cashbook', 'Accounting & cashbook'],
+      ['Supplier bill scanner', 'Supplier bill scanner'],
+      ['Business insights', 'Business insights'],
+      ['Reports & insights', 'Reports & insights'],
+      ['IRD & sync center', 'IRD & sync center'],
+      ['Settings', 'Workspace settings'],
+    ];
+    const navigation = screen.getByRole('navigation', { name: 'Main navigation' });
+    for (const [navigationLabel, heading] of pages) {
+      fireEvent.click(within(navigation).getByRole('button', { name: navigationLabel }));
+      expect((await screen.findAllByRole('heading', { name: heading })).length).toBeGreaterThan(0);
+      if (navigationLabel === 'Accounting & cashbook') {
+        expect(await screen.findByRole('heading', { name: 'Record cashbook income or expense' })).toBeInTheDocument();
+      }
+      if (navigationLabel === 'Reports & insights') {
+        expect(await screen.findByRole('heading', { name: 'Current operational summary' })).toBeInTheDocument();
+      }
+      if (navigationLabel === 'Business insights') {
+        expect(screen.getByText('This module is not active yet')).toBeInTheDocument();
+      }
+    }
+
+    fireEvent.click(within(navigation).getByRole('button', { name: /Feature review/ }));
+    expect(await screen.findByRole('heading', { name: 'Which features should we build?' })).toBeInTheDocument();
+  });
+
+  it('shows only billing to an owner whose subscription has expired', async () => {
+    const expiredUser = {
+      id: '550e8400-e29b-41d4-a716-446655440000',
+      tenantId: '6ba7b810-9dad-41d1-80b4-00c04fd430c8',
+      email: 'owner@example.test',
+      displayName: 'Sample Owner',
+      role: 'owner',
+      businessType: 'furniture',
+      subscriptionStatus: 'expired',
+      billingAccessUntil: null,
+      entitlements: [],
+      maxUsers: 1,
+      activeUserCount: 1,
+    };
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/refresh')) return response({}, 401);
+      if (url.endsWith('/login')) return response({ accessToken: 'expired-access-token', user: expiredUser });
+      if (url.endsWith('/billing/me')) return response({
+        effectiveStatus: 'expired',
+        plan_name: 'Starter',
+        monthly_price_snapshot_npr: '900.00',
+        payableAmountNpr: '900.00',
+        max_users: 1,
+        active_users: 1,
+      });
+      return response(undefined, 204);
+    }));
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Welcome back' });
+    fireEvent.change(screen.getByLabelText('Business workspace'), { target: { value: 'sample-store' } });
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'owner@example.test' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'not-a-real-password' } });
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+
+    expect(await screen.findByRole('heading', { name: 'Workspace access is paused' })).toBeInTheDocument();
+    expect(screen.queryByText('Dashboard concept preview')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Submit a bank or wallet payment' })).toBeInTheDocument();
+  });
+});

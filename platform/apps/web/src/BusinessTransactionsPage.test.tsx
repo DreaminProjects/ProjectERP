@@ -1,0 +1,313 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BusinessTransactionsPage } from './BusinessTransactionsPage';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function response(body: unknown, status = 200): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  } as Response;
+}
+
+const product = {
+  id: '550e8400-e29b-41d4-a716-446655440000',
+  sku: 'PLY-18',
+  name: 'Plywood 18 mm',
+  base_unit_code: 'sheet',
+  sale_price_npr: '1200.00',
+  expected_cost_npr: '900.00',
+  conversions: [
+    { unitCode: 'sheet', toBaseFactor: '1.000000' },
+    { unitCode: 'box', toBaseFactor: '10.000000' },
+  ],
+};
+const outOfStockProduct = {
+  ...product,
+  id: '550e8400-e29b-41d4-a716-446655440003',
+  sku: 'PLY-12',
+  name: 'Plywood 12 mm',
+};
+
+describe('persisted business transactions', () => {
+  it('creates a purchase receipt using the selected supplier and item lines', async () => {
+    const supplier = {
+      id: '550e8400-e29b-41d4-a716-446655440001',
+      party_type: 'supplier',
+      name: 'Terai Timber Traders',
+      phone: '',
+      email: 'orders@teraitimber.example',
+      balance_npr: '0.00',
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/catalog/products')) return response({ products: [product, outOfStockProduct] });
+      if (url.endsWith('/inventory/parties')) return response({ parties: [supplier] });
+      if (url.endsWith('/inventory/balances')) return response({ balances: [] });
+      if (url.endsWith('/inventory/settlements/supplier')) return response({ settlements: [] });
+      if (url.endsWith('/inventory/transactions/purchase') && init?.method === 'POST') {
+        return response({ transaction: { id: 'purchase-id' }, duplicate: false }, 201);
+      }
+      if (url.endsWith('/inventory/transactions/purchase')) return response({ transactions: [] });
+      return response({ message: 'Unexpected request.' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<BusinessTransactionsPage accessToken="test-token" mode="purchase" title="Purchase receiving" />);
+
+    await screen.findByRole('heading', { name: 'Receive purchase' });
+    fireEvent.change(screen.getByLabelText('Product'), { target: { value: product.id } });
+    fireEvent.change(screen.getByLabelText('Unit'), { target: { value: 'box' } });
+    expect(screen.getByLabelText('Price per unit (NPR)')).toHaveValue('9000.00');
+    fireEvent.change(screen.getByPlaceholderText('Supplier bill / receipt reference'), { target: { value: 'BILL-100' } });
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText('Price per unit (NPR)'), { target: { value: '9500' } });
+    expect(screen.getByLabelText('Line total for item 1')).toHaveTextContent('NPR 28,500.00');
+    fireEvent.change(screen.getByLabelText('Paid now (NPR)'), { target: { value: '1000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Receive purchase' }));
+
+    await screen.findByText('Purchase received and supplier balance updated.');
+    const call = fetchMock.mock.calls.find(([input, init]) =>
+      String(input).endsWith('/inventory/transactions/purchase') && init?.method === 'POST',
+    );
+    expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({
+      partyId: supplier.id,
+      reference: 'BILL-100',
+      paidNpr: '1000',
+      lines: [{
+        productId: product.id,
+        quantity: '3',
+        unitCode: 'box',
+        unitPriceNpr: '9500',
+      }],
+    });
+    expect(call?.[1]?.headers).toMatchObject({ authorization: 'Bearer test-token' });
+  });
+
+  it('creates a sales receipt rather than using the sample sales page', async () => {
+    const customer = {
+      id: '550e8400-e29b-41d4-a716-446655440002',
+      party_type: 'customer',
+      name: 'Sharma Construction',
+      phone: '',
+      email: 'accounts@sharma.example',
+      balance_npr: '0.00',
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/catalog/products')) return response({ products: [product, outOfStockProduct] });
+      if (url.endsWith('/inventory/parties')) return response({ parties: [customer] });
+      if (url.endsWith('/inventory/balances')) {
+        return response({ balances: [{ product_id: product.id, warehouse_code: 'MAIN', quantity: '5.0000' }] });
+      }
+      if (url.endsWith('/inventory/settlements/customer')) return response({ settlements: [] });
+      if (url.endsWith('/inventory/transactions/sale') && init?.method === 'POST') {
+        return response({ transaction: { id: 'sale-id' }, duplicate: false }, 201);
+      }
+      if (url.endsWith('/inventory/transactions/sale')) return response({ transactions: [] });
+      return response({ message: 'Unexpected request.' }, 404);
+    });
+
+    vi.stubGlobal('fetch', fetchMock);
+    render(<BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales receipts" />);
+
+    await screen.findByRole('heading', { name: 'Create sales receipt' });
+    const productSelect = screen.getByLabelText('Product');
+    expect(productSelect.querySelector(`option[value="${outOfStockProduct.id}"]`)).toBeNull();
+    expect(screen.getByRole('option', { name: /accounts@sharma\.example/ })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Search products for item 1'), { target: { value: 'PLY-18' } });
+    fireEvent.change(screen.getByLabelText('Product'), { target: { value: product.id } });
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('Price per unit (NPR)'), { target: { value: '1200' } });
+    fireEvent.change(screen.getByLabelText('Paid now (NPR)'), { target: { value: '1200' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save sales receipt' }));
+
+    await screen.findByText('Sales receipt saved and customer balance updated.');
+    expect(fetchMock.mock.calls.some(([input, init]) =>
+      String(input).endsWith('/inventory/transactions/sale') && init?.method === 'POST',
+    )).toBe(true);
+  });
+
+  it('converts the default sale price when switching from a base unit to a larger unit', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/catalog/products')) return response({ products: [product] });
+      if (url.endsWith('/inventory/parties')) return response({ parties: [{
+        id: '550e8400-e29b-41d4-a716-446655440002',
+        party_type: 'customer',
+        name: 'Sharma Construction',
+        phone: '',
+        email: '',
+        balance_npr: '0.00',
+      }] });
+      if (url.endsWith('/inventory/balances')) return response({ balances: [{
+        product_id: product.id,
+        warehouse_code: 'MAIN',
+        quantity: '5.0000',
+      }] });
+      if (url.endsWith('/inventory/settlements/customer')) return response({ settlements: [] });
+      if (url.endsWith('/inventory/transactions/sale')) return response({ transactions: [] });
+      return response({}, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales receipts" />);
+    await screen.findByRole('heading', { name: 'Create sales receipt' });
+    fireEvent.change(screen.getByLabelText('Product'), { target: { value: product.id } });
+    fireEvent.change(screen.getByLabelText('Unit'), { target: { value: 'box' } });
+    expect(screen.getByLabelText('Price per unit (NPR)')).toHaveValue('12000.00');
+  });
+
+  it('saves supplier contact email and selects the newly created supplier for the purchase', async () => {
+    const supplier = {
+      id: '550e8400-e29b-41d4-a716-446655440004',
+      party_type: 'supplier',
+      name: 'New Timber Supplier',
+      phone: '9800000000',
+      email: 'sales@timber.example',
+      balance_npr: '0.00',
+    };
+    let supplierCreated = false;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/catalog/products')) return response({ products: [product] });
+      if (url.endsWith('/inventory/parties') && init?.method === 'POST') {
+        supplierCreated = true;
+        return response({ party: supplier }, 201);
+      }
+      if (url.endsWith('/inventory/parties')) return response({ parties: supplierCreated ? [supplier] : [] });
+      if (url.endsWith('/inventory/balances')) return response({ balances: [] });
+      if (url.endsWith('/inventory/settlements/supplier')) return response({ settlements: [] });
+      if (url.endsWith('/inventory/transactions/purchase')) return response({ transactions: [] });
+      return response({ message: 'Unexpected request.' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<BusinessTransactionsPage accessToken="test-token" mode="purchase" title="Purchase receiving" />);
+    await screen.findByRole('heading', { name: 'Receive purchase' });
+    fireEvent.click(screen.getByRole('button', { name: 'Create new supplier' }));
+    fireEvent.change(screen.getByLabelText('Quick supplier name'), { target: { value: supplier.name } });
+    fireEvent.change(screen.getByLabelText('Quick contact phone'), { target: { value: supplier.phone } });
+    fireEvent.change(screen.getByLabelText('Quick contact email'), { target: { value: supplier.email } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save & select supplier' }));
+
+    await screen.findByRole('option', { name: /sales@timber\.example/ });
+    expect(screen.getByLabelText('Supplier')).toHaveValue(supplier.id);
+    const createCall = fetchMock.mock.calls.find(([input, init]) =>
+      String(input).endsWith('/inventory/parties') && init?.method === 'POST',
+    );
+    expect(JSON.parse(String(createCall?.[1]?.body))).toMatchObject({
+      type: 'supplier',
+      name: supplier.name,
+      phone: supplier.phone,
+      email: supplier.email,
+    });
+  });
+
+  it('creates a missing customer inline and selects the saved contact for a sale', async () => {
+    const customer = {
+      id: '550e8400-e29b-41d4-a716-446655440005',
+      party_type: 'customer',
+      name: 'Walk-in Customer',
+      phone: '9811111111',
+      email: 'buyer@example.test',
+      balance_npr: '0.00',
+    };
+    let customerCreated = false;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/catalog/products')) return response({ products: [product] });
+      if (url.endsWith('/inventory/parties') && init?.method === 'POST') {
+        customerCreated = true;
+        return response({ party: customer }, 201);
+      }
+      if (url.endsWith('/inventory/parties')) return response({ parties: customerCreated ? [customer] : [] });
+      if (url.endsWith('/inventory/balances')) return response({ balances: [{
+        product_id: product.id,
+        warehouse_code: 'MAIN',
+        quantity: '3.0000',
+      }] });
+      if (url.endsWith('/inventory/settlements/customer')) return response({ settlements: [] });
+      if (url.endsWith('/inventory/transactions/sale')) return response({ transactions: [] });
+      return response({ message: 'Unexpected request.' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales receipts" />);
+    await screen.findByRole('heading', { name: 'Create sales receipt' });
+    fireEvent.click(screen.getByRole('button', { name: 'Create new customer' }));
+    fireEvent.change(screen.getByLabelText('Quick customer name'), { target: { value: customer.name } });
+    fireEvent.change(screen.getByLabelText('Quick contact phone'), { target: { value: customer.phone } });
+    fireEvent.change(screen.getByLabelText('Quick contact email'), { target: { value: customer.email } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save & select customer' }));
+
+    await screen.findByRole('option', { name: /buyer@example\.test/ });
+    expect(screen.getByLabelText('Customer')).toHaveValue(customer.id);
+    const createCall = fetchMock.mock.calls.find(([input, init]) =>
+      String(input).endsWith('/inventory/parties') && init?.method === 'POST',
+    );
+    expect(JSON.parse(String(createCall?.[1]?.body))).toMatchObject({
+      type: 'customer',
+      name: customer.name,
+      phone: customer.phone,
+      email: customer.email,
+    });
+  });
+
+  it('records a customer settlement against an open sale and reloads payment history', async () => {
+    let settlementSaved = false;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/catalog/products')) return response({ products: [] });
+      if (url.endsWith('/inventory/parties')) return response({ parties: [{
+        id: '550e8400-e29b-41d4-a716-446655440006',
+        party_type: 'customer',
+        name: 'Walk-in Customer',
+        phone: '',
+        email: '',
+        balance_npr: '50.00',
+      }] });
+      if (url.endsWith('/inventory/balances')) return response({ balances: [] });
+      if (url.endsWith('/inventory/transactions/sale')) return response({ transactions: [{
+        id: '550e8400-e29b-41d4-a716-446655440007',
+        reference: 'SALE-1',
+        total_npr: '100.00',
+        paid_npr: settlementSaved ? '100.00' : '50.00',
+        balance_npr: settlementSaved ? '0.00' : '50.00',
+        created_at: '2026-03-01T00:00:00.000Z',
+        party_name: 'Walk-in Customer',
+        line_count: 1,
+      }] });
+      if (url.endsWith('/inventory/settlements/customer') && init?.method === 'POST') {
+        settlementSaved = true;
+        return response({ settlement: { id: '550e8400-e29b-41d4-a716-446655440008' }, duplicate: false }, 201);
+      }
+      if (url.endsWith('/inventory/settlements/customer')) {
+        return response({ settlements: settlementSaved ? [{
+          id: '550e8400-e29b-41d4-a716-446655440008',
+          transaction_id: '550e8400-e29b-41d4-a716-446655440007',
+          party_name: 'Walk-in Customer',
+          amount_npr: '50.00',
+          payment_date: '2026-03-01',
+          reference: 'BANK-1',
+        }] : [] });
+      }
+      return response({ message: 'Unexpected request.' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales receipts" />);
+
+    await screen.findByRole('option', { name: /SALE-1.*Walk-in Customer.*Due NPR 50\.00/ });
+    fireEvent.change(screen.getByLabelText('Open transaction'), { target: { value: '550e8400-e29b-41d4-a716-446655440007' } });
+    fireEvent.change(screen.getByLabelText('Amount (NPR)'), { target: { value: '50' } });
+    fireEvent.change(screen.getAllByLabelText('Reference')[1], { target: { value: 'BANK-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Record payment' }));
+
+    expect(await screen.findByText('Customer payment recorded.')).toBeInTheDocument();
+    expect((await screen.findAllByText('NPR 50.00')).length).toBeGreaterThan(0);
+    expect(fetchMock.mock.calls.some(([input, init]) =>
+      String(input).endsWith('/inventory/settlements/customer') && init?.method === 'POST',
+    )).toBe(true);
+  });
+});
