@@ -1,0 +1,1114 @@
+3. TECHNICAL REQUIREMENTS DOCUMENT (TRD)
+3.1 System Architecture
+Architecture Pattern: Clean Architecture + Microservices
+┌─────────────────────────────────────────────────────────────┐
+│                     Presentation Layer                       │
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐      │
+│  │  Web Client  │  │ Mobile Apps  │  │  Admin Panel │      │
+│  │  (React/Vue) │  │(Flutter/RN)  │  │   (React)    │      │
+│  └──────────────┘  └──────────────┘  └──────────────┘      │
+└─────────────────────────────────────────────────────────────┘
+                            │
+                   ┌────────▼────────┐
+                   │   API Gateway   │
+                   │  (Kong/Traefik) │
+                   └────────┬────────┘
+                            │
+        ┌───────────────────┼───────────────────┐
+        │                   │                   │
+┌───────▼────────┐ ┌────────▼────────┐ ┌───────▼────────┐
+│  Auth Service  │ │  Tenant Service │ │  User Service  │
+└───────┬────────┘ └────────┬────────┘ └───────┬────────┘
+        │                   │                   │
+┌───────▼──────────────────┴───────────────────▼─────────┐
+│            Core Business Services Layer                 │
+│  ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐ │
+│  │Inventory │ │  Sales   │ │Purchase  │ │   CRM    │ │
+│  │ Service  │ │ Service  │ │ Service  │ │ Service  │ │
+│  └──────────┘ └──────────┘ └──────────┘ └──────────┘ │
+│  ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐ │
+│  │Accounting│ │   IRD    │ │Reporting │ │Notification││
+│  │ Service  │ │Compliance│ │ Service  │ │ Service  │ │
+│  └──────────┘ └──────────┘ └──────────┘ └──────────┘ │
+└─────────────────────────────────────────────────────────┘
+                            │
+        ┌───────────────────┼───────────────────┐
+        │                   │                   │
+┌───────▼────────┐ ┌────────▼────────┐ ┌───────▼────────┐
+│ Message Queue  │ │  Event Store    │ │  Cache Layer   │
+│ (RabbitMQ/     │ │  (Event Sourcing│ │  (Redis)       │
+│  Kafka)        │ │   optional)     │ │                │
+└───────┬────────┘ └────────┬────────┘ └───────┬────────┘
+        │                   │                   │
+┌───────▼──────────────────┴───────────────────▼─────────┐
+│              Data Layer                                  │
+│  ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐ │
+│  │PostgreSQL│ │PostgreSQL│ │  MongoDB │ │   S3     │ │
+│  │ (Master) │ │ (Replica)│ │(Documents│ │ (Files)  │ │
+│  └──────────┘ └──────────┘ └──────────┘ └──────────┘ │
+└─────────────────────────────────────────────────────────┘
+                            │
+        ┌───────────────────┴───────────────────┐
+        │                                       │
+┌───────▼────────┐                    ┌────────▼────────┐
+│  Backup Service│                    │ Monitoring &    │
+│  (Automated)   │                    │ Logging         │
+└────────────────┘                    │ (ELK/Grafana)   │
+                                      └─────────────────┘
+3.2 Clean Architecture Layers
+Layer 1: Domain Layer (Enterprise Business Rules)
+Location: src/domain/
+
+Responsibility: Pure business logic, no external dependencies
+
+domain/
+├── entities/           # Core business objects
+│   ├── Product.ts
+│   ├── Customer.ts
+│   ├── Invoice.ts
+│   ├── StockItem.ts
+│   └── User.ts
+├── value-objects/     # Immutable domain values
+│   ├── Money.ts
+│   ├── Quantity.ts
+│   ├── VAT.ts
+│   └── Email.ts
+├── enums/
+│   ├── InvoiceStatus.ts
+│   ├── PaymentMethod.ts
+│   └── StockMovementType.ts
+└── exceptions/
+    ├── DomainException.ts
+    ├── InsufficientStockException.ts
+    └── InvalidVATException.ts
+Example Entity (Product.ts):
+
+// domain/entities/Product.ts
+export class Product {
+  private constructor(
+    private readonly id: ProductId,
+    private name: ProductName,
+    private sku: SKU,
+    private price: Money,
+    private category: Category,
+    private domain: BusinessDomain
+  ) {}
+
+  static create(props: ProductProps): Result<product> {
+    // Validation logic
+    if (!props.name || props.name.length < 3) {
+      return Result.fail('Product name must be at least 3 characters');
+    }
+
+    return Result.ok(new Product(
+      ProductId.create(),
+      ProductName.create(props.name),
+      SKU.create(props.sku),
+      Money.create(props.price, props.currency),
+      props.category,
+      props.domain
+    ));
+  }
+
+  updatePrice(newPrice: Money): Result {
+    if (newPrice.amount <= 0) {
+      return Result.fail('Price must be positive');
+    }
+    this.price = newPrice;
+    return Result.ok();
+  }
+
+  // Domain methods
+  calculateVAT(): Money {
+    return this.price.multiply(0.13); // 13% VAT in Nepal
+  }
+
+  isLowStock(threshold: number): boolean {
+    // This would be in StockItem entity
+    return false;
+  }
+}
+Layer 2: Application Layer (Application Business Rules)
+Location: src/application/
+
+Responsibility: Use cases, orchestration, no framework dependencies
+
+application/
+├── use-cases/
+│   ├── inventory/
+│   │   ├── CreateProductUseCase.ts
+│   │   ├── UpdateStockUseCase.ts
+│   │   ├── TransferStockUseCase.ts
+│   │   └── GetLowStockItemsUseCase.ts
+│   ├── sales/
+│   │   ├── CreateInvoiceUseCase.ts
+│   │   ├── ProcessPaymentUseCase.ts
+│   │   └── GenerateSalesReportUseCase.ts
+│   ├── crm/
+│   │   ├── CreateCustomerUseCase.ts
+│   │   ├── UpdateCustomerUseCase.ts
+│   │   └── GetCustomerHistoryUseCase.ts
+│   └── ird/
+│       ├── GenerateVATReturnUseCase.ts
+│       └── GeneratePurchaseBookUseCase.ts
+├── interfaces/        # Port interfaces (Dependency Inversion)
+│   ├── repositories/
+│   │   ├── IProductRepository.ts
+│   │   ├── IInvoiceRepository.ts
+│   │   └── ICustomerRepository.ts
+│   ├── services/
+│   │   ├── IPaymentGateway.ts
+│   │   ├── ISMSService.ts
+│   │   └── IEmailService.ts
+│   └── providers/
+│       ├── IAuthProvider.ts
+│       └── IStorageProvider.ts
+├── dtos/              # Data Transfer Objects
+│   ├── CreateProductDTO.ts
+│   ├── InvoiceDTO.ts
+│   └── CustomerDTO.ts
+└── mappers/           # Entity <-> DTO conversion
+    ├── ProductMapper.ts
+    └── InvoiceMapper.ts
+Example Use Case:
+
+// application/use-cases/sales/CreateInvoiceUseCase.ts
+export class CreateInvoiceUseCase {
+  constructor(
+    private invoiceRepo: IInvoiceRepository,
+    private productRepo: IProductRepository,
+    private stockRepo: IStockRepository,
+    private customerRepo: ICustomerRepository,
+    private irdService: IIRDComplianceService,
+    private eventBus: IEventBus
+  ) {}
+
+  async execute(request: CreateInvoiceRequest): Promise> {
+    // 1. Validate customer
+    const customer = await this.customerRepo.findById(request.customerId);
+    if (!customer) {
+      return Result.fail('Customer not found');
+    }
+
+    // 2. Validate products and stock availability
+    const products = await this.productRepo.findByIds(request.items.map(i => i.productId));
+    for (const item of request.items) {
+      const stockLevel = await this.stockRepo.getStockLevel(
+        item.productId,
+        request.warehouseId
+      );
+
+      if (stockLevel < item.quantity) {
+        return Result.fail(`Insufficient stock for product ${item.productId}`);
+      }
+    }
+
+    // 3. Create invoice entity
+    const invoiceOrError = Invoice.create({
+      customer,
+      items: request.items,
+      date: new Date(),
+      fiscalYear: this.irdService.getCurrentFiscalYear()
+    });
+
+    if (invoiceOrError.isFailure) {
+      return Result.fail(invoiceOrError.error);
+    }
+
+    const invoice = invoiceOrError.getValue();
+
+    // 4. Generate IRD-compliant invoice number
+    const invoiceNumber = await this.irdService.generateInvoiceNumber(
+      request.tenantId
+    );
+    invoice.setInvoiceNumber(invoiceNumber);
+
+    // 5. Calculate VAT
+    invoice.calculateTotals();
+
+    // 6. Persist invoice
+    await this.invoiceRepo.save(invoice);
+
+    // 7. Update stock levels (in transaction)
+    for (const item of request.items) {
+      await this.stockRepo.reduceStock(
+        item.productId,
+        request.warehouseId,
+        item.quantity,
+        invoice.id
+      );
+    }
+
+    // 8. Publish domain event
+    await this.eventBus.publish(new InvoiceCreatedEvent(invoice));
+
+    // 9. Return DTO
+    return Result.ok(InvoiceMapper.toDTO(invoice));
+  }
+}
+Layer 3: Infrastructure Layer (Frameworks & Drivers)
+Location: src/infrastructure/
+
+Responsibility: External implementations (DB, APIs, etc.)
+
+infrastructure/
+├── database/
+│   ├── postgresql/
+│   │   ├── repositories/
+│   │   │   ├── PostgresProductRepository.ts
+│   │   │   ├── PostgresInvoiceRepository.ts
+│   │   │   └── PostgresCustomerRepository.ts
+│   │   ├── entities/        # ORM entities (TypeORM/Prisma)
+│   │   │   ├── ProductEntity.ts
+│   │   │   └── InvoiceEntity.ts
+│   │   └── migrations/
+│   └── mongodb/
+│       └── repositories/
+│           └── MongoAuditLogRepository.ts
+├── external-services/
+│   ├── payment/
+│   │   ├── EsewaPaymentGateway.ts
+│   │   ├── KhaltiPaymentGateway.ts
+│   │   └── IMEPayGateway.ts
+│   ├── notification/
+│   │   ├── SparrowSMSService.ts
+│   │   └── SendGridEmailService.ts
+│   └── storage/
+│       └── S3StorageProvider.ts
+├── security/
+│   ├── JWTAuthProvider.ts
+│   ├── PasswordHasher.ts
+│   └── EncryptionService.ts
+└── messaging/
+    ├── RabbitMQEventBus.ts
+    └── KafkaEventBus.ts
+Example Repository Implementation:
+
+// infrastructure/database/postgresql/repositories/PostgresProductRepository.ts
+import { IProductRepository } from '@application/interfaces/repositories/IProductRepository';
+import { Product } from '@domain/entities/Product';
+
+export class PostgresProductRepository implements IProductRepository {
+  constructor(private dataSource: DataSource) {}
+
+  async save(product: Product): Promise {
+    const entity = this.toEntity(product);
+    await this.dataSource.getRepository(ProductEntity).save(entity);
+  }
+
+  async findById(id: ProductId): Promise {
+    const entity = await this.dataSource
+      .getRepository(ProductEntity)
+      .findOne({ where: { id: id.value } });
+
+    return entity ? this.toDomain(entity) : null;
+  }
+
+  async findByTenant(tenantId: string): Promise {
+    const entities = await this.dataSource
+      .getRepository(ProductEntity)
+      .find({ where: { tenantId } });
+
+    return entities.map(e => this.toDomain(e));
+  }
+
+  private toDomain(entity: ProductEntity): Product {
+    // Mapping logic
+  }
+
+  private toEntity(product: Product): ProductEntity {
+    // Mapping logic
+  }
+}
+Layer 4: Presentation Layer (Interface Adapters)
+Location: src/presentation/
+
+Responsibility: Controllers, DTOs, API routes
+
+presentation/
+├── http/
+│   ├── controllers/
+│   │   ├── ProductController.ts
+│   │   ├── InvoiceController.ts
+│   │   ├── CustomerController.ts
+│   │   └── ReportController.ts
+│   ├── middlewares/
+│   │   ├── AuthenticationMiddleware.ts
+│   │   ├── AuthorizationMiddleware.ts
+│   │   ├── TenantMiddleware.ts
+│   │   ├── ValidationMiddleware.ts
+│   │   └── ErrorHandlerMiddleware.ts
+│   ├── routes/
+│   │   ├── product.routes.ts
+│   │   ├── invoice.routes.ts
+│   │   └── customer.routes.ts
+│   └── validators/
+│       ├── CreateProductValidator.ts
+│       └── CreateInvoiceValidator.ts
+└── api-docs/
+    └── swagger.yaml
+Example Controller:
+
+// presentation/http/controllers/InvoiceController.ts
+export class InvoiceController {
+  constructor(
+    private createInvoiceUseCase: CreateInvoiceUseCase,
+    private getInvoiceUseCase: GetInvoiceUseCase
+  ) {}
+
+  async create(req: Request, res: Response): Promise {
+    try {
+      // 1. Extract tenant from JWT
+      const tenantId = req.user.tenantId;
+
+      // 2. Validate request body
+      const validationResult = CreateInvoiceValidator.validate(req.body);
+      if (validationResult.isFailure) {
+        res.status(400).json({ error: validationResult.error });
+        return;
+      }
+
+      // 3. Execute use case
+      const result = await this.createInvoiceUseCase.execute({
+        ...req.body,
+        tenantId
+      });
+
+      // 4. Return response
+      if (result.isSuccess) {
+        res.status(201).json({
+          success: true,
+          data: result.getValue()
+        });
+      } else {
+        res.status(400).json({
+          success: false,
+          error: result.error
+        });
+      }
+    } catch (error) {
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  }
+}
+3.3 Domain-Specific Features Implementation
+Furniture Domain Module
+modules/
+└── furniture/
+    ├── domain/
+    │   ├── entities/
+    │   │   ├── RawMaterial.ts       # Wood, fabric, hardware
+    │   │   ├── BillOfMaterial.ts    # BOM for furniture
+    │   │   ├── ProductionOrder.ts
+    │   │   └── FurnitureProduct.ts
+    │   └── value-objects/
+    │       ├── WoodType.ts
+    │       ├── Dimension.ts
+    │       └── Finish.ts
+    ├── application/
+    │   └── use-cases/
+    │       ├── CreateBOMUseCase.ts
+    │       ├── StartProductionUseCase.ts
+    │       ├── ImportFurnitureUseCase.ts  # For import tracking
+    │       └── CalculateMaterialCostUseCase.ts
+    └── infrastructure/
+        └── repositories/
+            └── FurnitureRepository.ts
+Hardware Domain Module
+modules/
+└── hardware/
+    ├── domain/
+    │   ├── entities/
+    │   │   ├── HardwareProduct.ts
+    │   │   └── BulkInventory.ts
+    │   └── value-objects/
+    │       ├── UnitOfMeasure.ts     # Pieces, boxes, kg
+    │       └── ExpiryDate.ts
+    └── application/
+        └── use-cases/
+            ├── ManageBulkStockUseCase.ts
+            └── TrackExpiryUseCase.ts
+Restaurant Domain Module
+modules/
+└── restaurant/
+    ├── domain/
+    │   ├── entities/
+    │   │   ├── MenuItem.ts
+    │   │   ├── Recipe.ts
+    │   │   ├── Ingredient.ts
+    │   │   └── Order.ts
+    │   └── value-objects/
+    │       ├── Portion.ts
+    │       └── RecipeStep.ts
+    ├── application/
+    │   └── use-cases/
+    │       ├── CreateRecipeUseCase.ts
+    │       ├── CalculateIngredientCostUseCase.ts
+    │       ├── ProcessOrderUseCase.ts        # Auto-deduct ingredients
+    │       └── TrackWastageUseCase.ts
+    └── presentation/
+        └── controllers/
+            └── KitchenDisplayController.ts   # KDS integration
+Real Estate Domain Module
+modules/
+└── real-estate/
+    ├── domain/
+    │   ├── entities/
+    │   │   ├── Property.ts
+    │   │   ├── PropertyUnit.ts      # Individual units
+    │   │   ├── Booking.ts
+    │   │   └── Agreement.ts
+    │   └── value-objects/
+    │       ├── PropertyStatus.ts
+    │       ├── UnitType.ts
+    │       └── Location.ts
+    ├── application/
+    │   └── use-cases/
+    │       ├── ListPropertyUseCase.ts
+    │       ├── BookPropertyUseCase.ts
+    │       ├── GenerateAgreementUseCase.ts
+    │       └── TrackPaymentScheduleUseCase.ts  # Installments
+    └── infrastructure/
+        └── services/
+            └── DocumentGenerationService.ts
+3.4 Multi-Tenancy Implementation
+Strategy: Database-per-Tenant (Isolated Schemas)
+Tenant Configuration Table (Central DB):
+
+-- Central database: erp_central
+CREATE TABLE tenants (
+  id UUID PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  domain_type VARCHAR(50) NOT NULL, -- furniture, hardware, restaurant, real_estate
+  database_name VARCHAR(100) NOT NULL,
+  status VARCHAR(20) DEFAULT 'active',
+  subscription_plan VARCHAR(50),
+  features JSONB, -- Enabled features
+  created_at TIMESTAMP DEFAULT NOW(),
+  updated_at TIMESTAMP DEFAULT NOW()
+);
+
+CREATE TABLE tenant_features (
+  tenant_id UUID REFERENCES tenants(id),
+  feature_code VARCHAR(100),
+  is_enabled BOOLEAN DEFAULT TRUE,
+  PRIMARY KEY (tenant_id, feature_code)
+);
+
+-- Feature codes example:
+-- 'inventory_management'
+-- 'crm_advanced'
+-- 'multi_location'
+-- 'production_module' (furniture only)
+-- 'recipe_management' (restaurant only)
+Tenant Middleware:
+
+// presentation/http/middlewares/TenantMiddleware.ts
+export class TenantMiddleware {
+  async handle(req: Request, res: Response, next: NextFunction) {
+    // Extract tenant from JWT or subdomain
+    const token = req.headers.authorization?.split(' ')[1];
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+
+    const tenantId = decoded.tenantId;
+
+    // Get tenant configuration
+    const tenant = await TenantService.findById(tenantId);
+
+    if (!tenant || tenant.status !== 'active') {
+      return res.status(403).json({ error: 'Tenant not active' });
+    }
+
+    // Attach tenant context to request
+    req.tenant = tenant;
+    req.dbConnection = await getConnectionForTenant(tenant.databaseName);
+
+    next();
+  }
+}
+Dynamic Database Connection:
+
+// infrastructure/database/TenantConnectionManager.ts
+export class TenantConnectionManager {
+  private connections: Map = new Map();
+
+  async getConnection(databaseName: string): Promise {
+    if (this.connections.has(databaseName)) {
+      return this.connections.get(databaseName)!;
+    }
+
+    const dataSource = new DataSource({
+      type: 'postgres',
+      host: process.env.DB_HOST,
+      port: 5432,
+      username: process.env.DB_USER,
+      password: process.env.DB_PASSWORD,
+      database: databaseName,
+      entities: [/* ... */],
+      synchronize: false
+    });
+
+    await dataSource.initialize();
+    this.connections.set(databaseName, dataSource);
+
+    return dataSource;
+  }
+}
+3.5 Feature Toggle System (Checkbox Management)
+Database Schema:
+CREATE TABLE features (
+  code VARCHAR(100) PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  description TEXT,
+  domain_type VARCHAR(50), -- NULL means all domains
+  is_premium BOOLEAN DEFAULT FALSE,
+  category VARCHAR(100) -- 'inventory', 'sales', 'crm', etc.
+);
+
+-- Seeded features
+INSERT INTO features VALUES
+  ('inventory_basic', 'Basic Inventory', 'Simple stock in/out', NULL, FALSE, 'inventory'),
+  ('inventory_multi_location', 'Multi-Location Inventory', 'Track stock across branches', NULL, TRUE, 'inventory'),
+  ('inventory_barcode', 'Barcode Scanning', 'Barcode generation and scanning', NULL, TRUE, 'inventory'),
+  ('production_bom', 'Bill of Materials', 'Manufacturing BOM', 'furniture', TRUE, 'production'),
+  ('crm_basic', 'Basic CRM', 'Customer management', NULL, FALSE, 'crm'),
+  ('crm_marketing', 'Marketing Automation', 'Campaigns and segmentation', NULL, TRUE, 'crm'),
+  ('ird_compliance', 'IRD Compliance', 'VAT returns and tax reports', NULL, FALSE, 'accounting');
+Super Admin Feature Management UI:
+// application/use-cases/admin/UpdateTenantFeaturesUseCase.ts
+export class UpdateTenantFeaturesUseCase {
+  async execute(request: UpdateTenantFeaturesRequest): Promise> {
+    const { tenantId, features } = request;
+
+    // Validate features are compatible with tenant's domain
+    const tenant = await this.tenantRepo.findById(tenantId);
+    const invalidFeatures = features.filter(f =>
+      f.domainType && f.domainType !== tenant.domainType
+    );
+
+    if (invalidFeatures.length > 0) {
+      return Result.fail('Some features are not compatible with tenant domain');
+    }
+
+    // Update tenant features
+    await this.tenantRepo.updateFeatures(tenantId, features);
+
+    // Invalidate cache
+    await this.cache.delete(`tenant:${tenantId}:features`);
+
+    return Result.ok();
+  }
+}
+Feature Guard Decorator:
+// infrastructure/decorators/RequireFeature.ts
+export function RequireFeature(featureCode: string) {
+  return function (target: any, propertyKey: string, descriptor: PropertyDescriptor) {
+    const originalMethod = descriptor.value;
+
+    descriptor.value = async function (...args: any[]) {
+      const req = args[0]; // Assuming first arg is Request
+      const tenant = req.tenant;
+
+      const hasFeature = await FeatureService.tenantHasFeature(
+        tenant.id,
+        featureCode
+      );
+
+      if (!hasFeature) {
+        throw new FeatureNotEnabledException(featureCode);
+      }
+
+      return originalMethod.apply(this, args);
+    };
+
+    return descriptor;
+  };
+}
+
+// Usage in controller
+@RequireFeature('inventory_barcode')
+async generateBarcode(req: Request, res: Response) {
+  // This will only execute if feature is enabled
+}
+3.6 Security Architecture
+Authentication Flow (JWT-based):
+1. User Login Request
+   ↓
+2. Verify credentials (bcrypt password hash)
+   ↓
+3. Generate Access Token (15 min expiry)
+   ↓
+4. Generate Refresh Token (7 days expiry)
+   ↓
+5. Store Refresh Token in database with device info
+   ↓
+6. Return both tokens to client
+   ↓
+7. Client stores Access Token in memory (or httpOnly cookie)
+   ↓
+8. Subsequent requests include Access Token in header
+   ↓
+9. Token expires → Client uses Refresh Token to get new Access Token
+JWT Payload Structure:
+
+interface JWTPayload {
+  userId: string;
+  tenantId: string;
+  email: string;
+  role: string;
+  permissions: string[];
+  iat: number;
+  exp: number;
+}
+Authorization (RBAC + ABAC):
+Role-Based Access Control:
+
+CREATE TABLE roles (
+  id UUID PRIMARY KEY,
+  tenant_id UUID REFERENCES tenants(id),
+  name VARCHAR(100) NOT NULL,
+  description TEXT,
+  is_system_role BOOLEAN DEFAULT FALSE
+);
+
+CREATE TABLE permissions (
+  id UUID PRIMARY KEY,
+  code VARCHAR(100) UNIQUE NOT NULL,  -- e.g., 'invoice.create'
+  resource VARCHAR(100),  -- 'invoice'
+  action VARCHAR(50),     -- 'create', 'read', 'update', 'delete'
+  description TEXT
+);
+
+CREATE TABLE role_permissions (
+  role_id UUID REFERENCES roles(id),
+  permission_id UUID REFERENCES permissions(id),
+  PRIMARY KEY (role_id, permission_id)
+);
+
+CREATE TABLE user_roles (
+  user_id UUID REFERENCES users(id),
+  role_id UUID REFERENCES roles(id),
+  PRIMARY KEY (user_id, role_id)
+);
+Permission Checking Middleware:
+
+// presentation/http/middlewares/AuthorizationMiddleware.ts
+export class AuthorizationMiddleware {
+  static requirePermission(permissionCode: string) {
+    return async (req: Request, res: Response, next: NextFunction) => {
+      const user = req.user;
+
+      const hasPermission = await PermissionService.userHasPermission(
+        user.id,
+        user.tenantId,
+        permissionCode
+      );
+
+      if (!hasPermission) {
+        return res.status(403).json({
+          error: 'Insufficient permissions',
+          required: permissionCode
+        });
+      }
+
+      next();
+    };
+  }
+}
+
+// Usage in routes
+router.post('/invoices',
+  AuthenticationMiddleware.verify,
+  AuthorizationMiddleware.requirePermission('invoice.create'),
+  InvoiceController.create
+);
+Attribute-Based Access Control (for data-level security):
+
+// application/services/AuthorizationService.ts
+export class AuthorizationService {
+  async canAccessResource(
+    user: User,
+    resource: any,
+    action: string
+  ): Promise {
+    // Example: Users can only access their own branch's data
+    if (user.branchId && resource.branchId) {
+      if (user.branchId !== resource.branchId) {
+        return false;
+      }
+    }
+
+    // Example: Sales person can only view their own customers
+    if (user.role === 'sales' && action === 'view' && resource.type === 'customer') {
+      if (resource.assignedTo !== user.id) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+}
+Data Encryption:
+At Rest (PostgreSQL):
+
+-- Enable pgcrypto extension
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+-- Encrypt sensitive columns
+CREATE TABLE customers (
+  id UUID PRIMARY KEY,
+  name VARCHAR(255),
+  phone VARCHAR(20),
+  credit_card_number BYTEA,  -- Encrypted
+  pan_number BYTEA           -- Encrypted (PAN = Permanent Account Number)
+);
+
+-- Do not include customer data or encryption keys in documentation or seed SQL.
+-- The application must supply encryption keys from a managed secret store.
+In Transit (TLS/SSL):
+
+// server.ts
+import https from 'https';
+import fs from 'fs';
+
+const options = {
+  key: fs.readFileSync('ssl/private-key.pem'),
+  cert: fs.readFileSync('ssl/certificate.pem')
+};
+
+https.createServer(options, app).listen(443);
+Audit Logging:
+CREATE TABLE audit_logs (
+  id BIGSERIAL PRIMARY KEY,
+  tenant_id UUID NOT NULL,
+  user_id UUID,
+  action VARCHAR(100) NOT NULL,      -- 'CREATE', 'UPDATE', 'DELETE', 'VIEW'
+  resource_type VARCHAR(100),        -- 'invoice', 'customer', 'product'
+  resource_id UUID,
+  old_value JSONB,                   -- Before update
+  new_value JSONB,                   -- After update
+  ip_address INET,
+  user_agent TEXT,
+  timestamp TIMESTAMP DEFAULT NOW(),
+  INDEX idx_tenant_timestamp (tenant_id, timestamp),
+  INDEX idx_user_timestamp (user_id, timestamp),
+  INDEX idx_resource (resource_type, resource_id)
+);
+Audit Interceptor:
+
+// infrastructure/interceptors/AuditInterceptor.ts
+export class AuditInterceptor {
+  async logAction(context: AuditContext): Promise {
+    await this.auditLogRepo.create({
+      tenantId: context.tenantId,
+      userId: context.userId,
+      action: context.action,
+      resourceType: context.resourceType,
+      resourceId: context.resourceId,
+      oldValue: context.oldValue,
+      newValue: context.newValue,
+      ipAddress: context.ipAddress,
+      userAgent: context.userAgent
+    });
+  }
+}
+
+// Decorator for automatic auditing
+export function Auditable(resourceType: string, action: string) {
+  return function (target: any, propertyKey: string, descriptor: PropertyDescriptor) {
+    const originalMethod = descriptor.value;
+
+    descriptor.value = async function (...args: any[]) {
+      const result = await originalMethod.apply(this, args);
+
+      // Log after successful execution
+      await AuditInterceptor.logAction({
+        resourceType,
+        action,
+        // ... extract from args and result
+      });
+
+      return result;
+    };
+  };
+}
+3.7 Backup & Disaster Recovery
+Automated Backup Strategy:
+1. Daily Full Backup (3 AM NPT):
+
+#!/bin/bash
+# backup-script.sh
+
+BACKUP_DIR="/backups/daily"
+TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+S3_BUCKET="erp-backups-prod"
+
+# Get list of all tenant databases
+TENANT_DBS=$(psql -U postgres -d erp_central -t -c "SELECT database_name FROM tenants WHERE status='active'")
+
+for DB in $TENANT_DBS; do
+  # Create compressed backup
+  pg_dump -U postgres -d $DB -F c -b -v -f "${BACKUP_DIR}/${DB}_${TIMESTAMP}.backup"
+
+  # Encrypt backup
+  openssl enc -aes-256-cbc -salt -in "${BACKUP_DIR}/${DB}_${TIMESTAMP}.backup" \
+    -out "${BACKUP_DIR}/${DB}_${TIMESTAMP}.backup.enc" \
+    -pass pass:$ENCRYPTION_PASSWORD
+
+  # Upload to S3
+  aws s3 cp "${BACKUP_DIR}/${DB}_${TIMESTAMP}.backup.enc" \
+    "s3://${S3_BUCKET}/daily/${DB}/" \
+    --storage-class STANDARD_IA
+
+  # Remove local file after upload
+  rm "${BACKUP_DIR}/${DB}_${TIMESTAMP}.backup"*
+done
+
+# Backup central database
+pg_dump -U postgres -d erp_central -F c -b -v -f "${BACKUP_DIR}/erp_central_${TIMESTAMP}.backup"
+# ... encrypt and upload
+
+# Cleanup old backups (keep only 30 days locally)
+find $BACKUP_DIR -type f -mtime +30 -delete
+2. Incremental WAL Archiving (Continuous):
+
+# postgresql.conf
+wal_level = replica
+archive_mode = on
+archive_command = 'aws s3 cp %p s3://erp-backups-prod/wal/%f'
+archive_timeout = 300  # 5 minutes
+3. Replication Setup:
+
+# On Primary Server
+CREATE USER replicator WITH REPLICATION ENCRYPTED PASSWORD 'strong_password';
+
+# pg_hba.conf
+host replication replicator replica_ip/32 md5
+
+# On Replica Server
+# Create standby.signal file
+touch /var/lib/postgresql/14/main/standby.signal
+
+# postgresql.conf
+primary_conninfo = 'host=primary_ip port=5432 user=replicator password=strong_password'
+restore_command = 'aws s3 cp s3://erp-backups-prod/wal/%f %p'
+Restore Procedures:
+Full Database Restore:
+
+#!/bin/bash
+# restore-script.sh
+
+TENANT_DB=$1
+BACKUP_FILE=$2
+
+# Download from S3
+aws s3 cp "s3://erp-backups-prod/daily/${TENANT_DB}/${BACKUP_FILE}" /tmp/
+
+# Decrypt
+openssl enc -aes-256-cbc -d -in "/tmp/${BACKUP_FILE}" \
+  -out "/tmp/decrypted.backup" \
+  -pass pass:$ENCRYPTION_PASSWORD
+
+# Drop existing database (careful!)
+dropdb -U postgres $TENANT_DB
+
+# Create new database
+createdb -U postgres $TENANT_DB
+
+# Restore
+pg_restore -U postgres -d $TENANT_DB -v "/tmp/decrypted.backup"
+
+# Cleanup
+rm /tmp/decrypted.backup /tmp/${BACKUP_FILE}
+Point-in-Time Recovery (PITR):
+
+# Stop PostgreSQL
+systemctl stop postgresql
+
+# Restore base backup
+pg_basebackup -h primary_host -D /var/lib/postgresql/14/main -U replicator -P
+
+# Create recovery.conf
+cat > /var/lib/postgresql/14/main/postgresql.auto.conf < {
+    // 1. List all backups from S3
+    const backups = await this.s3.listBackups();
+
+    for (const backup of backups) {
+      try {
+        // 2. Download backup
+        const backupFile = await this.s3.downloadBackup(backup.key);
+
+        // 3. Decrypt
+        const decrypted = await this.decrypt(backupFile);
+
+        // 4. Restore to test database
+        await this.restoreToTestDB(decrypted, 'test_restore_db');
+
+        // 5. Run validation queries
+        const isValid = await this.validateRestoreData('test_restore_db');
+
+        // 6. Log result
+        await this.logVerification({
+          backupKey: backup.key,
+          isValid,
+          timestamp: new Date()
+        });
+
+        // 7. Cleanup test database
+        await this.dropTestDB('test_restore_db');
+
+        // 8. Send alert if invalid
+        if (!isValid) {
+          await this.alertService.sendAlert({
+            severity: 'critical',
+            message: `Backup verification failed for ${backup.key}`
+          });
+        }
+      } catch (error) {
+        await this.alertService.sendAlert({
+          severity: 'critical',
+          message: `Backup verification error: ${error.message}`
+        });
+      }
+    }
+  }
+}
+Disaster Recovery Plan:
+RTO (Recovery Time Objective): 4 hours RPO (Recovery Point Objective): 1 hour
+
+DR Runbook:
+
+# Disaster Recovery Procedure
+
+## Scenario 1: Database Corruption
+1. Assess extent of corruption
+2. If recent (< 1 hour), restore from WAL
+3. If older, restore from daily backup + WAL replay
+4. Estimated time: 2 hours
+
+## Scenario 2: Complete Data Center Failure
+1. Promote replica server to primary
+2. Update DNS records
+3. Redirect traffic
+4. Estimated time: 30 minutes
+
+## Scenario 3: Accidental Data Deletion
+1. Identify affected tenant and timestamp
+2. Restore specific tenant DB to PITR
+3. Export affected data
+4. Import into production
+5. Estimated time: 1 hour
+
+## Scenario 4: Ransomware Attack
+1. Isolate affected systems immediately
+2. Assess encryption extent
+3. Restore from offline backup (tertiary)
+4. Rebuild infrastructure if necessary
+5. Estimated time: 4 hours
+3.8 Technology Stack
+Backend:
+Language: TypeScript (Node.js 18 LTS)
+Framework: Express.js or NestJS (if prefer opinionated structure)
+ORM: TypeORM or Prisma
+Validation: Zod or Joi
+Testing: Jest + Supertest
+Database:
+Primary: PostgreSQL 15
+Caching: Redis 7
+Search: Elasticsearch (optional, for advanced search)
+Message Queue: RabbitMQ or Apache Kafka
+Frontend:
+Framework: React 18 with TypeScript
+State Management: Redux Toolkit or Zustand
+UI Library: Material-UI (MUI) or Ant Design
+Form Handling: React Hook Form + Zod
+Data Fetching: React Query (TanStack Query)
+Charts: Recharts or ApexCharts
+Mobile:
+Framework: Flutter or React Native
+State Management: Riverpod (Flutter) or Redux (RN)
+DevOps:
+Containerization: Docker
+Orchestration: Kubernetes or Docker Swarm
+CI/CD: GitHub Actions or GitLab CI
+Monitoring: Prometheus + Grafana
+Logging: ELK Stack (Elasticsearch, Logstash, Kibana)
+APM: New Relic or DataDog
+Cloud:
+Primary: AWS
+EC2 for compute
+RDS for managed PostgreSQL
+S3 for file storage
+CloudFront for CDN
+Route 53 for DNS
+SES for email
+Lambda for serverless functions
+Alternative: DigitalOcean (cost-effective for Nepal market)
+Security:
+Authentication: JWT + Refresh Tokens
+Encryption: bcrypt (passwords), AES-256 (data)
+SSL: Let's Encrypt
+WAF: AWS WAF or Cloudflare
+3.9 Folder Structure (Complete)
+erp-system/
+├── apps/
+│   ├── api/                          # Main API server
+│   │   ├── src/
+│   │   │   ├── main.ts              # Entry point
+│   │   │   ├── app.ts               # Express app setup
+│   │   │   └── server.ts            # HTTP server
+│   │   ├── Dockerfile
+│   │   └── package.json
+│   ├── web/                          # React web app
+│   ├── mobile/                       # Flutter/RN mobile app
+│   └── admin/                        # Super admin panel
+├── packages/
+│   ├── core/                         # Core business logic
+│   │   ├── domain/
+│   │   │   ├── entities/
+│   │   │   ├── value-objects/
+│   │   │   └── exceptions/
+│   │   ├── application/
+│   │   │   ├── use-cases/
+│   │   │   ├── interfaces/
+│   │   │   ├── dtos/
+│   │   │   └── mappers/
+│   │   └── package.json
+│   ├── infrastructure/
+│   │   ├── database/
+│   │   ├── external-services/
+│   │   ├── security/
+│   │   └── messaging/
+│   ├── shared/                       # Shared utilities
+│   │   ├── utils/
+│   │   ├── constants/
+│   │   └── types/
+│   └── modules/                      # Domain-specific modules
+│       ├── furniture/
+│       ├── hardware/
+│       ├── restaurant/
+│       └── real-estate/
+├── config/
+│   ├── database.config.ts
+│   ├── jwt.config.ts
+│   └── aws.config.ts
+├── scripts/
+│   ├── backup.sh
+│   ├── restore.sh
+│   ├── seed-data.ts
+│   └── migrations/
+├── tests/
+│   ├── unit/
+│   ├── integration/
+│   └── e2e/
+├── docs/
+│   ├── architecture/
+│   ├── api/
+│   └── deployment/
+├── docker-compose.yml
+├── Dockerfile
+├── .env.example
+├── .gitignore
+├── package.json
+├── tsconfig.json
+└── README.md

@@ -1,0 +1,96 @@
+1. BUSINESS REQUIREMENTS DOCUMENT (BRD)
+1.1 Business Objectives
+Primary Goals:
+Provide domain-specific ERP solutions for Nepali SMEs and enterprises
+Ensure IRD (Inland Revenue Department) compliance for tax and auditing
+Enable efficient inventory, procurement, and customer relationship management
+Reduce operational costs by 30% through automation
+Improve decision-making with real-time analytics
+Success Metrics:
+100+ businesses onboarded in first year
+99.9% system uptime
+IRD compliance accuracy: 100%
+Customer satisfaction score: >4.5/5
+ROI for clients: >150% within 18 months
+1.2 Target Market
+Primary Users:
+Furniture Manufacturers/Retailers
+
+Manufacturing with raw materials (wood, fabric)
+Import-based furniture businesses
+Custom furniture makers
+Showroom operators
+Hardware Stores
+
+Construction materials suppliers
+Electrical/plumbing goods retailers
+Wholesale distributors
+Restaurants/Hospitality
+
+Fine dining restaurants
+Quick service restaurants
+Cloud kitchens
+Cafes and bakeries
+Real Estate
+
+Property developers
+Real estate agencies
+Property management companies
+User Roles:
+Super Admin (System Administrator)
+Business Owner
+Branch Manager
+Sales Personnel
+Inventory Manager
+Accountant/Finance
+Purchase Manager
+Customer Service
+Auditor (View-only)
+1.3 Business Problems Solved
+Current Pain Points:
+Manual record keeping leading to errors
+IRD compliance complexity and audit failures
+Stock discrepancies causing revenue loss
+Poor customer tracking resulting in lost opportunities
+Disconnected systems (billing, inventory, accounting)
+Limited business insights for decision-making
+Security concerns with sensitive financial data
+No backup/disaster recovery plans
+Solution Benefits:
+✅ Automated stock synchronization with sales
+✅ Real-time IRD-compliant invoicing
+✅ Integrated CRM for customer lifecycle management
+✅ Role-based access control (RBAC)
+✅ Automated financial reporting
+✅ Multi-location inventory management
+✅ Encrypted data with automated backups
+✅ Mobile access for on-the-go management
+1.4 Business Rules
+Inventory Management:
+Automatic stock deduction on confirmed sales
+Low stock alerts at configurable thresholds
+FIFO/LIFO/Weighted Average costing methods
+Batch and serial number tracking
+Multi-warehouse support
+Financial/IRD Compliance:
+VAT calculation as per Nepal IRD rules (13%)
+TDS (Tax Deducted at Source) handling
+Fiscal year: Mid-July to Mid-July (Nepal calendar)
+IRD-compliant invoice numbering
+Digital signature integration for invoices
+Automated VAT return generation
+Purchase and sales book maintenance
+CRM Rules:
+Customer segmentation (Platinum, Gold, Silver, Bronze)
+Automated follow-up reminders
+Credit limit management
+Payment term tracking
+Customer purchase history retention
+Security Rules:
+Password policy: Min 12 chars, special chars, numbers
+Session timeout: 30 minutes
+Failed login attempts: Max 5, then 30-min lockout
+Audit trail for all financial transactions
+Data encryption at rest and in transit
+Daily automated backups, retained for 90 days
+GDPR-like data privacy compliance
