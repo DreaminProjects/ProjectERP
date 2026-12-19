@@ -1,0 +1,264 @@
+import { useMemo, useState } from 'react';
+import { Check, Search, UserPlus, X } from 'lucide-react';
+
+export interface PartyOption {
+  id: string;
+  party_type: 'supplier' | 'customer';
+  name: string;
+  phone: string;
+  email: string;
+  balance_npr: string;
+}
+
+export interface InlineNewParty {
+  name: string;
+  phone: string;
+  email: string;
+}
+
+interface Props {
+  accessToken: string;
+  partyType: 'supplier' | 'customer';
+  parties: PartyOption[];
+  selectedPartyId: string;
+  onSelectParty: (partyId: string) => void;
+  onPartyCreated: (party: PartyOption) => void;
+  allowEmpty?: boolean;
+  emptyLabel?: string;
+  onInlineDraftChange?: (draft: InlineNewParty | null) => void;
+}
+
+export function PartySelectorWithCreate({
+  accessToken,
+  partyType,
+  parties,
+  selectedPartyId,
+  onSelectParty,
+  onPartyCreated,
+  allowEmpty = false,
+  emptyLabel,
+  onInlineDraftChange,
+}: Props) {
+  const [search, setSearch] = useState('');
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [quickName, setQuickName] = useState('');
+  const [quickPhone, setQuickPhone] = useState('');
+  const [quickEmail, setQuickEmail] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const label = partyType === 'supplier' ? 'Supplier' : 'Customer';
+
+  const filteredParties = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return parties;
+    return parties.filter((party) =>
+      `${party.name} ${party.phone} ${party.email}`.toLowerCase().includes(q),
+    );
+  }, [parties, search]);
+
+  function openQuickCreate(prefillName = ''): void {
+    setError('');
+    setQuickOpen(true);
+    const nextName = prefillName.trim() || quickName;
+    setQuickName(nextName);
+    if (onInlineDraftChange) {
+      onInlineDraftChange(nextName ? { name: nextName, phone: quickPhone, email: quickEmail } : null);
+    }
+  }
+
+  function closeQuickCreate(): void {
+    setQuickOpen(false);
+    setError('');
+    setQuickName('');
+    setQuickPhone('');
+    setQuickEmail('');
+    onInlineDraftChange?.(null);
+  }
+
+  function updateDraft(name: string, phone: string, email: string): void {
+    setQuickName(name);
+    setQuickPhone(phone);
+    setQuickEmail(email);
+    onInlineDraftChange?.(name.trim() ? { name: name.trim(), phone: phone.trim(), email: email.trim() } : null);
+  }
+
+  async function saveQuickParty(): Promise<void> {
+    if (!quickName.trim()) {
+      setError(`Enter the ${partyType} name first.`);
+      return;
+    }
+    setSaving(true);
+    setError('');
+    try {
+      const response = await fetch('/api/v1/inventory/parties', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          type: partyType,
+          name: quickName.trim(),
+          phone: quickPhone.trim(),
+          email: quickEmail.trim(),
+        }),
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) {
+        const msg = typeof result === 'object' && result !== null && 'message' in result && typeof result.message === 'string'
+          ? result.message
+          : `Could not save ${partyType}.`;
+        throw new Error(msg);
+      }
+      if (typeof result !== 'object' || result === null || !('party' in result)) {
+        throw new Error('Invalid contact response.');
+      }
+      const created = result.party as PartyOption;
+      onPartyCreated(created);
+      onSelectParty(created.id);
+      setSearch('');
+      closeQuickCreate();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Could not save ${partyType}.`);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const noContactsFound = parties.length === 0 || filteredParties.length === 0;
+
+  return (
+    <div className="party-picker-block">
+      <div className="party-picker-row">
+        <label className="party-select-label">
+          {label}
+          <div className="party-select-controls">
+            <select
+              required={!allowEmpty && !(quickOpen && quickName.trim().length > 0)}
+              value={selectedPartyId}
+              onChange={(event) => onSelectParty(event.target.value)}
+            >
+              <option value="">{emptyLabel ?? `Select ${partyType}`}</option>
+              {filteredParties.map((party) => (
+                <option key={party.id} value={party.id}>
+                  {party.name}
+                  {party.phone ? ` · ${party.phone}` : ''}
+                  {party.email ? ` · ${party.email}` : ''}
+                  {` · Due NPR ${party.balance_npr}`}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="party-icon-action"
+              aria-label={`Create new ${partyType}`}
+              title={`Create new ${partyType}`}
+              onClick={() => (quickOpen ? closeQuickCreate() : openQuickCreate(search))}
+            >
+              {quickOpen ? <X size={16} /> : <UserPlus size={16} />}
+            </button>
+          </div>
+        </label>
+
+        <label className="party-search-label">
+          Find {partyType}
+          <div className="party-search-wrap">
+            <Search size={14} />
+            <input
+              type="search"
+              aria-label={`Filter ${partyType} contacts`}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder={`Search ${partyType} name or phone`}
+            />
+          </div>
+        </label>
+      </div>
+
+      {noContactsFound && !quickOpen && (
+        <div className="party-empty-banner" role="status">
+          <span>
+            {parties.length === 0
+              ? `No ${partyType} contacts saved yet.`
+              : `No ${partyType} contacts found matching "${search}".`}
+          </span>
+          <button
+            type="button"
+            className="secondary-action"
+            onClick={() => openQuickCreate(search)}
+          >
+            <UserPlus size={14} />
+            {search.trim() ? `Add "${search.trim()}" as ${partyType}` : `Add new ${partyType}`}
+          </button>
+        </div>
+      )}
+
+      {quickOpen && (
+        <div className="party-quick-drawer" aria-label={`Quick create ${partyType}`}>
+          <div className="party-quick-drawer-head">
+            <span className="party-quick-title">
+              <UserPlus size={15} />
+              <strong>New {partyType} contact</strong>
+            </span>
+            <button
+              type="button"
+              className="row-action"
+              aria-label={`Close quick ${partyType} form`}
+              onClick={closeQuickCreate}
+            >
+              <X size={14} />
+            </button>
+          </div>
+          {error && <div className="live-form-message error" role="alert">{error}</div>}
+          <div className="party-quick-grid">
+            <label>
+              Quick {partyType} name
+              <input
+                maxLength={160}
+                value={quickName}
+                onChange={(event) => updateDraft(event.target.value, quickPhone, quickEmail)}
+                placeholder={`Enter ${partyType} name`}
+              />
+            </label>
+            <label>
+              Quick contact phone
+              <input
+                maxLength={40}
+                value={quickPhone}
+                onChange={(event) => updateDraft(quickName, event.target.value, quickEmail)}
+                placeholder="98XXXXXXXX"
+              />
+            </label>
+            <label>
+              Quick contact email
+              <input
+                type="email"
+                maxLength={254}
+                value={quickEmail}
+                onChange={(event) => updateDraft(quickName, quickPhone, event.target.value)}
+                placeholder="contact@business.com"
+              />
+            </label>
+          </div>
+          <div className="party-quick-actions">
+            <button
+              type="button"
+              className="secondary-action"
+              disabled={saving}
+              onClick={() => void saveQuickParty()}
+            >
+              <Check size={14} />
+              {saving ? 'Saving…' : `Save & select ${partyType}`}
+            </button>
+            <small>
+              {onInlineDraftChange
+                ? 'Or leave filled to save automatically with this record.'
+                : 'Saves directly to your workspace contacts.'}
+            </small>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

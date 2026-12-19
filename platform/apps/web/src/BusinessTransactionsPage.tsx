@@ -1,0 +1,683 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BriefcaseBusiness, Eye, Plus, ReceiptText, Trash2, UserPlus, X } from 'lucide-react';
+import { PartySelectorWithCreate, type InlineNewParty, type PartyOption } from './PartySelectorWithCreate';
+
+type Mode = 'purchase' | 'sale' | 'supplier' | 'customer';
+
+interface Product {
+  id: string;
+  sku: string;
+  name: string;
+  base_unit_code: string;
+  sale_price_npr: string;
+  expected_cost_npr: string;
+  conversions: { unitCode: string; toBaseFactor: string }[];
+}
+
+interface Party {
+  id: string;
+  party_type: 'supplier' | 'customer';
+  name: string;
+  phone: string;
+  email: string;
+  balance_npr: string;
+}
+
+interface StockBalance {
+  product_id: string;
+  warehouse_code: string;
+  quantity: string;
+}
+
+interface Transaction {
+  id: string;
+  reference: string;
+  warehouse_code?: string;
+  total_npr: string;
+  paid_npr: string;
+  balance_npr: string;
+  created_at: string;
+  party_name: string;
+  line_count: number;
+}
+
+interface TransactionDetail {
+  id: string;
+  transaction_type: 'purchase' | 'sale';
+  reference: string;
+  warehouse_code: string;
+  total_npr: string;
+  paid_npr: string;
+  balance_npr: string;
+  created_at: string;
+  party_name: string;
+  party_phone: string;
+  party_email: string;
+  lines: {
+    id: string;
+    product_id: string;
+    quantity: string;
+    unit_code: string;
+    unit_price_npr: string;
+    line_total_npr: string;
+  }[];
+  settlements: {
+    id: string;
+    amount_npr: string;
+    payment_date: string;
+    reference: string;
+  }[];
+}
+
+interface Settlement {
+  id: string;
+  transaction_id: string;
+  party_name: string;
+  amount_npr: string;
+  payment_date: string;
+  reference: string;
+}
+
+interface Line {
+  productId: string;
+  quantity: string;
+  unitCode: string;
+  unitPriceNpr: string;
+}
+
+interface Props {
+  accessToken: string;
+  mode: Mode;
+  title: string;
+}
+
+export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
+  const isDocument = mode === 'purchase' || mode === 'sale';
+  const partyType = mode === 'purchase' || mode === 'supplier' ? 'supplier' : 'customer';
+  const [products, setProducts] = useState<Product[]>([]);
+  const [stockBalances, setStockBalances] = useState<StockBalance[]>([]);
+  const [parties, setParties] = useState<Party[]>([]);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [settlements, setSettlements] = useState<Settlement[]>([]);
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [productSearch, setProductSearch] = useState<Record<number, string>>({});
+  const [partyId, setPartyId] = useState('');
+  const [inlineNewParty, setInlineNewParty] = useState<InlineNewParty | null>(null);
+  const [selectedDetail, setSelectedDetail] = useState<TransactionDetail | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [reference, setReference] = useState('');
+  const [warehouseCode, setWarehouseCode] = useState('MAIN');
+  const [paidNpr, setPaidNpr] = useState('0');
+  const [lines, setLines] = useState<Line[]>([emptyLine()]);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const settlementRequest = useRef<{ signature: string; key: string } | null>(null);
+
+  async function load(): Promise<void> {
+    setError('');
+    try {
+      const responses = await Promise.all([
+        request('/api/v1/catalog/products', accessToken),
+        request('/api/v1/inventory/parties', accessToken),
+        request('/api/v1/inventory/balances', accessToken),
+        ...(isDocument ? [
+          request(`/api/v1/inventory/transactions/${mode}`, accessToken),
+          request(`/api/v1/inventory/settlements/${partyType}`, accessToken),
+        ] : []),
+      ]);
+      const productResult: unknown = await responses[0].json();
+      const partyResult: unknown = await responses[1].json();
+      const balanceResult: unknown = await responses[2].json();
+      if (!responses[0].ok) throw toError(productResult, 'Could not load products.');
+      if (!responses[1].ok) throw toError(partyResult, 'Could not load account parties.');
+      if (!responses[2].ok) throw toError(balanceResult, 'Could not load stock availability.');
+      const nextProducts = readProducts(productResult);
+      const allParties = readParties(partyResult);
+      const selectedParties = allParties.filter((party) => party.party_type === partyType);
+      setProducts(nextProducts);
+      setStockBalances(readBalances(balanceResult));
+      setParties(selectedParties);
+      setPartyId((current) => selectedParties.some((party) => party.id === current) ? current : selectedParties[0]?.id ?? '');
+      if (isDocument) {
+        const transactionResult: unknown = await responses[3].json();
+        if (!responses[3].ok) throw toError(transactionResult, 'Could not load transactions.');
+        setTransactions(readTransactions(transactionResult));
+        const settlementResult: unknown = await responses[4].json();
+        if (!responses[4].ok) throw toError(settlementResult, 'Could not load payment history.');
+        setSettlements(readSettlements(settlementResult));
+      }
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Business records could not be loaded.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+  }, [accessToken, mode]);
+
+  const totalCents = useMemo(() => lines.reduce((sum, line) => {
+    return sum + lineTotalCents(line);
+  }, 0n), [lines]);
+
+  async function createParty(event: React.FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    setSubmitting(true);
+    setError('');
+    setMessage('');
+    try {
+      const response = await request('/api/v1/inventory/parties', accessToken, {
+        method: 'POST',
+        body: JSON.stringify({ type: partyType, name, phone, email }),
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) throw toError(result, 'Party could not be saved.');
+      const createdParty = readCreatedParty(result);
+      setName('');
+      setPhone('');
+      setEmail('');
+      setMessage(`${partyType === 'supplier' ? 'Supplier' : 'Customer'} saved.`);
+      await load();
+      setPartyId(createdParty.id);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Party could not be saved.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function createTransaction(event: React.FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    setSubmitting(true);
+    setError('');
+    setMessage('');
+    try {
+      const payload: Record<string, unknown> = {
+        reference,
+        warehouseCode,
+        paidNpr,
+        idempotencyKey: crypto.randomUUID(),
+        lines,
+      };
+      if (partyId) {
+        payload.partyId = partyId;
+      } else if (inlineNewParty?.name) {
+        payload.newParty = inlineNewParty;
+      } else {
+        throw new Error(`Select a ${partyType} or add a new ${partyType} contact.`);
+      }
+      const response = await request(`/api/v1/inventory/transactions/${mode}`, accessToken, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) throw toError(result, 'Transaction could not be saved.');
+      setMessage(mode === 'purchase' ? 'Purchase received and supplier balance updated.' : 'Sales receipt saved and customer balance updated.');
+      setReference('');
+      setPaidNpr('0');
+      setInlineNewParty(null);
+      setLines([emptyLine(products[0])]);
+      await load();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Transaction could not be saved.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function inspectTransaction(transactionId: string): Promise<void> {
+    setLoadingDetail(true);
+    setError('');
+    try {
+      const response = await request(`/api/v1/inventory/transactions/${mode}/${transactionId}`, accessToken);
+      const result: unknown = await response.json();
+      if (!response.ok) throw toError(result, 'Could not load receipt details.');
+      if (isRecord(result) && isRecord(result.transaction)) {
+        setSelectedDetail(result.transaction as unknown as TransactionDetail);
+      }
+    } catch (detailError) {
+      setError(detailError instanceof Error ? detailError.message : 'Could not load receipt details.');
+    } finally {
+      setLoadingDetail(false);
+    }
+  }
+
+  function handleQuickPartyCreated(created: PartyOption): void {
+    setParties((current) => [...current, created].sort((a, b) => a.name.localeCompare(b.name)));
+    setPartyId(created.id);
+    setInlineNewParty(null);
+    setMessage(`${partyType === 'supplier' ? 'Supplier' : 'Customer'} ${created.name} created and selected.`);
+  }
+
+  async function createSettlement(event: React.FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    setSubmitting(true);
+    setError('');
+    setMessage('');
+    try {
+      const payment = {
+        transactionId: form.get('transactionId'),
+        amountNpr: form.get('amountNpr'),
+        paymentDate: form.get('paymentDate'),
+        reference: form.get('reference'),
+      };
+      const signature = JSON.stringify(payment);
+      const key = settlementRequest.current?.signature === signature
+        ? settlementRequest.current.key
+        : crypto.randomUUID();
+      settlementRequest.current = { signature, key };
+      const response = await request(`/api/v1/inventory/settlements/${partyType}`, accessToken, {
+        method: 'POST',
+        body: JSON.stringify({ ...payment, idempotencyKey: key }),
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) throw toError(result, 'Payment could not be recorded.');
+      settlementRequest.current = null;
+      setMessage(partyType === 'customer' ? 'Customer payment recorded.' : 'Supplier payment recorded.');
+      formElement.reset();
+      await load();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Payment could not be recorded.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function updateLine(index: number, patch: Partial<Line>): void {
+    setLines((current) => current.map((line, lineIndex) => {
+      if (lineIndex !== index) return line;
+      const updated = { ...line, ...patch };
+      if (patch.productId) {
+        const product = products.find((candidate) => candidate.id === patch.productId);
+        updated.unitCode = product?.base_unit_code ?? '';
+        updated.unitPriceNpr = product ? defaultUnitPrice(product, updated.unitCode, mode) : '';
+      } else if (patch.unitCode) {
+        const product = products.find((candidate) => candidate.id === updated.productId);
+        if (product) updated.unitPriceNpr = defaultUnitPrice(product, patch.unitCode, mode);
+      }
+      return updated;
+    }));
+  }
+
+  const availableProducts = useMemo(() => products.filter((product) => {
+    if (mode !== 'sale') return true;
+    return stockBalances.some((balance) =>
+      balance.product_id === product.id &&
+      balance.warehouse_code === warehouseCode &&
+      Number(balance.quantity) > 0,
+    );
+  }), [mode, products, stockBalances, warehouseCode]);
+
+  function availableStock(productId: string): string {
+    return stockBalances.find((balance) =>
+      balance.product_id === productId && balance.warehouse_code === warehouseCode,
+    )?.quantity ?? '0';
+  }
+
+  return (
+    <section className="preview-page live-inventory-page" aria-label={`${title} live page`}>
+      <header className="page-title-row">
+        <div>
+          <div className="eyebrow"><span className="eyebrow-line" /> BUSINESS RECORDS</div>
+          <h1>{title}</h1>
+          <p>{isDocument
+            ? mode === 'purchase'
+              ? 'Receive stock against a supplier purchase; inventory and payable balance save together.'
+              : 'Record a sale receipt; stock issue and customer credit save together.'
+            : `Manage tenant-scoped ${partyType} accounts and outstanding balances.`}</p>
+        </div>
+        <span className="live-record-pill"><ReceiptText size={14} /> LIVE RECORDS</span>
+      </header>
+
+      {error && <div className="live-form-message error" role="alert">{error}</div>}
+      {message && <div className="live-form-message success" role="status">{message}</div>}
+
+      {isDocument ? (
+        <>
+        {mode === 'sale' && !loading && availableProducts.length === 0 && (
+          <div className="live-form-message error" role="status">
+            No products are in stock at {warehouseCode}. Receive or add stock before recording a sale.
+          </div>
+        )}
+        <form className="live-form-card panel transaction-form" onSubmit={(event) => void createTransaction(event)}>
+          <div className="live-form-heading"><span className="metric-icon metric-icon-sales"><ReceiptText size={18} /></span><div><h2>{mode === 'purchase' ? 'Receive purchase' : 'Create sales receipt'}</h2><p>Document, stock movement, and account entry are committed in one inventory transaction. Add a new {partyType} anytime with the <UserPlus size={12} style={{ verticalAlign: 'middle' }} /> icon.</p></div></div>
+          <PartySelectorWithCreate
+            accessToken={accessToken}
+            partyType={partyType}
+            parties={parties}
+            selectedPartyId={partyId}
+            onSelectParty={setPartyId}
+            onPartyCreated={handleQuickPartyCreated}
+            onInlineDraftChange={setInlineNewParty}
+          />
+          <div className="live-form-grid">
+            <label>Reference<input maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Supplier bill / receipt reference" /></label>
+            <label>Warehouse<input required maxLength={40} value={warehouseCode} onChange={(event) => setWarehouseCode(event.target.value)} /></label>
+            <label>Paid now (NPR)<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" value={paidNpr} onChange={(event) => setPaidNpr(event.target.value)} /></label>
+          </div>
+          <div className="transaction-lines">
+            <div className="transaction-lines-heading"><h3>Items</h3><button className="secondary-action" type="button" onClick={() => setLines((current) => [...current, emptyLine(products[0])])}><Plus size={14} /> Add item</button></div>
+            {lines.map((line, index) => {
+              const product = products.find((candidate) => candidate.id === line.productId);
+              const units = product?.conversions ?? [];
+              const search = (productSearch[index] ?? '').trim().toLowerCase();
+              const matchingProducts = availableProducts.filter((item) =>
+                item.id === line.productId || `${item.sku} ${item.name}`.toLowerCase().includes(search),
+              );
+              return <div className="transaction-line" key={index}>
+                <label>Search products by name or SKU<input aria-label={`Search products for item ${index + 1}`} type="search" value={productSearch[index] ?? ''} onChange={(event) => setProductSearch((current) => ({ ...current, [index]: event.target.value }))} placeholder="Search SKU or name" /></label>
+                <label>Product<select required value={line.productId} onChange={(event) => {
+                  updateLine(index, { productId: event.target.value });
+                  setProductSearch((current) => ({ ...current, [index]: '' }));
+                }}><option value="">Select product</option>{matchingProducts.map((item) => <option key={item.id} value={item.id}>{item.sku} · {item.name}{mode === 'sale' ? ` · Available ${availableStock(item.id)} ${item.base_unit_code}` : ''}</option>)}</select></label>
+                <label>Quantity<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,4})?" value={line.quantity} onChange={(event) => updateLine(index, { quantity: event.target.value })} /></label>
+                <label>Unit<select required value={line.unitCode} onChange={(event) => updateLine(index, { unitCode: event.target.value })} disabled={!product}>{units.map((unit) => <option key={unit.unitCode} value={unit.unitCode}>{unit.unitCode}</option>)}</select></label>
+                <label>Price per unit (NPR)<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" value={line.unitPriceNpr} onChange={(event) => updateLine(index, { unitPriceNpr: event.target.value })} /></label>
+                <output className="transaction-line-total" aria-label={`Line total for item ${index + 1}`}>Line total<br /><strong>{formatNprCents(lineTotalCents(line))}</strong></output>
+                <button className="remove-line" type="button" aria-label={`Remove item ${index + 1}`} disabled={lines.length === 1} onClick={() => setLines((current) => current.filter((_, lineIndex) => lineIndex !== index))}><Trash2 size={16} /></button>
+              </div>;
+            })}
+          </div>
+          <div className="transaction-total"><span>Document total</span><strong>{formatNprCents(totalCents)}</strong></div>
+          <button className="primary-action" type="submit" disabled={submitting || availableProducts.length === 0 || (!partyId && !inlineNewParty?.name)}>{submitting ? 'Saving…' : mode === 'purchase' ? 'Receive purchase' : 'Save sales receipt'}</button>
+        </form>
+        </>
+      ) : (
+        <div className="live-inventory-forms">
+          <form className="live-form-card panel" onSubmit={(event) => void createParty(event)}>
+            <div className="live-form-heading"><span className="metric-icon metric-icon-stock"><BriefcaseBusiness size={18} /></span><div><h2>Add {partyType}</h2><p>New records are private to this tenant workspace.</p></div></div>
+            <div className="live-form-grid">
+              <label>Name<input required maxLength={160} value={name} onChange={(event) => setName(event.target.value)} /></label>
+              <label>Phone<input maxLength={40} value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
+                <label>Email<input type="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+            </div>
+            <button className="primary-action" type="submit" disabled={submitting}>{submitting ? 'Saving…' : `Save ${partyType}`}</button>
+          </form>
+          <section className="preview-table-panel panel">
+            <div className="preview-table-toolbar"><div className="preview-table-title"><h2>{partyType === 'supplier' ? 'Supplier balances' : 'Customer balances'}</h2><p>Outstanding balance created by saved purchases and sales receipts</p></div><span className="live-record-pill">{loading ? 'Loading…' : `${parties.length} accounts`}</span></div>
+            <div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Outstanding (NPR)</th></tr></thead><tbody>
+              {parties.map((party) => <tr key={party.id}><td><strong className="record-primary">{party.name}</strong></td><td>{party.phone || '—'}</td><td>{party.email || '—'}</td><td>{formatNpr(party.balance_npr)}</td></tr>)}
+              {!loading && parties.length === 0 && <tr><td className="empty-table" colSpan={4}>No {partyType} accounts yet.</td></tr>}
+            </tbody></table></div>
+          </section>
+        </div>
+      )}
+
+      {isDocument && <section className="preview-table-panel panel transaction-history">
+        <div className="preview-table-toolbar"><div className="preview-table-title"><h2>{mode === 'purchase' ? 'Purchase receipts' : 'Sales receipts'}</h2><p>Latest saved documents · balances reflect unpaid amounts</p></div><span className="live-record-pill">{loading ? 'Loading…' : `${transactions.length} receipts`}</span></div>
+        <div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Reference</th><th>{partyType}</th><th>Items</th><th>Total</th><th>Paid</th><th>Outstanding</th><th>Date</th><th>Details</th></tr></thead><tbody>
+          {transactions.map((transaction) => <tr key={transaction.id}><td><span className="record-id">{transaction.reference || transaction.id.slice(0, 8)}</span></td><td>{transaction.party_name}</td><td>{transaction.line_count}</td><td>{formatNpr(transaction.total_npr)}</td><td>{formatNpr(transaction.paid_npr)}</td><td>{formatNpr(transaction.balance_npr)}</td><td>{new Date(transaction.created_at).toLocaleDateString('en-NP')}</td><td><button type="button" className="row-action" aria-label={`Inspect ${transaction.reference || transaction.id.slice(0, 8)}`} title="View receipt items" disabled={loadingDetail} onClick={() => void inspectTransaction(transaction.id)}><Eye size={14} /></button></td></tr>)}
+          {!loading && transactions.length === 0 && <tr><td className="empty-table" colSpan={8}>No saved receipts yet.</td></tr>}
+        </tbody></table></div>
+      </section>}
+      {isDocument && selectedDetail && (
+        <section className="panel detail-drawer" aria-label="Receipt item breakdown">
+          <div className="detail-drawer-head">
+            <div>
+              <div className="eyebrow"><span className="eyebrow-line" /> RECEIPT BREAKDOWN</div>
+              <h2>{selectedDetail.reference || selectedDetail.id.slice(0, 8)} · {selectedDetail.party_name}</h2>
+              <p>Warehouse: {selectedDetail.warehouse_code} · Total {formatNpr(selectedDetail.total_npr)} · Paid {formatNpr(selectedDetail.paid_npr)} · Due {formatNpr(selectedDetail.balance_npr)}</p>
+            </div>
+            <button type="button" className="row-action" aria-label="Close receipt breakdown" onClick={() => setSelectedDetail(null)}><X size={15} /></button>
+          </div>
+          <div className="preview-table-scroll">
+            <table className="preview-table">
+              <thead><tr><th>Product</th><th>Qty</th><th>Unit</th><th>Unit price</th><th>Line total</th></tr></thead>
+              <tbody>
+                {selectedDetail.lines.map((line) => {
+                  const prod = products.find((p) => p.id === line.product_id);
+                  return (
+                    <tr key={line.id}>
+                      <td><strong className="record-primary">{prod ? `${prod.sku} · ${prod.name}` : line.product_id}</strong></td>
+                      <td>{line.quantity}</td>
+                      <td>{line.unit_code}</td>
+                      <td>{formatNpr(line.unit_price_npr)}</td>
+                      <td>{formatNpr(line.line_total_npr)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+      {isDocument && <section className="live-form-card panel">
+        <form onSubmit={(event) => void createSettlement(event)}>
+          <h2>{partyType === 'customer' ? 'Record customer collection' : 'Record supplier payment'}</h2>
+          <p>Apply a payment to an open saved transaction. Payments cannot exceed its remaining balance.</p>
+          <div className="live-form-grid">
+            <label>Open transaction<select name="transactionId" required defaultValue=""><option value="" disabled>Select transaction</option>{transactions.filter((transaction) => Number(transaction.balance_npr) > 0).map((transaction) => <option key={transaction.id} value={transaction.id}>{transaction.reference || transaction.id.slice(0, 8)} · {transaction.party_name} · Due NPR {transaction.balance_npr}</option>)}</select></label>
+            <label>Amount (NPR)<input name="amountNpr" required inputMode="decimal" pattern="(?:0\.(?:0[1-9]|[1-9][0-9]?)|[1-9][0-9]{0,9}(?:\.[0-9]{1,2})?)" /></label>
+            <label>Payment date<input name="paymentDate" type="date" required defaultValue={new Date().toISOString().slice(0, 10)} /></label>
+            <label>Reference<input name="reference" maxLength={120} /></label>
+          </div>
+          <button className="primary-action" disabled={submitting || !transactions.some((transaction) => Number(transaction.balance_npr) > 0)}>{submitting ? 'Saving…' : 'Record payment'}</button>
+        </form>
+        <h3>Payment history</h3>
+        <div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Date</th><th>Contact</th><th>Amount</th><th>Reference</th></tr></thead><tbody>
+          {settlements.map((settlement) => <tr key={settlement.id}><td>{settlement.payment_date}</td><td>{settlement.party_name}</td><td>{formatNpr(settlement.amount_npr)}</td><td>{settlement.reference || '—'}</td></tr>)}
+          {!settlements.length && <tr><td className="empty-table" colSpan={4}>No payments recorded.</td></tr>}
+        </tbody></table></div>
+      </section>}
+    </section>
+  );
+}
+
+function emptyLine(product?: Product): Line {
+  return {
+    productId: product?.id ?? '',
+    quantity: '',
+    unitCode: product?.base_unit_code ?? '',
+    unitPriceNpr: '',
+  };
+}
+
+function request(path: string, accessToken: string, options: RequestInit = {}): Promise<Response> {
+  return fetch(path, {
+    ...options,
+    headers: {
+      authorization: `Bearer ${accessToken}`,
+      ...(options.body ? { 'content-type': 'application/json' } : {}),
+      ...options.headers,
+    },
+  });
+}
+
+function readProducts(value: unknown): Product[] {
+  if (!isRecord(value) || !Array.isArray(value.products)) throw new Error('The catalog returned invalid products.');
+  return value.products.map((item): Product => {
+    if (
+      !isRecord(item) ||
+      typeof item.id !== 'string' ||
+      typeof item.sku !== 'string' ||
+      typeof item.name !== 'string' ||
+      typeof item.base_unit_code !== 'string' ||
+      typeof item.sale_price_npr !== 'string' ||
+      typeof item.expected_cost_npr !== 'string' ||
+      !Array.isArray(item.conversions)
+    ) {
+      throw new Error('The catalog returned an invalid product.');
+    }
+    const conversions = item.conversions.map((unit) => {
+      if (!isRecord(unit) || typeof unit.unitCode !== 'string' || typeof unit.toBaseFactor !== 'string') {
+        throw new Error('The catalog returned an invalid unit conversion.');
+      }
+      return { unitCode: unit.unitCode, toBaseFactor: unit.toBaseFactor };
+    });
+    return {
+      id: item.id,
+      sku: item.sku,
+      name: item.name,
+      base_unit_code: item.base_unit_code,
+      sale_price_npr: item.sale_price_npr,
+      expected_cost_npr: item.expected_cost_npr,
+      conversions,
+    };
+  });
+}
+
+function readParties(value: unknown): Party[] {
+  if (!isRecord(value) || !Array.isArray(value.parties)) throw new Error('The inventory service returned invalid parties.');
+  return value.parties.map((item): Party => {
+    if (
+      !isRecord(item) ||
+      typeof item.id !== 'string' ||
+      (item.party_type !== 'supplier' && item.party_type !== 'customer') ||
+      typeof item.name !== 'string' ||
+      typeof item.phone !== 'string' ||
+      (item.email !== undefined && typeof item.email !== 'string') ||
+      typeof item.balance_npr !== 'string'
+    ) {
+      throw new Error('The inventory service returned an invalid account party.');
+    }
+    return {
+      id: item.id,
+      party_type: item.party_type,
+      name: item.name,
+      phone: item.phone,
+      email: typeof item.email === 'string' ? item.email : '',
+      balance_npr: item.balance_npr,
+    };
+  });
+}
+
+function readCreatedParty(value: unknown): Party {
+  if (!isRecord(value) || !isRecord(value.party)) throw new Error('The saved account response is invalid.');
+  const party = value.party;
+  if (
+    typeof party.id !== 'string' ||
+    (party.party_type !== 'supplier' && party.party_type !== 'customer') ||
+    typeof party.name !== 'string' ||
+    typeof party.phone !== 'string' ||
+    (party.email !== undefined && typeof party.email !== 'string') ||
+    typeof party.balance_npr !== 'string'
+  ) {
+    throw new Error('The saved account response is invalid.');
+  }
+  return {
+    id: party.id,
+    party_type: party.party_type,
+    name: party.name,
+    phone: party.phone,
+    email: typeof party.email === 'string' ? party.email : '',
+    balance_npr: party.balance_npr,
+  };
+}
+
+function readBalances(value: unknown): StockBalance[] {
+  if (!isRecord(value) || !Array.isArray(value.balances)) {
+    throw new Error('The inventory service returned invalid stock availability.');
+  }
+  return value.balances.map((item): StockBalance => {
+    if (
+      !isRecord(item) ||
+      typeof item.product_id !== 'string' ||
+      typeof item.warehouse_code !== 'string' ||
+      typeof item.quantity !== 'string'
+    ) {
+      throw new Error('The inventory service returned an invalid stock balance.');
+    }
+    return {
+      product_id: item.product_id,
+      warehouse_code: item.warehouse_code,
+      quantity: item.quantity,
+    };
+  });
+}
+
+function readTransactions(value: unknown): Transaction[] {
+  if (!isRecord(value) || !Array.isArray(value.transactions)) throw new Error('The inventory service returned invalid transactions.');
+  return value.transactions.map((item): Transaction => {
+    if (
+      !isRecord(item) ||
+      typeof item.id !== 'string' ||
+      typeof item.reference !== 'string' ||
+      typeof item.total_npr !== 'string' ||
+      typeof item.paid_npr !== 'string' ||
+      typeof item.balance_npr !== 'string' ||
+      typeof item.created_at !== 'string' ||
+      typeof item.party_name !== 'string' ||
+      typeof item.line_count !== 'number'
+    ) {
+      throw new Error('The inventory service returned an invalid transaction.');
+    }
+    return {
+      id: item.id,
+      reference: item.reference,
+      total_npr: item.total_npr,
+      paid_npr: item.paid_npr,
+      balance_npr: item.balance_npr,
+      created_at: item.created_at,
+      party_name: item.party_name,
+      line_count: item.line_count,
+    };
+  });
+}
+
+function readSettlements(value: unknown): Settlement[] {
+  if (!isRecord(value) || !Array.isArray(value.settlements)) throw new Error('The inventory service returned invalid payments.');
+  return value.settlements.map((item): Settlement => {
+    if (!isRecord(item) || typeof item.id !== 'string' || typeof item.transaction_id !== 'string' ||
+        typeof item.party_name !== 'string' || typeof item.amount_npr !== 'string' ||
+        typeof item.payment_date !== 'string' || typeof item.reference !== 'string') {
+      throw new Error('The inventory service returned an invalid payment.');
+    }
+    return {
+      id: item.id,
+      transaction_id: item.transaction_id,
+      party_name: item.party_name,
+      amount_npr: item.amount_npr,
+      payment_date: item.payment_date,
+      reference: item.reference,
+    };
+  });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function toError(value: unknown, fallback: string): Error {
+  if (isRecord(value) && typeof value.message === 'string') return new Error(value.message);
+  if (isRecord(value) && typeof value.error === 'string') return new Error(value.error);
+  return new Error(fallback);
+}
+
+function formatNpr(amount: string): string {
+  const [whole = '0', fraction = ''] = amount.split('.');
+  return `NPR ${BigInt(whole || '0').toLocaleString('en-NP')}.${fraction.padEnd(2, '0').slice(0, 2)}`;
+}
+
+function toScaledInteger(value: string, precision: number): bigint {
+  if (!new RegExp(`^(?:0|[1-9]\\d{0,9})(?:\\.\\d{1,${precision}})?$`).test(value)) return 0n;
+  const [whole, fraction = ''] = value.split('.');
+  return BigInt(whole) * 10n ** BigInt(precision) + BigInt(fraction.padEnd(precision, '0'));
+}
+
+function lineTotalCents(line: Line): bigint {
+  const quantity = toScaledInteger(line.quantity, 4);
+  const unitPriceCents = toScaledInteger(line.unitPriceNpr, 2);
+  return (quantity * unitPriceCents + 5000n) / 10000n;
+}
+
+function defaultUnitPrice(product: Product, unitCode: string, mode: 'purchase' | 'sale' | 'supplier' | 'customer'): string {
+  const basePrice = mode === 'purchase' ? product.expected_cost_npr : product.sale_price_npr;
+  const factor = product.conversions.find((conversion) => conversion.unitCode === unitCode)?.toBaseFactor ?? '1';
+  const convertedCents = (
+    toScaledInteger(basePrice, 2) * toScaledInteger(factor, 6) + 500000n
+  ) / 1000000n;
+  return `${convertedCents / 100n}.${String(convertedCents % 100n).padStart(2, '0')}`;
+}
+
+function formatNprCents(cents: bigint): string {
+  const whole = cents / 100n;
+  const fraction = (cents % 100n).toString().padStart(2, '0');
+  return `NPR ${whole.toLocaleString('en-NP')}.${fraction}`;
+}
