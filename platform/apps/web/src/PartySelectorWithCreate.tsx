@@ -131,9 +131,9 @@ export function PartySelectorWithCreate({
   return (
     <div className="party-picker-block">
       <div className="party-picker-row">
-        <label className="party-select-label">
-          {label}
-          <div className="party-select-controls">
+        <div className="party-select-group">
+          <label className="party-select-label">
+            {label}
             <select
               required={!allowEmpty && !(quickOpen && quickName.trim().length > 0)}
               value={selectedPartyId}
@@ -149,17 +149,18 @@ export function PartySelectorWithCreate({
                 </option>
               ))}
             </select>
-            <button
-              type="button"
-              className="party-icon-action"
-              aria-label={`Create new ${partyType}`}
-              title={`Create new ${partyType}`}
-              onClick={() => (quickOpen ? closeQuickCreate() : openQuickCreate(search))}
-            >
-              {quickOpen ? <X size={16} /> : <UserPlus size={16} />}
-            </button>
-          </div>
-        </label>
+          </label>
+          <button
+            type="button"
+            className="secondary-action party-create-trigger"
+            aria-expanded={quickOpen}
+            aria-label={quickOpen ? `Close ${partyType} form` : `Create new ${partyType}`}
+            onClick={() => (quickOpen ? closeQuickCreate() : openQuickCreate(search))}
+          >
+            {quickOpen ? <X size={14} /> : <UserPlus size={14} />}
+            {quickOpen ? `Close ${partyType} form` : `Create new ${partyType}`}
+          </button>
+        </div>
 
         <label className="party-search-label">
           Find {partyType}
@@ -183,14 +184,6 @@ export function PartySelectorWithCreate({
               ? `No ${partyType} contacts saved yet.`
               : `No ${partyType} contacts found matching "${search}".`}
           </span>
-          <button
-            type="button"
-            className="secondary-action"
-            onClick={() => openQuickCreate(search)}
-          >
-            <UserPlus size={14} />
-            {search.trim() ? `Add "${search.trim()}" as ${partyType}` : `Add new ${partyType}`}
-          </button>
         </div>
       )}
 
@@ -213,7 +206,7 @@ export function PartySelectorWithCreate({
           {error && <div className="live-form-message error" role="alert">{error}</div>}
           <div className="party-quick-grid">
             <label>
-              Quick {partyType} name
+              {label} name
               <input
                 maxLength={160}
                 value={quickName}
@@ -222,7 +215,7 @@ export function PartySelectorWithCreate({
               />
             </label>
             <label>
-              Quick contact phone
+              Contact phone
               <input
                 maxLength={40}
                 value={quickPhone}
@@ -231,7 +224,7 @@ export function PartySelectorWithCreate({
               />
             </label>
             <label>
-              Quick contact email
+              Contact email
               <input
                 type="email"
                 maxLength={254}

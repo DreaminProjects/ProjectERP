@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BriefcaseBusiness, Eye, Plus, ReceiptText, Trash2, UserPlus, X } from 'lucide-react';
+import { BriefcaseBusiness, Eye, Plus, ReceiptText, Trash2, X } from 'lucide-react';
 import { PartySelectorWithCreate, type InlineNewParty, type PartyOption } from './PartySelectorWithCreate';
 
 type Mode = 'purchase' | 'sale' | 'supplier' | 'customer';
@@ -85,6 +85,17 @@ interface Line {
   unitPriceNpr: string;
 }
 
+interface QuickProductDraft {
+  sku: string;
+  name: string;
+  category: string;
+  baseUnitCode: string;
+  salePriceNpr: string;
+  expectedCostNpr: string;
+  conversionUnit: string;
+  conversionFactor: string;
+}
+
 interface Props {
   accessToken: string;
   mode: Mode;
@@ -103,6 +114,10 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [productSearch, setProductSearch] = useState<Record<number, string>>({});
+  const [quickProductLine, setQuickProductLine] = useState<number | null>(null);
+  const [quickProductDraft, setQuickProductDraft] = useState<QuickProductDraft>(emptyQuickProductDraft());
+  const [quickProductError, setQuickProductError] = useState('');
+  const [savingQuickProduct, setSavingQuickProduct] = useState(false);
   const [partyId, setPartyId] = useState('');
   const [inlineNewParty, setInlineNewParty] = useState<InlineNewParty | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<TransactionDetail | null>(null);
@@ -188,6 +203,108 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
       setError(saveError instanceof Error ? saveError.message : 'Party could not be saved.');
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  function openQuickProduct(lineIndex: number): void {
+    setQuickProductError('');
+    setQuickProductDraft({
+      ...emptyQuickProductDraft(),
+      name: productSearch[lineIndex]?.trim() ?? '',
+    });
+    setQuickProductLine(lineIndex);
+  }
+
+  function closeQuickProduct(): void {
+    if (savingQuickProduct) return;
+    setQuickProductLine(null);
+    setQuickProductDraft(emptyQuickProductDraft());
+    setQuickProductError('');
+  }
+
+  async function createProductFromPurchase(lineIndex: number): Promise<void> {
+    const sku = quickProductDraft.sku.trim();
+    const productName = quickProductDraft.name.trim();
+    const baseUnitCode = quickProductDraft.baseUnitCode.trim();
+    const salePriceNpr = quickProductDraft.salePriceNpr.trim();
+    const expectedCostNpr = quickProductDraft.expectedCostNpr.trim();
+    const conversionUnit = quickProductDraft.conversionUnit.trim();
+    const conversionFactor = quickProductDraft.conversionFactor.trim();
+    const unitPattern = /^[a-zA-Z][a-zA-Z0-9._-]{0,15}$/;
+    const pricePattern = /^(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?$/;
+    const factorPattern = /^(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,6})?$/;
+
+    if (!sku || !productName || !baseUnitCode || !salePriceNpr || !expectedCostNpr) {
+      setQuickProductError('Enter the SKU, product name, base unit, sale price, and expected cost.');
+      return;
+    }
+    if (sku.length > 64 || productName.length > 160 || quickProductDraft.category.trim().length > 100) {
+      setQuickProductError('Check the length of the SKU, product name, and category.');
+      return;
+    }
+    if (!unitPattern.test(baseUnitCode)) {
+      setQuickProductError('Use a valid base unit code, such as piece, kg, or sheet.');
+      return;
+    }
+    if (!pricePattern.test(salePriceNpr) || !pricePattern.test(expectedCostNpr)) {
+      setQuickProductError('Enter valid non-negative prices with up to two decimal places.');
+      return;
+    }
+    if (Boolean(conversionUnit) !== Boolean(conversionFactor)) {
+      setQuickProductError('Enter both the purchase unit and its base-unit conversion, or leave both blank.');
+      return;
+    }
+    if (
+      conversionUnit &&
+      (!unitPattern.test(conversionUnit) ||
+        conversionUnit.toLowerCase() === baseUnitCode.toLowerCase() ||
+        !factorPattern.test(conversionFactor) ||
+        Number(conversionFactor) <= 0)
+    ) {
+      setQuickProductError('Enter a different purchase unit and a valid positive base-unit conversion.');
+      return;
+    }
+
+    setSavingQuickProduct(true);
+    setQuickProductError('');
+    try {
+      const conversions = conversionUnit ? [{ unitCode: conversionUnit, toBaseFactor: conversionFactor }] : [];
+      const response = await request('/api/v1/catalog/products', accessToken, {
+        method: 'POST',
+        body: JSON.stringify({
+          sku,
+          name: productName,
+          category: quickProductDraft.category.trim(),
+          baseUnitCode,
+          salePriceNpr,
+          expectedCostNpr,
+          conversions,
+        }),
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) throw toError(result, 'Product could not be created.');
+      const created = readProducts({ products: [result] })[0];
+      if (!created) throw new Error('The catalog returned an invalid product.');
+      const purchaseUnitCode = conversionUnit
+        ? created.conversions.find((unit) => unit.unitCode === conversionUnit.toLowerCase())?.unitCode ?? created.base_unit_code
+        : created.base_unit_code;
+      setProducts((current) => [...current, created].sort((a, b) => a.name.localeCompare(b.name)));
+      setLines((current) => current.map((line, index) => index === lineIndex
+        ? {
+            ...line,
+            productId: created.id,
+            unitCode: purchaseUnitCode,
+            unitPriceNpr: defaultUnitPrice(created, purchaseUnitCode, 'purchase'),
+          }
+        : line));
+      setProductSearch((current) => ({ ...current, [lineIndex]: '' }));
+      setMessage(`Product ${created.sku} created and selected. Enter the received quantity and confirm the supplier's price.`);
+      setQuickProductLine(null);
+      setQuickProductDraft(emptyQuickProductDraft());
+    } catch (saveError) {
+      setQuickProductError(saveError instanceof Error ? saveError.message : 'Product could not be created.');
+    } finally {
+      setSavingQuickProduct(false);
     }
   }
 
@@ -347,7 +464,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
           </div>
         )}
         <form className="live-form-card panel transaction-form" onSubmit={(event) => void createTransaction(event)}>
-          <div className="live-form-heading"><span className="metric-icon metric-icon-sales"><ReceiptText size={18} /></span><div><h2>{mode === 'purchase' ? 'Receive purchase' : 'Create sales receipt'}</h2><p>Document, stock movement, and account entry are committed in one inventory transaction. Add a new {partyType} anytime with the <UserPlus size={12} style={{ verticalAlign: 'middle' }} /> icon.</p></div></div>
+          <div className="live-form-heading"><span className="metric-icon metric-icon-sales"><ReceiptText size={18} /></span><div><h2>{mode === 'purchase' ? 'Receive purchase' : 'Create sales receipt'}</h2><p>Document, stock movement, and account entry are committed in one inventory transaction. Select a saved {partyType} or create one below the selector.</p></div></div>
           <PartySelectorWithCreate
             accessToken={accessToken}
             partyType={partyType}
@@ -371,17 +488,60 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
               const matchingProducts = availableProducts.filter((item) =>
                 item.id === line.productId || `${item.sku} ${item.name}`.toLowerCase().includes(search),
               );
-              return <div className="transaction-line" key={index}>
-                <label>Search products by name or SKU<input aria-label={`Search products for item ${index + 1}`} type="search" value={productSearch[index] ?? ''} onChange={(event) => setProductSearch((current) => ({ ...current, [index]: event.target.value }))} placeholder="Search SKU or name" /></label>
-                <label>Product<select required value={line.productId} onChange={(event) => {
-                  updateLine(index, { productId: event.target.value });
-                  setProductSearch((current) => ({ ...current, [index]: '' }));
-                }}><option value="">Select product</option>{matchingProducts.map((item) => <option key={item.id} value={item.id}>{item.sku} · {item.name}{mode === 'sale' ? ` · Available ${availableStock(item.id)} ${item.base_unit_code}` : ''}</option>)}</select></label>
-                <label>Quantity<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,4})?" value={line.quantity} onChange={(event) => updateLine(index, { quantity: event.target.value })} /></label>
-                <label>Unit<select required value={line.unitCode} onChange={(event) => updateLine(index, { unitCode: event.target.value })} disabled={!product}>{units.map((unit) => <option key={unit.unitCode} value={unit.unitCode}>{unit.unitCode}</option>)}</select></label>
-                <label>Price per unit (NPR)<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" value={line.unitPriceNpr} onChange={(event) => updateLine(index, { unitPriceNpr: event.target.value })} /></label>
-                <output className="transaction-line-total" aria-label={`Line total for item ${index + 1}`}>Line total<br /><strong>{formatNprCents(lineTotalCents(line))}</strong></output>
-                <button className="remove-line" type="button" aria-label={`Remove item ${index + 1}`} disabled={lines.length === 1} onClick={() => setLines((current) => current.filter((_, lineIndex) => lineIndex !== index))}><Trash2 size={16} /></button>
+              const quickProductSaving = quickProductLine === index && savingQuickProduct;
+              return <div className="transaction-line-group" key={index}>
+                <div className="transaction-line">
+                  <label>Search products by name or SKU<input aria-label={`Search products for item ${index + 1}`} type="search" value={productSearch[index] ?? ''} onChange={(event) => setProductSearch((current) => ({ ...current, [index]: event.target.value }))} placeholder="Search SKU or name" /></label>
+                  <div className="transaction-product-picker">
+                    <label>Product<select required value={line.productId} onChange={(event) => {
+                      updateLine(index, { productId: event.target.value });
+                      setProductSearch((current) => ({ ...current, [index]: '' }));
+                    }}><option value="">Select product</option>{matchingProducts.map((item) => <option key={item.id} value={item.id}>{item.sku} · {item.name}{mode === 'sale' ? ` · Available ${availableStock(item.id)} ${item.base_unit_code}` : ''}</option>)}</select></label>
+                    {mode === 'purchase' && (
+                      <button
+                        type="button"
+                        className="secondary-action product-create-trigger"
+                        aria-expanded={quickProductLine === index}
+                        aria-label={quickProductLine === index ? 'Close new product form' : 'Create new product'}
+                        disabled={quickProductSaving}
+                        onClick={() => quickProductLine === index ? closeQuickProduct() : openQuickProduct(index)}
+                      >
+                        {quickProductLine === index ? <X size={14} /> : <Plus size={14} />}
+                        {quickProductLine === index ? 'Close product form' : 'Create new product'}
+                      </button>
+                    )}
+                  </div>
+                  <label>Quantity<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,4})?" value={line.quantity} onChange={(event) => updateLine(index, { quantity: event.target.value })} /></label>
+                  <label>Unit<select required value={line.unitCode} onChange={(event) => updateLine(index, { unitCode: event.target.value })} disabled={!product || quickProductSaving}>{units.map((unit) => <option key={unit.unitCode} value={unit.unitCode}>{unit.unitCode}</option>)}</select></label>
+                  <label>Price per unit (NPR)<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" value={line.unitPriceNpr} onChange={(event) => updateLine(index, { unitPriceNpr: event.target.value })} /></label>
+                  <output className="transaction-line-total" aria-label={`Line total for item ${index + 1}`}>Line total<br /><strong>{formatNprCents(lineTotalCents(line))}</strong></output>
+                  <button className="remove-line" type="button" aria-label={`Remove item ${index + 1}`} disabled={lines.length === 1 || savingQuickProduct} onClick={() => setLines((current) => current.filter((_, lineIndex) => lineIndex !== index))}><Trash2 size={16} /></button>
+                </div>
+                {mode === 'purchase' && quickProductLine === index && (
+                  <div className="product-quick-create" role="group" aria-label="Create product for this purchase">
+                    <div className="product-quick-create-heading">
+                      <div>
+                        <h4>New catalog product</h4>
+                        <p>Creates the product and selects it for this receipt. Stock is added when you receive the purchase.</p>
+                      </div>
+                      <button type="button" className="row-action" aria-label="Close product form" disabled={savingQuickProduct} onClick={closeQuickProduct}><X size={14} /></button>
+                    </div>
+                    {quickProductError && <div className="live-form-message error" role="alert">{quickProductError}</div>}
+                    <div className="product-quick-create-grid">
+                      <label>SKU<input maxLength={64} value={quickProductDraft.sku} onChange={(event) => setQuickProductDraft((current) => ({ ...current, sku: event.target.value }))} /></label>
+                      <label>Product name<input maxLength={160} value={quickProductDraft.name} onChange={(event) => setQuickProductDraft((current) => ({ ...current, name: event.target.value }))} /></label>
+                      <label>Category<input maxLength={100} value={quickProductDraft.category} onChange={(event) => setQuickProductDraft((current) => ({ ...current, category: event.target.value }))} /></label>
+                      <label>Base unit code<input maxLength={16} value={quickProductDraft.baseUnitCode} onChange={(event) => setQuickProductDraft((current) => ({ ...current, baseUnitCode: event.target.value }))} placeholder="piece, kg, sheet" /></label>
+                      <label>Sale price per base unit (NPR)<input inputMode="decimal" value={quickProductDraft.salePriceNpr} onChange={(event) => setQuickProductDraft((current) => ({ ...current, salePriceNpr: event.target.value }))} /></label>
+                      <label>Expected cost per base unit (NPR)<input inputMode="decimal" value={quickProductDraft.expectedCostNpr} onChange={(event) => setQuickProductDraft((current) => ({ ...current, expectedCostNpr: event.target.value }))} /></label>
+                      <label>Optional purchase unit<input maxLength={16} value={quickProductDraft.conversionUnit} onChange={(event) => setQuickProductDraft((current) => ({ ...current, conversionUnit: event.target.value }))} placeholder="box, bundle, dozen" /></label>
+                      <label>Base units per purchase unit<input inputMode="decimal" value={quickProductDraft.conversionFactor} onChange={(event) => setQuickProductDraft((current) => ({ ...current, conversionFactor: event.target.value }))} /></label>
+                    </div>
+                    <button className="primary-action" type="button" disabled={savingQuickProduct} onClick={() => void createProductFromPurchase(index)}>
+                      {savingQuickProduct ? 'Saving product…' : 'Save & add product'}
+                    </button>
+                  </div>
+                )}
               </div>;
             })}
           </div>
@@ -476,6 +636,19 @@ function emptyLine(product?: Product): Line {
     quantity: '',
     unitCode: product?.base_unit_code ?? '',
     unitPriceNpr: '',
+  };
+}
+
+function emptyQuickProductDraft(): QuickProductDraft {
+  return {
+    sku: '',
+    name: '',
+    category: '',
+    baseUnitCode: '',
+    salePriceNpr: '',
+    expectedCostNpr: '',
+    conversionUnit: '',
+    conversionFactor: '',
   };
 }
 

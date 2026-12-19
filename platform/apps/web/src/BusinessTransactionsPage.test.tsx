@@ -88,6 +88,101 @@ describe('persisted business transactions', () => {
     expect(call?.[1]?.headers).toMatchObject({ authorization: 'Bearer test-token' });
   });
 
+  it('creates a catalog product from purchase entry and receives it from the selected supplier', async () => {
+    const supplier = {
+      id: '550e8400-e29b-41d4-a716-446655440001',
+      party_type: 'supplier',
+      name: 'Terai Timber Traders',
+      phone: '',
+      email: 'orders@teraitimber.example',
+      balance_npr: '0.00',
+    };
+    const createdProduct = {
+      id: '550e8400-e29b-41d4-a716-446655440009',
+      sku: 'OAK-PLANK-01',
+      name: 'Oak plank',
+      category: 'Hardwood',
+      business_type: 'furniture',
+      base_unit_code: 'piece',
+      sale_price_npr: '750.00',
+      expected_cost_npr: '120.00',
+      conversions: [
+        { unitCode: 'bundle', toBaseFactor: '6.000000' },
+        { unitCode: 'piece', toBaseFactor: '1.000000' },
+      ],
+    };
+    let productCreated = false;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/catalog/products') && init?.method === 'POST') {
+        productCreated = true;
+        return response(createdProduct, 201);
+      }
+      if (url.endsWith('/catalog/products')) return response({ products: productCreated ? [createdProduct] : [] });
+      if (url.endsWith('/inventory/parties')) return response({ parties: [supplier] });
+      if (url.endsWith('/inventory/balances')) return response({ balances: [] });
+      if (url.endsWith('/inventory/settlements/supplier')) return response({ settlements: [] });
+      if (url.endsWith('/inventory/transactions/purchase') && init?.method === 'POST') {
+        return response({ transaction: { id: 'purchase-new-product-id' }, duplicate: false }, 201);
+      }
+      if (url.endsWith('/inventory/transactions/purchase')) return response({ transactions: [] });
+      return response({ message: 'Unexpected request.' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<BusinessTransactionsPage accessToken="test-token" mode="purchase" title="Purchase receiving" />);
+
+    await screen.findByRole('heading', { name: 'Receive purchase' });
+    fireEvent.click(screen.getByRole('button', { name: 'Create new product' }));
+    fireEvent.change(screen.getByLabelText('SKU'), { target: { value: createdProduct.sku } });
+    fireEvent.change(screen.getByLabelText('Product name'), { target: { value: createdProduct.name } });
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: createdProduct.category } });
+    fireEvent.change(screen.getByLabelText('Base unit code'), { target: { value: 'piece' } });
+    fireEvent.change(screen.getByLabelText('Sale price per base unit (NPR)'), { target: { value: '750' } });
+    fireEvent.change(screen.getByLabelText('Expected cost per base unit (NPR)'), { target: { value: '120' } });
+    fireEvent.change(screen.getByLabelText('Optional purchase unit'), { target: { value: 'bundle' } });
+    fireEvent.change(screen.getByLabelText('Base units per purchase unit'), { target: { value: '6' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save & add product' }));
+
+    await screen.findByRole('option', { name: /OAK-PLANK-01 · Oak plank/ });
+    expect(screen.getByLabelText('Product')).toHaveValue(createdProduct.id);
+    expect(screen.getByLabelText('Unit')).toHaveValue('bundle');
+    expect(screen.getByLabelText('Price per unit (NPR)')).toHaveValue('720.00');
+    expect(fetchMock.mock.calls.some(([input, init]) =>
+      String(input).endsWith('/inventory/transactions/purchase') && init?.method === 'POST',
+    )).toBe(false);
+
+    const productCall = fetchMock.mock.calls.find(([input, init]) =>
+      String(input).endsWith('/catalog/products') && init?.method === 'POST',
+    );
+    expect(JSON.parse(String(productCall?.[1]?.body))).toMatchObject({
+      sku: createdProduct.sku,
+      name: createdProduct.name,
+      category: createdProduct.category,
+      baseUnitCode: 'piece',
+      salePriceNpr: '750',
+      expectedCostNpr: '120',
+      conversions: [{ unitCode: 'bundle', toBaseFactor: '6' }],
+    });
+
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('Price per unit (NPR)'), { target: { value: '700' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Receive purchase' }));
+    await screen.findByText('Purchase received and supplier balance updated.');
+
+    const purchaseCall = fetchMock.mock.calls.find(([input, init]) =>
+      String(input).endsWith('/inventory/transactions/purchase') && init?.method === 'POST',
+    );
+    expect(JSON.parse(String(purchaseCall?.[1]?.body))).toMatchObject({
+      partyId: supplier.id,
+      lines: [{
+        productId: createdProduct.id,
+        quantity: '2',
+        unitCode: 'bundle',
+        unitPriceNpr: '700',
+      }],
+    });
+  });
+
   it('creates a sales receipt rather than using the sample sales page', async () => {
     const customer = {
       id: '550e8400-e29b-41d4-a716-446655440002',
@@ -187,10 +282,13 @@ describe('persisted business transactions', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<BusinessTransactionsPage accessToken="test-token" mode="purchase" title="Purchase receiving" />);
     await screen.findByRole('heading', { name: 'Receive purchase' });
-    fireEvent.click(screen.getByRole('button', { name: 'Create new supplier' }));
-    fireEvent.change(screen.getByLabelText('Quick supplier name'), { target: { value: supplier.name } });
-    fireEvent.change(screen.getByLabelText('Quick contact phone'), { target: { value: supplier.phone } });
-    fireEvent.change(screen.getByLabelText('Quick contact email'), { target: { value: supplier.email } });
+    const createSupplierButton = screen.getByRole('button', { name: 'Create new supplier' });
+    expect(createSupplierButton).toHaveTextContent('Create new supplier');
+    expect(screen.getByLabelText('Supplier').closest('.party-select-group')).toContainElement(createSupplierButton);
+    fireEvent.click(createSupplierButton);
+    fireEvent.change(screen.getByLabelText('Supplier name'), { target: { value: supplier.name } });
+    fireEvent.change(screen.getByLabelText('Contact phone'), { target: { value: supplier.phone } });
+    fireEvent.change(screen.getByLabelText('Contact email'), { target: { value: supplier.email } });
     fireEvent.click(screen.getByRole('button', { name: 'Save & select supplier' }));
 
     await screen.findByRole('option', { name: /sales@timber\.example/ });
@@ -236,10 +334,13 @@ describe('persisted business transactions', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales receipts" />);
     await screen.findByRole('heading', { name: 'Create sales receipt' });
-    fireEvent.click(screen.getByRole('button', { name: 'Create new customer' }));
-    fireEvent.change(screen.getByLabelText('Quick customer name'), { target: { value: customer.name } });
-    fireEvent.change(screen.getByLabelText('Quick contact phone'), { target: { value: customer.phone } });
-    fireEvent.change(screen.getByLabelText('Quick contact email'), { target: { value: customer.email } });
+    const createCustomerButton = screen.getByRole('button', { name: 'Create new customer' });
+    expect(createCustomerButton).toHaveTextContent('Create new customer');
+    expect(screen.getByLabelText('Customer').closest('.party-select-group')).toContainElement(createCustomerButton);
+    fireEvent.click(createCustomerButton);
+    fireEvent.change(screen.getByLabelText('Customer name'), { target: { value: customer.name } });
+    fireEvent.change(screen.getByLabelText('Contact phone'), { target: { value: customer.phone } });
+    fireEvent.change(screen.getByLabelText('Contact email'), { target: { value: customer.email } });
     fireEvent.click(screen.getByRole('button', { name: 'Save & select customer' }));
 
     await screen.findByRole('option', { name: /buyer@example\.test/ });
