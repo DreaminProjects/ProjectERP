@@ -1,0 +1,32 @@
+{
+  "name": "smart-business-nepal-platform",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "services/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run build && node --test tests/*.test.cjs && npm run test --workspace @smart-business/web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "start:gateway": "npm run start:dev --workspace @smart-business/api-gateway",
+    "start:auth": "npm run start:dev --workspace @smart-business/auth-service",
+    "start:catalog": "npm run start:dev --workspace @smart-business/catalog-service",
+    "start:inventory": "npm run start:dev --workspace @smart-business/inventory-service",
+    "start:sales": "npm run start:dev --workspace @smart-business/sales-service",
+    "migrate:auth": "npm run build --workspace @smart-business/auth-service && npm run migrate --workspace @smart-business/auth-service",
+    "provision:owner": "npm run build --workspace @smart-business/auth-service && npm run provision:owner --workspace @smart-business/auth-service",
+    "provision:platform-admin": "npm run build --workspace @smart-business/auth-service && npm run provision:platform-admin --workspace @smart-business/auth-service",
+    "provision:platform-admin:local": "docker compose exec auth node dist/provision-platform-admin.js",
+    "seed:user": "docker compose exec -e ALLOW_DEV_USER_SEED=true auth node dist/seed-user.js",
+    "keys:generate": "mkdir -p secrets && test ! -e secrets/auth-jwt-private.pem && test ! -e secrets/auth-jwt-public.pem && (umask 077; openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out secrets/auth-jwt-private.pem && openssl pkey -in secrets/auth-jwt-private.pem -pubout -out secrets/auth-jwt-public.pem) && chmod 600 secrets/auth-jwt-private.pem && chmod 644 secrets/auth-jwt-public.pem"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.15.0",
+    "concurrently": "^10.1.0",
+    "typescript": "^5.9.0"
+  }
+}
