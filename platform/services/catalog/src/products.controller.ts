@@ -11,19 +11,25 @@ import {
   Body,
   ForbiddenException,
   UnauthorizedException,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { Pool } from 'pg';
+import { ProductImageStorage } from './product-image-storage';
 
 interface ProductInput {
   sku: string;
   name: string;
   category: string;
+  description: string;
   baseUnitCode: string;
   salePriceNpr: string;
   expectedCostNpr: string;
   conversions: { unitCode: string; toBaseFactor: string }[];
+  components: { productId: string; quantity: string }[];
 }
 
 @Injectable()
@@ -45,7 +51,10 @@ export class ProductsControllerDatabase {
 
 @Controller('catalog/products')
 export class ProductsController {
-  constructor(private readonly database: ProductsControllerDatabase) {}
+  constructor(
+    private readonly database: ProductsControllerDatabase,
+    private readonly imageStorage: ProductImageStorage,
+  ) {}
 
   @Get()
   async list(
@@ -56,11 +65,10 @@ export class ProductsController {
     const result = await this.database.query(
       `${productSelect}
        WHERE p.tenant_id = $1 AND p.active = true
-       GROUP BY p.id
        ORDER BY lower(p.name), lower(p.sku)`,
       [tenantId],
     );
-    return { products: result.rows };
+    return { products: await Promise.all(result.rows.map((row) => this.withImageUrl(row))) };
   }
 
   @Get(':productId')
@@ -74,11 +82,11 @@ export class ProductsController {
     const result = await this.database.query(
       `${productSelect}
        WHERE p.tenant_id = $1 AND p.id = $2 AND p.active = true
-       GROUP BY p.id`,
+       `,
       [tenantId, productId],
     );
     if (result.rowCount !== 1) throw new NotFoundException('Product not found.');
-    return result.rows[0];
+    return this.withImageUrl(result.rows[0]);
   }
 
   @Post()
@@ -105,10 +113,10 @@ export class ProductsController {
       await client.query('BEGIN');
       await client.query(
         `INSERT INTO products (
-           id, tenant_id, business_type, sku, name, category, base_unit_code,
+           id, tenant_id, business_type, sku, name, category, description, base_unit_code,
            sale_price_npr, expected_cost_npr, created_by
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
         [
           productId,
           tenantId,
@@ -116,12 +124,14 @@ export class ProductsController {
           product.sku,
           product.name,
           product.category,
+          product.description,
           product.baseUnitCode,
           product.salePriceNpr,
           product.expectedCostNpr,
           userIdHeader,
         ],
       );
+      await this.assertComponentsBelongToTenant(client, tenantId, product.components);
       await client.query(
         `INSERT INTO product_unit_conversions (tenant_id, product_id, unit_code, to_base_factor)
          VALUES ($1, $2, $3, 1)`,
@@ -132,6 +142,13 @@ export class ProductsController {
           `INSERT INTO product_unit_conversions (tenant_id, product_id, unit_code, to_base_factor)
            VALUES ($1, $2, $3, $4)`,
           [tenantId, productId, conversion.unitCode, conversion.toBaseFactor],
+        );
+      }
+      for (const component of product.components) {
+        await client.query(
+          `INSERT INTO product_components (tenant_id, product_id, component_product_id, quantity)
+           VALUES ($1, $2, $3, $4)`,
+          [tenantId, productId, component.productId, component.quantity],
         );
       }
       await client.query('COMMIT');
@@ -148,22 +165,117 @@ export class ProductsController {
       client.release();
     }
   }
+
+  @Post(':productId/image')
+  @UseInterceptors(FileInterceptor('image', {
+    limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  }))
+  async uploadImage(
+    @Param('productId') productId: string,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Headers('x-tenant-id') tenantIdHeader: string | undefined,
+    @Headers('x-user-permissions') permissionsHeader: string | undefined,
+  ) {
+    const tenantId = authorizedTenant(tenantIdHeader, permissionsHeader, 'catalog:write');
+    if (!isUuid(productId)) throw new BadRequestException('Product ID must be a UUID.');
+    if (!file) throw new BadRequestException('Choose a product image to upload.');
+
+    const client = await this.database.connect();
+    let uploadedKey: string | undefined;
+    let previousKey: string | null = null;
+    try {
+      await client.query('BEGIN');
+      const current = await client.query<{ image_key: string | null }>(
+        `SELECT image_key FROM products
+         WHERE tenant_id = $1 AND id = $2 AND active = true
+         FOR UPDATE`,
+        [tenantId, productId],
+      );
+      if (current.rowCount !== 1) throw new NotFoundException('Product not found.');
+      previousKey = current.rows[0].image_key;
+      uploadedKey = await this.imageStorage.put(tenantId, productId, file);
+      await client.query(
+        `UPDATE products SET image_key = $3, updated_at = now()
+         WHERE tenant_id = $1 AND id = $2`,
+        [tenantId, productId, uploadedKey],
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch((rollbackError: unknown) => {
+        console.error('Failed to roll back product image update:', rollbackError);
+      });
+      if (uploadedKey) {
+        await this.imageStorage.delete(uploadedKey).catch((cleanupError: unknown) => {
+          console.error('Failed to clean up an unreferenced product image:', cleanupError);
+        });
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    if (previousKey && previousKey !== uploadedKey) {
+      await this.imageStorage.delete(previousKey).catch((cleanupError: unknown) => {
+        console.error('Failed to remove replaced product image:', cleanupError);
+      });
+    }
+    return this.get(productId, tenantId, JSON.stringify(['catalog:read']));
+  }
+
+  private async withImageUrl<T extends { image_key?: string | null }>(row: T): Promise<Omit<T, 'image_key'> & { image_url: string | null }> {
+    const { image_key: imageKey, ...product } = row;
+    return {
+      ...product,
+      image_url: imageKey ? await this.imageStorage.signedUrl(imageKey) : null,
+    };
+  }
+
+  private async assertComponentsBelongToTenant(
+    client: PoolClient,
+    tenantId: string,
+    components: ProductInput['components'],
+  ): Promise<void> {
+    if (components.length === 0) return;
+    const productIds = components.map(({ productId }) => productId);
+    const result = await client.query(
+      `SELECT id FROM products
+       WHERE tenant_id = $1 AND id = ANY($2::uuid[]) AND active = true
+       FOR KEY SHARE`,
+      [tenantId, productIds],
+    );
+    if (result.rowCount !== productIds.length) {
+      throw new BadRequestException('Every material must be an active product in this workspace.');
+    }
+  }
 }
 
 const productSelect = `
   SELECT p.id, p.sku, p.name, p.category, p.business_type,
+         p.description, p.image_key,
          p.base_unit_code, p.sale_price_npr::text, p.expected_cost_npr::text,
          p.created_at, p.updated_at,
-         COALESCE(
-           json_agg(json_build_object(
+         COALESCE((
+           SELECT json_agg(json_build_object(
              'unitCode', c.unit_code,
              'toBaseFactor', c.to_base_factor::text
-           ) ORDER BY c.unit_code) FILTER (WHERE c.unit_code IS NOT NULL),
-           '[]'::json
-         ) AS conversions
+           ) ORDER BY c.unit_code)
+           FROM product_unit_conversions c
+           WHERE c.tenant_id = p.tenant_id AND c.product_id = p.id
+         ), '[]'::json) AS conversions,
+         COALESCE((
+           SELECT json_agg(json_build_object(
+             'productId', component.id,
+             'sku', component.sku,
+             'name', component.name,
+             'quantity', pc.quantity::text,
+             'unitCode', component.base_unit_code
+           ) ORDER BY lower(component.name), lower(component.sku))
+           FROM product_components pc
+           JOIN products component
+             ON component.tenant_id = pc.tenant_id AND component.id = pc.component_product_id
+           WHERE pc.tenant_id = p.tenant_id AND pc.product_id = p.id
+         ), '[]'::json) AS components
   FROM products p
-  LEFT JOIN product_unit_conversions c
-    ON c.tenant_id = p.tenant_id AND c.product_id = p.id
 `;
 
 function authorizedTenant(
@@ -195,6 +307,7 @@ function parseProduct(value: unknown): ProductInput {
   const sku = readText(body.sku, 'SKU', 64);
   const name = readText(body.name, 'Product name', 160);
   const category = body.category === undefined ? '' : readText(body.category, 'Category', 100, true);
+  const description = body.description === undefined ? '' : readText(body.description, 'Description', 2000, true);
   const baseUnitCode = readUnit(body.baseUnitCode);
   const salePriceNpr = readDecimal(body.salePriceNpr, 'Sale price', 2, true);
   const expectedCostNpr = readDecimal(body.expectedCostNpr, 'Expected cost', 2, true);
@@ -217,7 +330,27 @@ function parseProduct(value: unknown): ProductInput {
   if (new Set(conversions.map(({ unitCode }) => unitCode.toLowerCase())).size !== conversions.length) {
     throw new BadRequestException('Unit conversion codes must be unique.');
   }
-  return { sku, name, category, baseUnitCode, salePriceNpr, expectedCostNpr, conversions };
+  if (body.components !== undefined && !Array.isArray(body.components)) {
+    throw new BadRequestException('Product materials must be a list.');
+  }
+  const components = (body.components ?? []).map((item) => {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+      throw new BadRequestException('Each material must include a product and quantity.');
+    }
+    const component = item as Record<string, unknown>;
+    if (!isUuid(component.productId)) {
+      throw new BadRequestException('Each material must reference a valid product.');
+    }
+    return {
+      productId: component.productId,
+      quantity: readDecimal(component.quantity, 'Material quantity', 6, false),
+    };
+  });
+  if (components.length > 100) throw new BadRequestException('A product can have at most 100 materials.');
+  if (new Set(components.map(({ productId }) => productId)).size !== components.length) {
+    throw new BadRequestException('A material can only be listed once.');
+  }
+  return { sku, name, category, description, baseUnitCode, salePriceNpr, expectedCostNpr, conversions, components };
 }
 
 function readText(value: unknown, label: string, maxLength: number, allowEmpty = false): string {
