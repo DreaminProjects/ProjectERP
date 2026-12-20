@@ -18,7 +18,7 @@ export interface DashboardProfile {
 
 export const businessTypes: { id: BusinessType; label: string; icon: string }[] = [
   { id: 'furniture', label: 'Furniture', icon: 'F' },
-  { id: 'tiles_marble', label: 'Tiles & Marble', icon: 'T' },
+  { id: 'tiles_marble', label: 'Tiles, Marble & Sanitary', icon: 'T' },
   { id: 'hardware', label: 'Hardware', icon: 'H' },
 ];
 
@@ -68,14 +68,15 @@ export const dashboards: Record<BusinessType, DashboardProfile> = {
     ],
   },
   tiles_marble: {
-    label: 'Tiles & marble store',
-    shortLabel: 'Tiles & Marble',
-    description: 'Tile and marble inventory, unit conversions, and customer projects.',
-    modules: ['Area calculator', 'Shade & batch lots', 'Box conversions', 'Breakage', 'Project quotes', 'Customer credit'],
+    label: 'Tiles, marble & sanitary store',
+    shortLabel: 'Tiles, Marble & Sanitary',
+    description: 'Tile, marble slab, and sanitaryware inventory, shade lots, unit conversions, breakage, and customer projects.',
+    modules: ['Area calculator', 'Shade & batch lots', 'Box conversions', 'Sanitary sets', 'Breakage ledger', 'Project quotes'],
     industryFeatures: [
-      { id: 'tile-area-calculator', title: 'Room area & box calculator', description: 'Convert room measurements to area and whole-box estimates.', group: 'Industry workflow' },
-      { id: 'tile-shade-lots', title: 'Shade, batch & slab lots', description: 'Reserve matching tile lots and track slabs and remnants.', group: 'Industry workflow' },
-      { id: 'tile-breakage', title: 'Breakage & project quotes', description: 'Record damage and prepare measurement-sheet quotes.', group: 'Industry workflow' },
+      { id: 'tile-area-calculator', title: 'Room area & box calculator', description: 'Convert room measurements to area, wastage, and whole-box estimates.', group: 'Industry workflow' },
+      { id: 'tile-shade-lots', title: 'Shade, batch & slab lots', description: 'Reserve matching tile lots and track marble slabs and remnants.', group: 'Industry workflow' },
+      { id: 'tile-breakage', title: 'Breakage & project quotes', description: 'Record ceramic/tile damage and prepare measurement-sheet quotes.', group: 'Industry workflow' },
+      { id: 'sanitary-sets', title: 'Sanitaryware bundles & warranty', description: 'Track bathroom fixture sets, fittings, brands, and warranty records.', group: 'Industry workflow' },
     ],
   },
   hardware: {
