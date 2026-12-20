@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Boxes, CheckCircle2, Eye, Hammer, PackagePlus, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Boxes, CheckCircle2, ClipboardList, Eye, Hammer, PackagePlus, Plus, Search, Sparkles, Trash2, Wallet, X } from 'lucide-react';
 import { PartySelectorWithCreate, type InlineNewParty, type PartyOption } from './PartySelectorWithCreate';
 
 const ITEM_CATEGORIES = [
@@ -149,50 +149,63 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
   const [materials, setMaterials] = useState<MaterialLine[]>([]);
 
   const [statusFilter, setStatusFilter] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [predicting, setPredicting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [updatingOrder, setUpdatingOrder] = useState(false);
   const [error, setError] = useState('');
+  const [forecastError, setForecastError] = useState('');
   const [message, setMessage] = useState('');
   const [predictionBasisText, setPredictionBasisText] = useState('');
 
   async function load(): Promise<void> {
     setError('');
+    setLoading(true);
     try {
-      const [partyRes, productRes, balanceRes, orderRes, forecastRes] = await Promise.all([
+      const [partyRes, productRes, balanceRes, orderRes] = await Promise.all([
         apiRequest('/api/v1/inventory/parties', accessToken),
         apiRequest('/api/v1/catalog/products', accessToken),
         apiRequest('/api/v1/inventory/balances', accessToken),
         apiRequest('/api/v1/inventory/custom-orders', accessToken),
-        apiRequest('/api/v1/inventory/custom-orders/material-forecast', accessToken),
       ]);
-      const [partyData, productData, balanceData, orderData, forecastData] = await Promise.all([
-        partyRes.json() as Promise<Record<string, unknown>>,
-        productRes.json() as Promise<Record<string, unknown>>,
-        balanceRes.json() as Promise<Record<string, unknown>>,
-        orderRes.json() as Promise<Record<string, unknown>>,
-        forecastRes.json() as Promise<Record<string, unknown>>,
+      const [partyData, productData, balanceData, orderData] = await Promise.all([
+        readResponse(partyRes),
+        readResponse(productRes),
+        readResponse(balanceRes),
+        readResponse(orderRes),
       ]);
       if (!partyRes.ok) throw new Error(readError(partyData, 'Could not load customers.'));
       if (!productRes.ok) throw new Error(readError(productData, 'Could not load catalog products.'));
       if (!balanceRes.ok) throw new Error(readError(balanceData, 'Could not load stock balances.'));
       if (!orderRes.ok) throw new Error(readError(orderData, 'Could not load custom orders.'));
-      if (!forecastRes.ok) throw new Error(readError(forecastData, 'Could not load material forecast.'));
+      if (!Array.isArray(partyData.parties)) throw new Error('The customer service returned an invalid list.');
+      if (!Array.isArray(productData.products)) throw new Error('The catalog service returned an invalid product list.');
+      if (!Array.isArray(balanceData.balances)) throw new Error('The inventory service returned invalid stock balances.');
+      if (!Array.isArray(orderData.orders)) throw new Error('The workshop service returned an invalid order list.');
 
-      const loadedCustomers = Array.isArray(partyData.parties)
-        ? (partyData.parties as PartyOption[]).filter((party) => party.party_type === 'customer')
-        : [];
+      const loadedCustomers = (partyData.parties as PartyOption[]).filter((party) => party.party_type === 'customer');
       setCustomers(loadedCustomers);
       setPartyId((current) => loadedCustomers.some((c) => c.id === current) ? current : loadedCustomers[0]?.id ?? '');
-      setProducts(Array.isArray(productData.products) ? productData.products as ProductOption[] : []);
-      setBalances(Array.isArray(balanceData.balances) ? balanceData.balances as StockBalance[] : []);
-      setOrders(Array.isArray(orderData.orders) ? orderData.orders as CustomOrderSummary[] : []);
-      setForecast(Array.isArray(forecastData.forecast) ? forecastData.forecast as ForecastItem[] : []);
+      setProducts(productData.products as ProductOption[]);
+      setBalances(balanceData.balances as StockBalance[]);
+      setOrders(orderData.orders as CustomOrderSummary[]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Workshop data could not be loaded.');
     } finally {
       setLoading(false);
+    }
+
+    try {
+      const forecastRes = await apiRequest('/api/v1/inventory/custom-orders/material-forecast', accessToken);
+      const forecastData = await readResponse(forecastRes);
+      if (!forecastRes.ok) throw new Error(readError(forecastData, 'Could not load material forecast.'));
+      if (!Array.isArray(forecastData.forecast)) throw new Error('The workshop service returned an invalid material forecast.');
+      setForecast(forecastData.forecast as ForecastItem[]);
+      setForecastError('');
+    } catch (err) {
+      setForecast([]);
+      setForecastError(err instanceof Error ? err.message : 'Material forecast could not be loaded.');
     }
   }
 
@@ -224,7 +237,7 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
           warehouseCode,
         }),
       });
-      const result = (await response.json()) as Record<string, unknown>;
+      const result = await readResponse(response);
       if (!response.ok) throw new Error(readError(result, 'Material prediction failed.'));
       const predicted = Array.isArray(result.predictions)
         ? (result.predictions as Array<Record<string, unknown>>).map((item): MaterialLine => ({
@@ -301,7 +314,7 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
         method: 'POST',
         body: JSON.stringify(payload),
       });
-      const result = (await response.json()) as Record<string, unknown>;
+      const result = await readResponse(response);
       if (!response.ok) throw new Error(readError(result, 'Custom order could not be saved.'));
       setMessage('Custom workshop order and required materials saved.');
       setOrderTitle('');
@@ -332,7 +345,7 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
     setError('');
     try {
       const response = await apiRequest(`/api/v1/inventory/custom-orders/${orderId}`, accessToken);
-      const result = (await response.json()) as Record<string, unknown>;
+      const result = await readResponse(response);
       if (!response.ok) throw new Error(readError(result, 'Could not load order details.'));
       setSelectedOrder(result.order as CustomOrderDetail);
     } catch (err) {
@@ -349,7 +362,7 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
         method: 'PATCH',
         body: JSON.stringify({ status }),
       });
-      const result = (await response.json()) as Record<string, unknown>;
+      const result = await readResponse(response);
       if (!response.ok) throw new Error(readError(result, 'Could not update order status.'));
       setSelectedOrder(result.order as CustomOrderDetail);
       setMessage(`Order status updated to ${status.replace('_', ' ')}.`);
@@ -403,13 +416,30 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
   );
   const unpricedMaterialCount = materials.filter((item) => item.estimatedUnitCostNpr === '').length;
 
-  const visibleOrders = useMemo(
-    () => (statusFilter === 'all' ? orders : orders.filter((o) => o.status === statusFilter)),
-    [orders, statusFilter],
-  );
+  const visibleOrders = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return orders.filter((order) => {
+      const matchesStatus = statusFilter === 'all' || order.status === statusFilter;
+      const matchesQuery = !query || [
+        order.order_number,
+        order.party_name,
+        order.party_phone,
+        order.title,
+        order.item_category.replace('_', ' '),
+      ].some((value) => value.toLowerCase().includes(query));
+      return matchesStatus && matchesQuery;
+    });
+  }, [orders, searchQuery, statusFilter]);
 
   const activeOrdersCount = useMemo(
     () => orders.filter((o) => !['delivered', 'cancelled'].includes(o.status)).length,
+    [orders],
+  );
+  const shortageOrderCount = useMemo(() => orders.filter((order) => order.shortage_count > 0).length, [orders]);
+  const outstandingQuotedNpr = useMemo(
+    () => orders
+      .filter((order) => !['delivered', 'cancelled'].includes(order.status))
+      .reduce((sum, order) => sum + Number(order.balance_npr || 0), 0),
     [orders],
   );
 
@@ -426,6 +456,21 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
 
       {error && <div className="live-form-message error" role="alert">{error}</div>}
       {message && <div className="live-form-message success" role="status">{message}</div>}
+
+      <div className="workshop-summary-grid" aria-label="Workshop summary">
+        <article className="workshop-summary-card">
+          <span className="workshop-summary-icon"><ClipboardList size={17} /></span>
+          <div><small>Active jobs</small><strong>{loading ? '—' : activeOrdersCount}</strong><span>Not delivered or cancelled</span></div>
+        </article>
+        <article className="workshop-summary-card">
+          <span className="workshop-summary-icon workshop-summary-warning"><AlertTriangle size={17} /></span>
+          <div><small>Jobs with material shortage</small><strong>{loading ? '—' : shortageOrderCount}</strong><span>Review required material before production</span></div>
+        </article>
+        <article className="workshop-summary-card">
+          <span className="workshop-summary-icon workshop-summary-money"><Wallet size={17} /></span>
+          <div><small>Outstanding customer balance</small><strong>{loading ? '—' : `NPR ${outstandingQuotedNpr.toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</strong><span>Open custom orders only</span></div>
+        </article>
+      </div>
 
       <form className="live-form-card panel transaction-form" onSubmit={(event) => void createCustomOrder(event)}>
         <div className="live-form-heading">
@@ -473,19 +518,19 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
           </label>
           <label>
             Quantity (units)
-            <input type="number" min={1} max={500} required value={quantity} onChange={(event) => setQuantity(event.target.value)} />
+            <input type="number" min={1} max={500} step={1} required value={quantity} onChange={(event) => setQuantity(event.target.value)} />
           </label>
           <label>
             Length (ft)
-            <input inputMode="decimal" value={lengthFt} onChange={(event) => setLengthFt(event.target.value)} />
+            <input type="number" min={0.01} step="0.01" inputMode="decimal" value={lengthFt} onChange={(event) => setLengthFt(event.target.value)} />
           </label>
           <label>
             Width / Depth (ft)
-            <input inputMode="decimal" value={widthFt} onChange={(event) => setWidthFt(event.target.value)} />
+            <input type="number" min={0.01} step="0.01" inputMode="decimal" value={widthFt} onChange={(event) => setWidthFt(event.target.value)} />
           </label>
           <label>
             Height (ft)
-            <input inputMode="decimal" value={heightFt} onChange={(event) => setHeightFt(event.target.value)} />
+            <input type="number" min={0.01} step="0.01" inputMode="decimal" value={heightFt} onChange={(event) => setHeightFt(event.target.value)} />
           </label>
           <label>
             Cutting wastage (%)
@@ -497,11 +542,11 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
           </label>
           <label>
             Quoted price (NPR)
-            <input required inputMode="decimal" value={quotedPriceNpr} onChange={(event) => setQuotedPriceNpr(event.target.value)} />
+            <input type="number" min="0" step="0.01" required inputMode="decimal" value={quotedPriceNpr} onChange={(event) => setQuotedPriceNpr(event.target.value)} />
           </label>
           <label>
             Customer deposit (NPR)
-            <input required inputMode="decimal" value={depositNpr} onChange={(event) => setDepositNpr(event.target.value)} />
+            <input type="number" min="0" step="0.01" required inputMode="decimal" value={depositNpr} onChange={(event) => setDepositNpr(event.target.value)} />
           </label>
           <label>
             Assigned artisan / team
@@ -643,6 +688,10 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
             <p>Track production stages, deposits, and material readiness</p>
           </div>
           <div className="preview-table-controls">
+            <label className="workshop-search">
+              <Search size={15} aria-hidden="true" />
+              <input aria-label="Search workshop orders" type="search" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search order, customer or item" />
+            </label>
             <label className="status-filter">
               <select aria-label="Filter workshop status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
                 <option value="all">All statuses</option>
@@ -795,8 +844,14 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
             <h2>Active workshop material demand & shortages</h2>
             <p>Predicted & required materials aggregated across all open workshop jobs</p>
           </div>
-          <span className="live-record-pill"><Boxes size={14} /> {forecast.length} material items</span>
+          <span className="live-record-pill"><Boxes size={14} /> {forecastError ? 'Forecast unavailable' : `${forecast.length} material items`}</span>
         </div>
+        {forecastError && (
+          <div className="live-form-message error workshop-forecast-error" role="alert">
+            <span>{forecastError} Open orders are still available above.</span>
+            <button type="button" className="secondary-action" onClick={() => void load()}>Retry</button>
+          </div>
+        )}
         <div className="preview-table-scroll">
           <table className="preview-table">
             <thead>
@@ -848,8 +903,25 @@ function apiRequest(path: string, accessToken: string, options: RequestInit = {}
   });
 }
 
+async function readResponse(response: Response): Promise<Record<string, unknown>> {
+  const body = await response.text();
+  if (!body.trim()) return {};
+  try {
+    const parsed: unknown = JSON.parse(body);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      return { message: `The server returned an invalid response (HTTP ${response.status}).` };
+    }
+    return parsed as Record<string, unknown>;
+  } catch {
+    return { message: `The server returned an unreadable response (HTTP ${response.status}).` };
+  }
+}
+
 function readError(value: Record<string, unknown>, fallback: string): string {
   if (typeof value.message === 'string') return value.message;
+  if (Array.isArray(value.message) && value.message.every((item) => typeof item === 'string')) {
+    return value.message.join(' ');
+  }
   if (typeof value.error === 'string') return value.error;
   return fallback;
 }
