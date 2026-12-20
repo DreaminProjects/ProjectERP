@@ -8,6 +8,7 @@ export type AccessFailure = {
 export function getRequiredFeatures(service: string, path: string, method = 'GET'): string[] {
   if (service === 'catalog') return ['inventory'];
   if (service === 'inventory') {
+    if (path.includes('/production-orders')) return ['inventory', 'furniture_workshop'];
     if (path.includes('/custom-orders')) return ['inventory', 'furniture_workshop'];
     if (path.includes('/transactions/purchase')) return ['inventory', 'purchases'];
     if (path.includes('/transactions/sale')) return ['inventory', 'sales'];

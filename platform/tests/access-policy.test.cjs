@@ -43,6 +43,17 @@ test('purchase and sale receipt routes require both inventory and their module e
   );
 });
 
+test('manufacturing routes require workspace inventory and workshop entitlements', () => {
+  assert.deepEqual(
+    getRequiredFeatures('inventory', '/api/v1/inventory/production-orders'),
+    ['inventory', 'furniture_workshop'],
+  );
+  assert.deepEqual(
+    getRequiredFeatures('inventory', '/api/v1/inventory/production-orders/550e8400/complete', 'POST'),
+    ['inventory', 'furniture_workshop'],
+  );
+});
+
 test('plan seat limits block excess non-owner users but preserve owner billing access', () => {
   assert.equal(getSeatLimitFailure('sales', 5, 5), undefined);
   assert.equal(getSeatLimitFailure('sales', 6, 5).code, 'SEAT_LIMIT_EXCEEDED');
