@@ -5,6 +5,7 @@ import { App } from './App';
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  window.history.replaceState({}, '', '/');
 });
 
 function response(body: unknown, status = 200): Response {
@@ -17,6 +18,7 @@ function response(body: unknown, status = 200): Response {
 
 describe('industry dashboard review', () => {
   beforeEach(() => {
+    window.history.replaceState({}, '', '/login');
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.endsWith('/catalog/products')) return response({ products: [] });
@@ -32,6 +34,19 @@ describe('industry dashboard review', () => {
       } });
       return response({}, 401);
     }));
+  });
+
+  it('serves the public Softvisory website at the root without requesting an ERP session', async () => {
+    window.history.replaceState({}, '', '/');
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: /Make work flow/ })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Client sign in' })).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: 'Client sign in' })[0]).toHaveAttribute('href', '/login');
+    expect(vi.mocked(fetch)).not.toHaveBeenCalledWith(
+      '/api/v1/auth/refresh',
+      expect.anything(),
+    );
   });
 
   it('keeps a furniture tenant in the selected industry and records requested review choices', async () => {
@@ -60,8 +75,12 @@ describe('industry dashboard review', () => {
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
 
     await screen.findByRole('heading', { name: 'Furniture store' });
+    expect(screen.queryByText('Built around your business')).not.toBeInTheDocument();
     expect(screen.queryByText('Rs 8.42L')).not.toBeInTheDocument();
-    expect(screen.getByText('Overview metrics are not available yet')).toBeInTheDocument();
+    const kpiRegion = screen.getByRole('region', { name: 'Key business metrics' });
+    expect(within(kpiRegion).getByText('Sales this month')).toBeInTheDocument();
+    expect(within(kpiRegion).getByText('Purchases this month')).toBeInTheDocument();
+    expect(within(kpiRegion).getByText('Stocked products')).toBeInTheDocument();
     expect(screen.queryByText('Choose a business dashboard')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Switch dashboard preview/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Area & quote calculator/ })).not.toBeInTheDocument();

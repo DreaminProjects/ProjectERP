@@ -5,6 +5,10 @@ import { InventoryController, InventoryDatabase } from './inventory.controller';
 import { PeopleController } from './people.controller';
 import { FinanceController } from './finance.controller';
 import { WorkshopController } from './workshop.controller';
+import { ProductionController } from './production.controller';
+import { DocumentsController } from './documents.controller';
+import { VerticalsController } from './verticals.controller';
+import { AccountingController } from './accounting.controller';
 
 @Injectable()
 class DatabaseHealthService {
@@ -53,7 +57,17 @@ class HealthController {
 }
 
 @Module({
-  controllers: [HealthController, InventoryController, PeopleController, FinanceController, WorkshopController],
+  controllers: [
+    HealthController,
+    InventoryController,
+    PeopleController,
+    FinanceController,
+    WorkshopController,
+    ProductionController,
+    DocumentsController,
+    VerticalsController,
+    AccountingController,
+  ],
   providers: [DatabaseHealthService, InventoryDatabase],
 })
 export class AppModule {}

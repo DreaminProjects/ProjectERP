@@ -61,8 +61,8 @@ INSERT INTO billing_features (code, name, description, category) VALUES
   ('attendance', 'Staff attendance', 'Track full-time and part-time attendance.', 'People'),
   ('staff_payments', 'Staff payments', 'Record full and partial staff payments.', 'People'),
   ('accounting', 'Accounting & cashbook', 'Track cashbook and accounting entries.', 'Finance'),
-  ('customer_credit', 'Customer credit', 'Track customer credit balances.', 'Credit'),
-  ('supplier_credit', 'Supplier credit', 'Track supplier credit balances.', 'Credit'),
+  ('customer_credit', 'Customer credit', 'Track customer credit balances and record collections.', 'Credit'),
+  ('supplier_credit', 'Supplier credit', 'Track supplier balances and record payments.', 'Credit'),
   ('furniture_workshop', 'Furniture workshop', 'Manage custom orders and workshop workflows.', 'Industry'),
   ('tile_calculator', 'Tiles & marble calculator', 'Calculate areas, boxes, and material estimates.', 'Industry'),
   ('hardware_units', 'Hardware units', 'Support hardware-specific units and stock workflows.', 'Industry'),
@@ -77,12 +77,14 @@ ON CONFLICT (code) DO NOTHING;
 INSERT INTO billing_plan_features (plan_id, feature_code, enabled)
 SELECT p.id, f.code,
        CASE
-         WHEN p.code = 'starter' THEN f.code IN ('inventory', 'sales', 'purchases', 'furniture_workshop')
+         WHEN p.code = 'starter' THEN f.code IN (
+           'inventory', 'sales', 'purchases', 'customer_credit', 'supplier_credit', 'furniture_workshop'
+         )
          WHEN p.code = 'business' THEN f.code IN (
            'inventory', 'sales', 'purchases', 'attendance', 'staff_payments', 'accounting', 'business_reports',
-           'furniture_workshop'
+           'customer_credit', 'supplier_credit', 'furniture_workshop'
          )
-         WHEN p.code = 'enterprise' THEN f.code NOT IN ('customer_credit', 'supplier_credit')
+         WHEN p.code = 'enterprise' THEN true
          ELSE false
        END
 FROM billing_plans p

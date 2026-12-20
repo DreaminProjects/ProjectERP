@@ -4,17 +4,23 @@
   "private": true,
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "test": "node --test ../../tests/catalog-products.test.cjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "migrate": "node dist/migrate.js",
     "start:dev": "npm run build && concurrently -k -n tsc,server \"tsc -p tsconfig.json --watch --preserveWatchOutput\" \"node --watch dist/main.js\"",
     "start": "node dist/main.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1194.0",
+    "@aws-sdk/s3-request-presigner": "^3.1194.0",
     "@nestjs/common": "^11.0.0",
     "@nestjs/core": "^11.0.0",
     "@nestjs/platform-express": "^11.0.0",
     "pg": "^8.16.0",
     "reflect-metadata": "^0.2.0",
     "rxjs": "^7.8.0"
+  },
+  "devDependencies": {
+    "@types/multer": "^2.3.0"
   }
 }

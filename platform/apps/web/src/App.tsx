@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   ArrowRight,
@@ -8,12 +8,15 @@ import {
   CircleHelp,
   ClipboardList,
   CreditCard,
+  FileText,
   LayoutDashboard,
   LockKeyhole,
   LogOut,
+  Menu,
   PackageSearch,
   ReceiptText,
   RotateCw,
+  Search,
   ShieldCheck,
   Sparkles,
   Store,
@@ -33,6 +36,10 @@ import {
   type ReviewFeature,
 } from './dashboard-data';
 import { getPageTitle, PagePreview, type PreviewPageId } from './PagePreview';
+import { OverviewDashboard } from './OverviewDashboard';
+import { ErpDocumentsPage } from './ErpDocumentsPage';
+
+const MarketingSite = lazy(() => import('./MarketingSite').then((module) => ({ default: module.MarketingSite })));
 
 interface AuthUser {
   id: string;
@@ -59,7 +66,7 @@ const reviewChoices: { value: ReviewChoice; label: string }[] = [
   { value: 'remove', label: 'Remove' },
 ];
 
-type PageId = 'overview' | 'review' | PreviewPageId;
+type PageId = 'overview' | 'orders' | 'review' | PreviewPageId;
 
 const navigationGroups: {
   label: string;
@@ -69,6 +76,7 @@ const navigationGroups: {
     label: 'WORKSPACE',
     items: [
       { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+      { id: 'orders', label: 'Orders & quotes', icon: FileText },
       { id: 'sales', label: 'Sales & invoices', icon: ReceiptText },
       { id: 'inventory', label: 'Inventory', icon: Boxes },
       { id: 'workflow', label: 'Industry workflow', icon: Activity },
@@ -113,10 +121,28 @@ export function App() {
   const [review, setReview] = useState<Record<string, ReviewChoice>>({});
   const [reviewMessage, setReviewMessage] = useState('');
   const [billingOpen, setBillingOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [commandQuery, setCommandQuery] = useState('');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent): void {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setCommandOpen((open) => !open);
+        setCommandQuery('');
+      } else if (event.key === 'Escape') {
+        setCommandOpen(false);
+        setMobileNavOpen(false);
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   useEffect(() => {
     let active = true;
-    if (['/request-trial', '/activate', '/admin'].includes(window.location.pathname)) {
+    if (['/', '/request-trial', '/activate', '/admin'].includes(window.location.pathname)) {
       setLoading(false);
       return () => {
         active = false;
@@ -154,14 +180,35 @@ export function App() {
   const currentDashboard = dashboards[previewType];
   const activePageTitle = activePage === 'overview'
     ? 'Overview'
-    : activePage === 'review'
-      ? 'Feature review'
-      : getPageTitle(activePage, previewType);
+    : activePage === 'orders'
+      ? 'Orders & quotes'
+      : activePage === 'review'
+        ? 'Feature review'
+        : getPageTitle(activePage, previewType);
   const reviewFeatures = useMemo(() => getReviewFeatures(previewType), [previewType]);
   const groupedFeatures = useMemo(
     () => groupReviewFeatures(reviewFeatures),
     [reviewFeatures],
   );
+  const allNavItems = useMemo(
+    () => navigationGroups.flatMap((group) =>
+      group.items.map((item) => ({
+        ...item,
+        group: group.label,
+        resolvedLabel: item.id === 'inventory' || item.id === 'workflow' || item.id === 'adjustments'
+          ? getPageTitle(item.id, previewType)
+          : item.label,
+      })),
+    ),
+    [previewType],
+  );
+  const filteredCommands = useMemo(() => {
+    const q = commandQuery.trim().toLowerCase();
+    if (!q) return allNavItems;
+    return allNavItems.filter(
+      (item) => item.resolvedLabel.toLowerCase().includes(q) || item.group.toLowerCase().includes(q),
+    );
+  }, [allNavItems, commandQuery]);
 
   async function handleLogin(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -228,6 +275,13 @@ export function App() {
   }
 
   const route = window.location.pathname;
+  if (route === '/') {
+    return (
+      <Suspense fallback={<LoadingScreen />}>
+        <MarketingSite />
+      </Suspense>
+    );
+  }
   if (route === '/request-trial') return <TrialRequestPage />;
   if (route === '/activate') return <ActivationPage />;
   if (route === '/admin') return <AdminPortal />;
@@ -281,9 +335,23 @@ export function App() {
     );
   }
 
+  function navigateTo(page: PageId): void {
+    setActivePage(page);
+    setMobileNavOpen(false);
+    setCommandOpen(false);
+    setCommandQuery('');
+  }
+
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
+    <div className="app-shell" data-business={previewType}>
+      {mobileNavOpen && (
+        <div
+          className="sidebar-backdrop"
+          aria-hidden="true"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
+      <aside className={`sidebar ${mobileNavOpen ? 'open' : ''}`}>
         <a className="brand" href="/" aria-label="Smart Business Nepal home">
           <span className="brand-mark">sb</span>
           <span>
@@ -316,7 +384,7 @@ export function App() {
                     type="button"
                     aria-current={activePage === item.id ? 'page' : undefined}
                     key={item.id}
-                    onClick={() => setActivePage(item.id)}
+                    onClick={() => navigateTo(item.id)}
                   >
                     <Icon size={18} />
                     <span>{label}</span>
@@ -327,13 +395,6 @@ export function App() {
             </div>
           ))}
         </nav>
-
-        <div className="sidebar-card">
-          <span className="sidebar-card-icon"><Sparkles size={16} /></span>
-          <strong>Built around your business</strong>
-          <p>Review the first dashboard concepts and tell us what to keep, change, or remove.</p>
-          <button type="button" onClick={() => setActivePage('review')}>Review features <ArrowRight size={14} /></button>
-        </div>
 
         <div className="sidebar-bottom">
           <div className="security-note"><ShieldCheck size={16} /><span>Secure workspace</span></div>
@@ -347,8 +408,31 @@ export function App() {
 
       <main className="main-content">
         <header className="topbar">
-          <div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activePageTitle}</strong></div>
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="mobile-menu-button"
+              aria-label="Toggle navigation menu"
+              onClick={() => setMobileNavOpen((open) => !open)}
+            >
+              <Menu size={18} />
+            </button>
+            <div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activePageTitle}</strong></div>
+          </div>
           <div className="topbar-actions">
+            <button
+              type="button"
+              className="command-trigger"
+              onClick={() => {
+                setCommandOpen(true);
+                setCommandQuery('');
+              }}
+              aria-label="Quick search"
+            >
+              <Search size={14} />
+              <span>Quick jump…</span>
+              <kbd>⌘K</kbd>
+            </button>
             <span className="preview-chip"><span className="preview-dot" /> {isLiveBusinessPage(activePage) ? 'Live business records' : 'Workspace'}</span>
             {user.role === 'owner' && <button className="icon-button" type="button" aria-label="Workspace billing" title="Workspace billing" onClick={() => setBillingOpen(true)}><CreditCard size={17} /></button>}
             <button className="icon-button help-button" type="button" aria-label="About workspace data" title="Workspace information">
@@ -361,17 +445,14 @@ export function App() {
         </header>
 
         <div className="page-wrap">
-          {activePage === 'overview' && <section className="welcome-row" id="overview">
-            <div>
-              <div className="eyebrow"><span className="eyebrow-line" /> YOUR BUSINESS, AT A GLANCE</div>
-              <h1>Good to see you, {firstName(user.displayName)} <span className="wave">✦</span></h1>
-              <p className="welcome-subtitle">A first look at the workflows that matter to your store.</p>
-            </div>
-            <div className="date-card">
-              <span className="date-label">TODAY</span>
-              <strong>{new Intl.DateTimeFormat('en-NP', { dateStyle: 'medium', timeZone: 'Asia/Kathmandu' }).format(new Date())}</strong>
-            </div>
-          </section>}
+          {activePage === 'overview' && (
+            <OverviewDashboard
+              accessToken={accessToken}
+              businessType={previewType}
+              displayName={user.displayName}
+              onNavigate={(page) => navigateTo(page)}
+            />
+          )}
 
           {isLiveBusinessPage(activePage) && (
             <section className="preview-notice" aria-label="Live business records notice">
@@ -380,35 +461,6 @@ export function App() {
               <span className="live-record-pill">LIVE</span>
             </section>
           )}
-
-          {activePage === 'overview' && <>
-          <section className="dashboard-heading" id="operations">
-            <div>
-              <div className="dashboard-title-line">
-                <span className={`business-mark ${previewType}`}>{currentDashboard.shortLabel.slice(0, 1)}</span>
-                <h2>{currentDashboard.label}</h2>
-              </div>
-              <p>{currentDashboard.description}</p>
-            </div>
-          </section>
-
-          <section className="preview-table-panel panel" aria-label="Workspace overview status">
-            <div className="preview-table-title">
-              <h3>Overview metrics are not available yet</h3>
-              <p>This page does not display placeholder figures. Use the live Inventory, Sales, Purchases, Employees, and Payees pages to work with saved records.</p>
-            </div>
-          </section>
-
-          <section className="module-strip panel">
-            <div className="module-intro">
-              <span className="module-icon"><BriefcaseBusiness size={17} /></span>
-              <div><h3>Business modules</h3><p>Modules available for this business type</p></div>
-            </div>
-            <div className="module-chips">
-              {currentDashboard.modules.map((module) => <span className="module-chip" key={module}>{module}</span>)}
-            </div>
-          </section>
-          </>}
 
           {activePage === 'review' && <section className="review-section" id="review">
             <div className="review-header">
@@ -446,13 +498,16 @@ export function App() {
             </div>
           </section>}
 
+          {activePage === 'orders' && (
+            <ErpDocumentsPage accessToken={accessToken} businessLabel={currentDashboard.label} />
+          )}
           {activePage === 'sales' && <BusinessTransactionsPage key="sales" accessToken={accessToken} mode="sale" title="Sales receipts" />}
           {activePage === 'suppliers' && <BusinessTransactionsPage key="purchase" accessToken={accessToken} mode="purchase" title="Purchase receiving & suppliers" />}
           {activePage === 'customers' && <BusinessTransactionsPage key="customers" accessToken={accessToken} mode="customer" title="Customers & balances" />}
           {activePage === 'employees' && <PeoplePage key="employees" accessToken={accessToken} mode="employees" />}
           {activePage === 'payroll' && <PeoplePage key="payroll" accessToken={accessToken} mode="payroll" />}
 
-          {activePage !== 'overview' && activePage !== 'review' && !isTransactionPage(activePage) && !isPeoplePage(activePage) && (
+          {activePage !== 'overview' && activePage !== 'orders' && activePage !== 'review' && !isTransactionPage(activePage) && !isPeoplePage(activePage) && (
             <PagePreview
               key={`${activePage}-${previewType}`}
               page={activePage}
@@ -462,17 +517,64 @@ export function App() {
           )}
 
           <footer className="page-footer">
-            <span>Smart Business Nepal <span className="footer-dot">·</span> {activePage === 'inventory' ? 'Live inventory workspace' : 'Product concept review'}</span>
+            <span>Smart Business Nepal <span className="footer-dot">·</span> {isLiveBusinessPage(activePage) ? 'Live ERP workspace' : 'ERP workspace'}</span>
             <span>Built for Nepal's growing businesses <span className="footer-spark">✦</span></span>
           </footer>
         </div>
       </main>
+
+      {commandOpen && (
+        <div
+          className="command-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Quick navigation"
+          onClick={() => setCommandOpen(false)}
+        >
+          <div className="command-modal" onClick={(event) => event.stopPropagation()}>
+            <div className="command-input-row">
+              <Search size={16} />
+              <input
+                type="text"
+                autoFocus
+                placeholder="Jump to a module or page…"
+                value={commandQuery}
+                onChange={(event) => setCommandQuery(event.target.value)}
+              />
+              <button type="button" className="icon-button" aria-label="Close search" onClick={() => setCommandOpen(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div className="command-results">
+              {filteredCommands.length === 0 ? (
+                <div className="command-empty">No matching pages found.</div>
+              ) : (
+                filteredCommands.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`command-item ${activePage === item.id ? 'active' : ''}`}
+                      onClick={() => navigateTo(item.id)}
+                    >
+                      <Icon size={16} />
+                      <span>{item.resolvedLabel}</span>
+                      <small>{item.group}</small>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
 function isLiveBusinessPage(page: PageId): boolean {
-  return page === 'inventory' || page === 'sales' || page === 'customers' ||
+  return page === 'inventory' || page === 'orders' || page === 'sales' || page === 'customers' ||
     page === 'suppliers' || page === 'employees' || page === 'payroll' ||
     page === 'workflow' || page === 'adjustments';
 }
@@ -509,7 +611,7 @@ function LoginScreen({
     <main className="login-page">
       <div className="login-backdrop" />
       <div className="login-card">
-        <a className="brand login-brand" href="/" aria-label="Smart Business Nepal">
+        <a className="brand login-brand" href="/" aria-label="Softvisory home">
           <span className="brand-mark">sb</span>
           <span><strong>smartbusiness</strong><small>NEPAL</small></span>
         </a>
@@ -539,7 +641,7 @@ function LoginScreen({
           </button>
         </form>
         <div className="login-security"><ShieldCheck size={16} /><span>Encrypted sign-in · Tenant-scoped access</span></div>
-        <div className="login-links"><a href="/request-trial">Request a 15-day trial</a><a href="/admin">Platform administrator</a></div>
+        <div className="login-links"><a href="/request-trial">Request a 15-day trial</a><a href="/">Softvisory website</a><a href="/admin">Platform administrator</a></div>
       </div>
       <p className="login-footnote">For first-time setup, ask your administrator to provision your business workspace.</p>
     </main>
@@ -642,10 +744,6 @@ function isBusinessType(value: unknown): value is BusinessType {
 
 function initials(name: string): string {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('');
-}
-
-function firstName(name: string): string {
-  return name.trim().split(/\s+/)[0] ?? 'there';
 }
 
 function formatRole(role: string): string {

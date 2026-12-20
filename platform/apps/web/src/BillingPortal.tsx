@@ -129,7 +129,7 @@ export function TrialRequestPage() {
           <CheckCircle size={34} />
           <h2>Your trial request is in review</h2>
           <p>A platform administrator must approve your request before workspace access is created. No payment is collected for the 15-day trial.</p>
-          <a className="portal-primary" href="/">Return to sign in</a>
+          <a className="portal-primary" href="/login">Return to sign in</a>
         </div>
       </PortalShell>
     );
@@ -227,7 +227,7 @@ export function ActivationPage() {
           <h2>You can now sign in</h2>
           <p>Your owner account is activated. Sign in with this workspace slug and the email address from your trial request:</p>
           <strong className="activation-slug">{tenantSlug}</strong>
-          <a className="portal-primary" href="/">Go to sign in</a>
+          <a className="portal-primary" href="/login">Go to sign in</a>
         </div>
       ) : (
         <form className="portal-form" onSubmit={(event) => void activate(event)}>
@@ -674,10 +674,10 @@ function PortalShell({ title, children }: { title: string; children: React.React
   return (
     <main className="portal-page">
       <section className="portal-card">
-        <a className="brand portal-brand" href="/"><span className="brand-mark">sb</span><span><strong>smartbusiness</strong><small>NEPAL</small></span></a>
+        <a className="brand portal-brand" href="/"><span className="brand-mark">sv</span><span><strong>softvisory</strong><small>BUSINESS TECHNOLOGY</small></span></a>
         <div className="portal-heading"><span className="portal-icon"><Store size={18} /></span><h1>{title}</h1></div>
         {children}
-        <a className="portal-back" href="/"><ArrowLeft size={14} /> Back to sign in</a>
+        <a className="portal-back" href="/"><ArrowLeft size={14} /> Back to Softvisory</a>
       </section>
     </main>
   );

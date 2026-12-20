@@ -198,7 +198,12 @@ export class WorkshopController {
          AND o.status IN ('quoted', 'confirmed', 'in_production', 'finishing')
        GROUP BY m.material_type, m.product_id, m.material_name, m.unit_code, o.warehouse_code
        HAVING sum(GREATEST(0, m.required_quantity - m.issued_quantity)) > 0
-       ORDER BY shortage_quantity::numeric DESC, remaining_needed::numeric DESC`,
+       ORDER BY
+         GREATEST(
+           0,
+           sum(GREATEST(0, m.required_quantity - m.issued_quantity)) - COALESCE(max(sb.quantity), 0)
+         ) DESC,
+         sum(GREATEST(0, m.required_quantity - m.issued_quantity)) DESC`,
       [context.tenantId],
     );
     return { forecast: result.rows };

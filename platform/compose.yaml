@@ -115,6 +115,43 @@ services:
         condition: service_healthy
     restart: "no"
 
+  minio:
+    image: minio/minio:RELEASE.2025-02-07T23-21-09Z
+    command: ["server", "/data", "--address", ":9000"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${PRODUCT_IMAGE_S3_PORT:-9000}:9000"
+    volumes:
+      - minio_data:/data
+    networks:
+      - catalog_net
+
+  minio-init:
+    image: minio/mc:RELEASE.2025-02-21T17-01-50Z
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        until mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"; do sleep 2; done
+        mc mb --ignore-existing local/product-images
+        mc admin policy info local product-images-policy >/dev/null 2>&1 || mc admin policy create local product-images-policy /config/product-images-policy.json
+        mc admin user info local "$$PRODUCT_IMAGE_S3_ACCESS_KEY" >/dev/null 2>&1 || mc admin user add local "$$PRODUCT_IMAGE_S3_ACCESS_KEY" "$$PRODUCT_IMAGE_S3_SECRET_KEY"
+        mc admin policy attach local product-images-policy --user "$$PRODUCT_IMAGE_S3_ACCESS_KEY"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
+      PRODUCT_IMAGE_S3_ACCESS_KEY: ${PRODUCT_IMAGE_S3_ACCESS_KEY:?Set PRODUCT_IMAGE_S3_ACCESS_KEY in .env}
+      PRODUCT_IMAGE_S3_SECRET_KEY: ${PRODUCT_IMAGE_S3_SECRET_KEY:?Set PRODUCT_IMAGE_S3_SECRET_KEY in .env}
+    volumes:
+      - ./infra/minio/product-images-policy.json:/config/product-images-policy.json:ro
+    networks:
+      - catalog_net
+    depends_on:
+      - minio
+    restart: "no"
+
   catalog:
     build:
       context: .
@@ -126,11 +163,19 @@ services:
       PGDATABASE: catalog
       PGUSER: catalog_service
       PGPASSWORD: ${CATALOG_SERVICE_DB_PASSWORD:?Set CATALOG_SERVICE_DB_PASSWORD in .env}
+      PRODUCT_IMAGE_S3_ENDPOINT: http://minio:9000
+      PRODUCT_IMAGE_S3_PUBLIC_ENDPOINT: ${PRODUCT_IMAGE_S3_PUBLIC_ENDPOINT:?Set PRODUCT_IMAGE_S3_PUBLIC_ENDPOINT in .env}
+      PRODUCT_IMAGE_S3_REGION: us-east-1
+      PRODUCT_IMAGE_S3_BUCKET: product-images
+      PRODUCT_IMAGE_S3_ACCESS_KEY: ${PRODUCT_IMAGE_S3_ACCESS_KEY:?Set PRODUCT_IMAGE_S3_ACCESS_KEY in .env}
+      PRODUCT_IMAGE_S3_SECRET_KEY: ${PRODUCT_IMAGE_S3_SECRET_KEY:?Set PRODUCT_IMAGE_S3_SECRET_KEY in .env}
     networks:
       - catalog_net
       - catalog_inventory_net
     depends_on:
       catalog-migrate:
+        condition: service_completed_successfully
+      minio-init:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
@@ -236,6 +281,7 @@ services:
 
 volumes:
   postgres_data:
+  minio_data:
 
 networks:
   auth_net:

@@ -2,6 +2,7 @@ import { Controller, Get, Injectable, Logger, Module, ServiceUnavailableExceptio
 import type { Pool } from 'pg';
 import { Pool as PostgresPool } from 'pg';
 import { ProductsController, ProductsControllerDatabase } from './products.controller';
+import { ProductImageStorage } from './product-image-storage';
 
 @Injectable()
 class DatabaseHealthService {
@@ -51,6 +52,6 @@ class HealthController {
 
 @Module({
   controllers: [HealthController, ProductsController],
-  providers: [DatabaseHealthService, ProductsControllerDatabase],
+  providers: [DatabaseHealthService, ProductsControllerDatabase, ProductImageStorage],
 })
 export class AppModule {}

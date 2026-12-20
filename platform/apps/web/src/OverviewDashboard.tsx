@@ -1,0 +1,523 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Activity,
+  ArrowDownLeft,
+  ArrowRight,
+  ArrowUpRight,
+  Boxes,
+  BriefcaseBusiness,
+  CreditCard,
+  Hammer,
+  Package,
+  Plus,
+  ReceiptText,
+  RefreshCw,
+  ShoppingCart,
+  TrendingUp,
+  Users,
+  Wallet,
+} from 'lucide-react';
+import { dashboards, type BusinessType } from './dashboard-data';
+import type { PreviewPageId } from './PagePreview';
+
+interface SummaryData {
+  stocked_products: string;
+  inventory_value_npr: string;
+  sales_month_npr: string;
+  purchases_month_npr: string;
+  customer_credit_npr: string;
+  supplier_credit_npr: string;
+}
+
+interface RecentTransaction {
+  id: string;
+  type: 'sale' | 'purchase';
+  reference: string;
+  partyName: string;
+  totalNpr: string;
+  balanceNpr: string;
+  createdAt: string;
+}
+
+interface OverviewDashboardProps {
+  accessToken: string;
+  businessType: BusinessType;
+  displayName: string;
+  onNavigate: (page: PreviewPageId) => void;
+}
+
+const workflowStages: Record<BusinessType, { title: string; subtitle: string; steps: string[] }> = {
+  furniture: {
+    title: 'Furniture end-to-end flow',
+    subtitle: 'Track showroom inquiries through workshop delivery & after-sales.',
+    steps: ['Showroom Quote', 'Custom Order', 'BOM & Materials', 'Workshop Build', 'Delivery', 'Repair & Care'],
+  },
+  tiles_marble: {
+    title: 'Tiles, marble & sanitary flow',
+    subtitle: 'Manage room estimates, matching shade lots, breakage & site billing.',
+    steps: ['Room Area', 'Project Quote', 'Shade & Slab Lots', 'Box Dispatch', 'Breakage Log', 'Final Billing'],
+  },
+  hardware: {
+    title: 'Hardware end-to-end flow',
+    subtitle: 'High-volume multi-unit purchasing, godown dispatch & contractor credit.',
+    steps: ['Purchase Receive', 'Multi-Unit Stock', 'Godown & Transit', 'Counter Sale', 'Credit Ledger', 'Collection'],
+  },
+};
+
+const emptySummary: SummaryData = {
+  stocked_products: '0',
+  inventory_value_npr: '0.00',
+  sales_month_npr: '0.00',
+  purchases_month_npr: '0.00',
+  customer_credit_npr: '0.00',
+  supplier_credit_npr: '0.00',
+};
+
+function toNumber(value: string | undefined): number {
+  const parsed = Number(value ?? '0');
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function formatNpr(value: string | number): string {
+  const num = typeof value === 'number' ? value : toNumber(value);
+  return `Rs. ${num.toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function formatCompactDate(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('en-NP', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'Asia/Kathmandu',
+  }).format(date);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function OverviewDashboard({
+  accessToken,
+  businessType,
+  displayName,
+  onNavigate,
+}: OverviewDashboardProps) {
+  const [summary, setSummary] = useState<SummaryData>(emptySummary);
+  const [recentTransactions, setRecentTransactions] = useState<RecentTransaction[]>([]);
+  const [openOrdersCount, setOpenOrdersCount] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [summaryUnavailable, setSummaryUnavailable] = useState(false);
+
+  const profile = dashboards[businessType];
+  const workflow = workflowStages[businessType];
+
+  async function loadOverview(isRefresh = false): Promise<void> {
+    if (isRefresh) setRefreshing(true);
+    else setLoading(true);
+
+    const headers = { authorization: `Bearer ${accessToken}` };
+    const results = await Promise.allSettled([
+      fetch('/api/v1/inventory/reports/summary', { headers }),
+      fetch('/api/v1/inventory/transactions/sale', { headers }),
+      fetch('/api/v1/inventory/transactions/purchase', { headers }),
+      fetch('/api/v1/inventory/custom-orders', { headers }),
+    ]);
+
+    // 1. Summary KPIs
+    const summaryResult = results[0];
+    if (summaryResult.status === 'fulfilled' && summaryResult.value.ok) {
+      const payload: unknown = await summaryResult.value.json();
+      if (isRecord(payload) && isRecord(payload.summary)) {
+        const s = payload.summary;
+        setSummary({
+          stocked_products: String(s.stocked_products ?? '0'),
+          inventory_value_npr: String(s.inventory_value_npr ?? '0.00'),
+          sales_month_npr: String(s.sales_month_npr ?? '0.00'),
+          purchases_month_npr: String(s.purchases_month_npr ?? '0.00'),
+          customer_credit_npr: String(s.customer_credit_npr ?? '0.00'),
+          supplier_credit_npr: String(s.supplier_credit_npr ?? '0.00'),
+        });
+        setSummaryUnavailable(false);
+      }
+    } else {
+      setSummaryUnavailable(true);
+    }
+
+    // 2. Recent Sales & Purchases
+    const merged: RecentTransaction[] = [];
+    for (const [index, type] of ([[1, 'sale'], [2, 'purchase']] as const)) {
+      const res = results[index];
+      if (res.status === 'fulfilled' && res.value.ok) {
+        const payload: unknown = await res.value.json();
+        const rows = isRecord(payload) && Array.isArray(payload.transactions) ? payload.transactions : [];
+        for (const row of rows) {
+          if (!isRecord(row)) continue;
+          merged.push({
+            id: String(row.id ?? ''),
+            type,
+            reference: String(row.reference ?? ''),
+            partyName: String(row.party_name ?? '—'),
+            totalNpr: String(row.total_npr ?? '0.00'),
+            balanceNpr: String(row.balance_npr ?? '0.00'),
+            createdAt: String(row.created_at ?? ''),
+          });
+        }
+      }
+    }
+    merged.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    setRecentTransactions(merged.slice(0, 6));
+
+    // 3. Open custom/workshop orders
+    const ordersResult = results[3];
+    if (ordersResult.status === 'fulfilled' && ordersResult.value.ok) {
+      const payload: unknown = await ordersResult.value.json();
+      const orders = isRecord(payload) && Array.isArray(payload.orders) ? payload.orders : [];
+      const active = orders.filter((order) => {
+        if (!isRecord(order)) return false;
+        const status = String(order.status ?? '').toLowerCase();
+        return status !== 'delivered' && status !== 'completed' && status !== 'cancelled';
+      }).length;
+      setOpenOrdersCount(active);
+    } else {
+      setOpenOrdersCount(null);
+    }
+
+    setLastUpdated(new Date());
+    setLoading(false);
+    setRefreshing(false);
+  }
+
+  useEffect(() => {
+    void loadOverview();
+  }, [accessToken, businessType]);
+
+  const financialBars = useMemo(() => {
+    const sales = toNumber(summary.sales_month_npr);
+    const purchases = toNumber(summary.purchases_month_npr);
+    const receivables = toNumber(summary.customer_credit_npr);
+    const payables = toNumber(summary.supplier_credit_npr);
+    const maxFlow = Math.max(sales, purchases, 1);
+    const maxCredit = Math.max(receivables, payables, 1);
+    return {
+      sales,
+      purchases,
+      receivables,
+      payables,
+      salesPct: Math.min(100, Math.round((sales / maxFlow) * 100)),
+      purchasesPct: Math.min(100, Math.round((purchases / maxFlow) * 100)),
+      receivablesPct: Math.min(100, Math.round((receivables / maxCredit) * 100)),
+      payablesPct: Math.min(100, Math.round((payables / maxCredit) * 100)),
+      netPosition: sales - purchases,
+    };
+  }, [summary]);
+
+  const firstName = displayName.trim().split(/\s+/)[0] || displayName;
+
+  return (
+    <div className="overview-stack">
+      <section className="welcome-row" id="overview">
+        <div>
+          <div className="eyebrow"><span className="eyebrow-line" /> YOUR BUSINESS, AT A GLANCE</div>
+          <h1>Good to see you, {firstName} <span className="wave">✦</span></h1>
+          <p className="welcome-subtitle">{profile.description}</p>
+        </div>
+        <div className="overview-header-actions">
+          <button
+            type="button"
+            className="refresh-chip"
+            onClick={() => void loadOverview(true)}
+            disabled={refreshing}
+            aria-label="Refresh overview"
+          >
+            <RefreshCw size={14} className={refreshing ? 'spin' : ''} />
+            <span>{refreshing ? 'Refreshing…' : 'Refresh'}</span>
+          </button>
+          <div className="date-card">
+            <span className="date-label">TODAY</span>
+            <strong>{new Intl.DateTimeFormat('en-NP', { dateStyle: 'medium', timeZone: 'Asia/Kathmandu' }).format(new Date())}</strong>
+          </div>
+        </div>
+      </section>
+
+      <section className="dashboard-heading overview-business-bar" id="operations">
+        <div className="dashboard-title-line">
+          <span className={`business-mark ${businessType}`}>{profile.shortLabel.slice(0, 1)}</span>
+          <div>
+            <h2>{profile.label}</h2>
+            <p>
+              Live workspace metrics
+              {lastUpdated ? ` · Updated ${lastUpdated.toLocaleTimeString('en-NP', { hour: '2-digit', minute: '2-digit' })}` : ''}
+            </p>
+          </div>
+        </div>
+        <div className="quick-actions" aria-label="Quick actions">
+          <button type="button" className="primary-action" onClick={() => onNavigate('sales')}>
+            <Plus size={15} /> New sale
+          </button>
+          <button type="button" className="secondary-action" onClick={() => onNavigate('suppliers')}>
+            <ShoppingCart size={14} /> Receive stock
+          </button>
+          <button type="button" className="secondary-action" onClick={() => onNavigate('inventory')}>
+            <Boxes size={14} /> Inventory
+          </button>
+          <button type="button" className="secondary-action" onClick={() => onNavigate('workflow')}>
+            <Hammer size={14} /> Workflow
+          </button>
+        </div>
+      </section>
+
+      {summaryUnavailable && (
+        <section className="preview-notice overview-info-banner" aria-label="Summary availability">
+          <span className="notice-icon"><Activity size={16} /></span>
+          <p>
+            <strong>Operational summary unavailable</strong>
+            <span> Some KPI totals require reports access on your current plan. Live sales, inventory, and party records remain available below.</span>
+          </p>
+        </section>
+      )}
+
+      <section className="overview-kpi-grid" aria-label="Key business metrics">
+        <article className="metric-card kpi-card-accent">
+          <div className="metric-top">
+            <span className="metric-icon metric-icon-sales"><TrendingUp size={16} /></span>
+            <span className="metric-index">MTD</span>
+          </div>
+          <p className="metric-label">Sales this month</p>
+          <strong className="metric-value">{loading ? '—' : formatNpr(summary.sales_month_npr)}</strong>
+          <button type="button" className="metric-link" onClick={() => onNavigate('sales')}>
+            View sales <ArrowRight size={12} />
+          </button>
+        </article>
+
+        <article className="metric-card">
+          <div className="metric-top">
+            <span className="metric-icon metric-icon-work"><BriefcaseBusiness size={16} /></span>
+            <span className="metric-index">MTD</span>
+          </div>
+          <p className="metric-label">Purchases this month</p>
+          <strong className="metric-value">{loading ? '—' : formatNpr(summary.purchases_month_npr)}</strong>
+          <button type="button" className="metric-link" onClick={() => onNavigate('suppliers')}>
+            View purchases <ArrowRight size={12} />
+          </button>
+        </article>
+
+        <article className="metric-card">
+          <div className="metric-top">
+            <span className="metric-icon metric-icon-stock"><Package size={16} /></span>
+            <span className="metric-index">LIVE</span>
+          </div>
+          <p className="metric-label">Stocked products</p>
+          <strong className="metric-value">{loading ? '—' : summary.stocked_products}</strong>
+          <span className="metric-note">Value: {loading ? '—' : formatNpr(summary.inventory_value_npr)}</span>
+        </article>
+
+        <article className="metric-card">
+          <div className="metric-top">
+            <span className="metric-icon metric-icon-credit"><Users size={16} /></span>
+            <span className="metric-index">AR</span>
+          </div>
+          <p className="metric-label">Customer credit due</p>
+          <strong className="metric-value">{loading ? '—' : formatNpr(summary.customer_credit_npr)}</strong>
+          <button type="button" className="metric-link" onClick={() => onNavigate('customers')}>
+            Collect payments <ArrowRight size={12} />
+          </button>
+        </article>
+
+        <article className="metric-card">
+          <div className="metric-top">
+            <span className="metric-icon metric-icon-payable"><Wallet size={16} /></span>
+            <span className="metric-index">AP</span>
+          </div>
+          <p className="metric-label">Supplier payable due</p>
+          <strong className="metric-value">{loading ? '—' : formatNpr(summary.supplier_credit_npr)}</strong>
+          <button type="button" className="metric-link" onClick={() => onNavigate('suppliers')}>
+            Settle suppliers <ArrowRight size={12} />
+          </button>
+        </article>
+
+        <article className="metric-card">
+          <div className="metric-top">
+            <span className="metric-icon metric-icon-sales"><Hammer size={16} /></span>
+            <span className="metric-index">OPS</span>
+          </div>
+          <p className="metric-label">Active custom orders</p>
+          <strong className="metric-value">{openOrdersCount === null ? '—' : openOrdersCount}</strong>
+          <button type="button" className="metric-link" onClick={() => onNavigate('workflow')}>
+            Open workflow <ArrowRight size={12} />
+          </button>
+        </article>
+      </section>
+
+      <section className="dashboard-grid">
+        <article className="panel overview-panel">
+          <div className="panel-heading">
+            <div>
+              <h3>Cashflow & credit balance</h3>
+              <p>Live comparison from your tenant transactions and party ledgers</p>
+            </div>
+            <span className="panel-badge">LIVE DB</span>
+          </div>
+
+          <div className="ratio-bars">
+            <div className="ratio-group">
+              <div className="ratio-header">
+                <span>Sales this month</span>
+                <strong>{formatNpr(financialBars.sales)}</strong>
+              </div>
+              <div className="ratio-track">
+                <div className="ratio-fill fill-primary" style={{ width: `${financialBars.sales > 0 ? Math.max(financialBars.salesPct, 4) : 0}%` }} />
+              </div>
+            </div>
+
+            <div className="ratio-group">
+              <div className="ratio-header">
+                <span>Purchases this month</span>
+                <strong>{formatNpr(financialBars.purchases)}</strong>
+              </div>
+              <div className="ratio-track">
+                <div className="ratio-fill fill-secondary" style={{ width: `${financialBars.purchases > 0 ? Math.max(financialBars.purchasesPct, 4) : 0}%` }} />
+              </div>
+            </div>
+
+            <div className="ratio-divider" />
+
+            <div className="ratio-group">
+              <div className="ratio-header">
+                <span>Customer receivables</span>
+                <strong>{formatNpr(financialBars.receivables)}</strong>
+              </div>
+              <div className="ratio-track">
+                <div className="ratio-fill fill-amber" style={{ width: `${financialBars.receivables > 0 ? Math.max(financialBars.receivablesPct, 4) : 0}%` }} />
+              </div>
+            </div>
+
+            <div className="ratio-group">
+              <div className="ratio-header">
+                <span>Supplier payables</span>
+                <strong>{formatNpr(financialBars.payables)}</strong>
+              </div>
+              <div className="ratio-track">
+                <div className="ratio-fill fill-rose" style={{ width: `${financialBars.payables > 0 ? Math.max(financialBars.payablesPct, 4) : 0}%` }} />
+              </div>
+            </div>
+          </div>
+
+          <div className="chart-footer">
+            <span>
+              Monthly sales minus purchases:{' '}
+              <strong className={financialBars.netPosition >= 0 ? 'text-positive' : 'text-negative'}>
+                {formatNpr(financialBars.netPosition)}
+              </strong>
+            </span>
+            <button type="button" className="inline-link-btn" onClick={() => onNavigate('accounting')}>
+              <CreditCard size={13} /> Open cashbook
+            </button>
+          </div>
+        </article>
+
+        <article className="panel overview-panel">
+          <div className="panel-heading">
+            <div>
+              <h3>Recent transactions</h3>
+              <p>Latest saved sales receipts and purchase receipts</p>
+            </div>
+            <span className="queue-count">{recentTransactions.length}</span>
+          </div>
+
+          {recentTransactions.length === 0 ? (
+            <div className="overview-empty">
+              <span className="overview-empty-icon"><ReceiptText size={20} /></span>
+              <strong>No transactions recorded yet</strong>
+              <p>Record your first purchase receipt or sales receipt to see real-time activity here.</p>
+              <div className="overview-empty-actions">
+                <button type="button" className="primary-action" onClick={() => onNavigate('suppliers')}>
+                  Receive purchase
+                </button>
+                <button type="button" className="secondary-action" onClick={() => onNavigate('sales')}>
+                  Record sale
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="work-queue">
+              {recentTransactions.map((tx) => {
+                const isSale = tx.type === 'sale';
+                const due = toNumber(tx.balanceNpr);
+                return (
+                  <button
+                    key={`${tx.type}-${tx.id}`}
+                    type="button"
+                    className="queue-item queue-item-btn"
+                    onClick={() => onNavigate(isSale ? 'sales' : 'suppliers')}
+                  >
+                    <span className={`tx-badge ${isSale ? 'sale' : 'purchase'}`}>
+                      {isSale ? <ArrowDownLeft size={14} /> : <ArrowUpRight size={14} />}
+                    </span>
+                    <div className="queue-item-copy">
+                      <strong>{tx.partyName}</strong>
+                      <p>
+                        {isSale ? 'Sale' : 'Purchase'}
+                        {tx.reference ? ` · ${tx.reference}` : ''}
+                        {' · '}
+                        {formatCompactDate(tx.createdAt)}
+                      </p>
+                    </div>
+                    <div className="queue-item-amount">
+                      <strong>{formatNpr(tx.totalNpr)}</strong>
+                      <small className={due > 0 ? 'due-pill' : 'paid-pill'}>
+                        {due > 0 ? `Due ${formatNpr(due)}` : 'Settled'}
+                      </small>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </article>
+      </section>
+
+      <section className="panel workflow-strip">
+        <div className="workflow-strip-head">
+          <div>
+            <h3>{workflow.title}</h3>
+            <p>{workflow.subtitle}</p>
+          </div>
+          <button type="button" className="inline-link-btn" onClick={() => onNavigate('workflow')}>
+            Launch workflow <ArrowRight size={13} />
+          </button>
+        </div>
+        <div className="workflow-steps">
+          {workflow.steps.map((step, index) => (
+            <div className="workflow-step" key={step}>
+              <span className="workflow-step-num">{index + 1}</span>
+              <span className="workflow-step-label">{step}</span>
+              {index < workflow.steps.length - 1 && <ArrowRight size={12} className="workflow-step-arrow" />}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="module-strip panel">
+        <div className="module-intro">
+          <span className="module-icon"><BriefcaseBusiness size={17} /></span>
+          <div><h3>Business modules</h3><p>Active & planned modules for {profile.shortLabel}</p></div>
+        </div>
+        <div className="module-chips">
+          {profile.modules.map((module) => (
+            <button
+              type="button"
+              className="module-chip module-chip-btn"
+              key={module}
+              onClick={() => onNavigate('workflow')}
+            >
+              {module}
+            </button>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
