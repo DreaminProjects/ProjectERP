@@ -5,6 +5,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import { InventoryController, InventoryDatabase } from './inventory.controller';
 import { FinanceController } from './finance.controller';
+import { isAmbiguous, matchCandidates, parseTranscript, ProductRef } from './voice-parser';
 
 export type DraftIntent = 'record_sale' | 'record_purchase' | 'record_payment';
 type Ctx = { tenantId: string; userId: string; permissions: string[] };
@@ -42,6 +43,153 @@ export class DraftActionsController {
       [randomUUID(), ctx.tenantId, input.intent, input.source, input.transcript, input.language,
        JSON.stringify(input.payload), JSON.stringify(input.confidence), input.idempotencyKey, ctx.userId]);
     return { draft: result.rows[0], duplicate: false };
+  }
+
+  // Slice 2: parse Nepali/English/mixed text (later: STT transcript) into a
+  // DraftAction, or answer read-only intents directly. Ambiguous product or
+  // party matches return choices instead of guessing; the client resubmits
+  // with selectedProductId / selectedPartyId.
+  @Post('parse')
+  async parse(@Body() body: unknown, @Headers('x-tenant-id') t?: string,
+    @Headers('x-user-id') u?: string, @Headers('x-user-permissions') p?: string) {
+    const ctx = getContext(t, u, p);
+    const input = asObject(body);
+    const transcript = readText(input.transcript, 'Transcript', 2000);
+    const parsed = parseTranscript(transcript);
+    const warnings = [...parsed.warnings];
+    const confidence = { ...parsed.confidence };
+
+    if (parsed.intent === 'daily_summary') {
+      const result = await this.database.query(
+        `SELECT
+           COALESCE(sum(total_npr) FILTER (WHERE transaction_type='sale'),0)::text AS sales_today_npr,
+           COALESCE(sum(total_npr) FILTER (WHERE transaction_type='purchase'),0)::text AS purchases_today_npr,
+           COALESCE(sum(paid_npr) FILTER (WHERE transaction_type='sale'),0)::text AS cash_in_today_npr,
+           COALESCE(sum(paid_npr) FILTER (WHERE transaction_type='purchase'),0)::text AS cash_out_today_npr
+         FROM inventory_transactions
+         WHERE tenant_id=$1 AND created_at >= date_trunc('day', now())`, [ctx.tenantId]);
+      const balances = await this.database.query(
+        `SELECT party_type, COALESCE(sum(balance_npr),0)::text AS balance
+         FROM account_parties WHERE tenant_id=$1 AND active GROUP BY party_type`, [ctx.tenantId]);
+      const low = await this.database.query(
+        `SELECT count(*)::text AS low_stock FROM stock_balances
+         WHERE tenant_id=$1 AND quantity > 0 AND quantity <= 5`, [ctx.tenantId]);
+      return { intent: parsed.intent, language: parsed.language, answer: {
+        ...result.rows[0],
+        customer_credit_npr: balances.rows.find((r: any) => r.party_type === 'customer')?.balance ?? '0',
+        supplier_credit_npr: balances.rows.find((r: any) => r.party_type === 'supplier')?.balance ?? '0',
+        low_stock_products: low.rows[0].low_stock }, warnings };
+    }
+
+    const products = await this.catalogProducts(ctx);
+    const partyType = parsed.intent === 'record_purchase' || parsed.direction === 'paid'
+      ? 'supplier' : 'customer';
+    const parties = (await this.database.query(
+      `SELECT id, name, party_type AS "partyType" FROM account_parties
+       WHERE tenant_id=$1 AND active AND party_type=$2 ORDER BY lower(name)`,
+      [ctx.tenantId, partyType])).rows;
+
+    let product: ProductRef | undefined;
+    if (parsed.productQuery) {
+      const candidates = matchCandidates(parsed.productQuery, products,
+        (item) => [item.sku ?? '', item.baseUnitCode]);
+      const selected = typeof input.selectedProductId === 'string'
+        ? products.find((item) => item.id === input.selectedProductId) : undefined;
+      if (selected) { product = selected; confidence.product = 1; }
+      else if (!candidates.length) warnings.push(`No catalog product matches "${parsed.productQuery}". Add it to the catalog first.`);
+      else if (isAmbiguous(candidates)) {
+        return { intent: parsed.intent, language: parsed.language, needsChoice: 'product',
+          candidates, parsed, warnings };
+      } else {
+        product = products.find((item) => item.id === candidates[0].id);
+        confidence.product = candidates[0].score;
+        if (candidates[0].score < 0.8) warnings.push(`Product match "${candidates[0].label}" is uncertain — check before confirming.`);
+      }
+    }
+
+    if (parsed.intent === 'check_stock_price') {
+      if (!product) return { intent: parsed.intent, language: parsed.language, answer: null, warnings };
+      const stock = await this.database.query(
+        `SELECT warehouse_code, quantity::text FROM stock_balances
+         WHERE tenant_id=$1 AND product_id=$2 ORDER BY warehouse_code`, [ctx.tenantId, product.id]);
+      return { intent: parsed.intent, language: parsed.language, warnings, answer: {
+        productId: product.id, productName: product.name, unitCode: product.baseUnitCode,
+        salePriceNpr: product.salePriceNpr ?? null, stock: stock.rows } };
+    }
+
+    let party: { id: string; name: string } | undefined;
+    if (parsed.partyName) {
+      const candidates = matchCandidates(parsed.partyName, parties);
+      const selected = typeof input.selectedPartyId === 'string'
+        ? parties.find((item: any) => item.id === input.selectedPartyId) : undefined;
+      if (selected) { party = selected; confidence.party = 1; }
+      else if (candidates.length && isAmbiguous(candidates)) {
+        return { intent: parsed.intent, language: parsed.language, needsChoice: 'party',
+          candidates, parsed, warnings };
+      } else if (candidates.length) {
+        party = parties.find((item: any) => item.id === candidates[0].id);
+        confidence.party = candidates[0].score;
+        if (candidates[0].score < 0.8) warnings.push(`Party match "${candidates[0].label}" is uncertain — check before confirming.`);
+      } else warnings.push(`"${parsed.partyName}" is new — it will be created when you confirm.`);
+    }
+
+    if (!isUuid(input.idempotencyKey)) {
+      throw new BadRequestException('A valid idempotency key is required.');
+    }
+    let payload: Record<string, unknown>;
+    if (parsed.intent === 'record_payment') {
+      if (!party) throw new BadRequestException('Payment needs an existing party with an open balance.');
+      if (!parsed.amountNpr) throw new BadRequestException('Payment amount was not heard.');
+      const open = await this.database.query(
+        `SELECT id FROM inventory_transactions
+         WHERE tenant_id=$1 AND party_id=$2 AND balance_npr > 0
+         ORDER BY created_at ASC LIMIT 1`, [ctx.tenantId, party.id]);
+      if (!open.rowCount) throw new BadRequestException('No open balance found for this party.');
+      payload = { partyType, transactionId: open.rows[0].id, partyName: party.name,
+        amountNpr: String(parsed.amountNpr),
+        paymentDate: new Date().toISOString().slice(0, 10), reference: 'voice' };
+    } else {
+      if (!product) throw new BadRequestException('Product could not be matched to the catalog.');
+      if (!parsed.quantity) throw new BadRequestException('Quantity was not heard.');
+      const unitPrice = parsed.totalNpr
+        ? Math.round((parsed.totalNpr / parsed.quantity) * 100) / 100
+        : Number(parsed.intent === 'record_purchase'
+          ? product.expectedCostNpr ?? 0 : product.salePriceNpr ?? 0);
+      if (!unitPrice) warnings.push('Unit price is zero — edit the card before confirming.');
+      payload = {
+        ...(party ? { partyId: party.id } : { newParty: { name: parsed.partyName ?? 'Walk-in' } }),
+        partyName: party?.name ?? parsed.partyName ?? 'Walk-in',
+        reference: 'voice', warehouseCode: 'MAIN',
+        paidNpr: String(parsed.paidNpr ?? 0),
+        lines: [{ productId: product.id, productName: product.name,
+          quantity: String(parsed.quantity), unitCode: parsed.unitCode ?? product.baseUnitCode,
+          unitPriceNpr: String(unitPrice) }],
+      };
+    }
+    const created = await this.create({ intent: parsed.intent, source: 'voice',
+      transcript, language: parsed.language, confidence, warnings,
+      idempotencyKey: input.idempotencyKey, payload }, t, u, p);
+    return { intent: parsed.intent, language: parsed.language, warnings, ...created };
+  }
+
+  private async catalogProducts(ctx: Ctx): Promise<ProductRef[]> {
+    const catalogUrl = process.env.CATALOG_SERVICE_URL;
+    if (!catalogUrl) return [];
+    try {
+      const response = await fetch(`${catalogUrl}/catalog/products`, {
+        headers: { 'x-tenant-id': ctx.tenantId, 'x-user-id': ctx.userId,
+          'x-user-permissions': JSON.stringify(ctx.permissions) },
+        signal: AbortSignal.timeout(3000),
+      });
+      if (!response.ok) return [];
+      const data: any = await response.json();
+      return (data.products ?? []).map((row: any) => ({
+        id: row.id, name: row.name, sku: row.sku,
+        baseUnitCode: row.baseUnitCode ?? row.base_unit_code ?? 'pcs',
+        salePriceNpr: row.salePriceNpr ?? row.sale_price_npr,
+        expectedCostNpr: row.expectedCostNpr ?? row.expected_cost_npr,
+      }));
+    } catch { return []; }
   }
 
   @Get()
