@@ -85,7 +85,7 @@ export function parseTranscript(raw: string): ParseResult {
   if (/(aja|today).*(hisab|summary|report)|daily summary|hisab (dekha|bhan|sunau)/.test(joined)) {
     return { intent: 'daily_summary', language, confidence: { intent: 0.95 }, warnings };
   }
-  const isStockQuery = /(kati|how (much|many)|stock|price|mulya|rate).*(chha|cha|available|stock|price|mulya|rate|\?)/.test(joined)
+  const isStockQuery = /(kati|how (much|many)|stock|price|mulya|rate).*(chha|cha|ho|available|stock|price|mulya|rate|\?)/.test(joined)
     && !/(beche|bechyo|sold|kine|kinyo|bought)/.test(joined);
   if (isStockQuery) {
     const productQuery = extractProductQuery(tokens);
@@ -95,7 +95,7 @@ export function parseTranscript(raw: string): ParseResult {
 
   const paidMatch = /(advance|paid|tireko|tire|diye|diyeko|payo|paisakyo)/.test(joined);
   const isPaymentOnly = /(payment|paisa|rakam)/.test(joined)
-    && /(payo|paisakyo|tireko|tire|diye|received|paid)/.test(joined)
+    && /(payo|paisakyo|tireko|tire|diye|received|paid|ayo|aayo|aayeko)/.test(joined)
     && !/(beche|bechyo|sold|kine|kinyo|bought|ota|piece)/.test(joined);
   const amounts = extractAmounts(tokens);
 
@@ -130,7 +130,7 @@ export function parseTranscript(raw: string): ParseResult {
 
 function detectLanguage(tokens: string[]): 'ne' | 'en' | 'mixed' {
   const ne = tokens.filter((t) => ['lai', 'ota', 'hajar', 'lakh', 'becheko', 'beche', 'kineko',
-    'aja', 'hisab', 'udharo', 'advance', 'ma', 'chha', 'hoina'].includes(t)).length;
+    'aja', 'hisab', 'baki', 'ko', 'ho', 'udharo', 'advance', 'ma', 'chha', 'hoina'].includes(t)).length;
   const en = tokens.filter((t) => ['sold', 'bought', 'to', 'for', 'the', 'how', 'much', 'today'].includes(t)).length;
   if (ne && en) return 'mixed';
   return ne ? 'ne' : en ? 'en' : 'mixed';
@@ -170,7 +170,7 @@ function extractQuantity(tokens: string[]): number | undefined {
 const STOP = new Set(['lai', 'ma', 'becheko', 'beche', 'bechyo', 'sold', 'kineko', 'kine', 'kinyo',
   'bought', 'advance', 'udharo', 'hajar', 'lakh', 'ota', 'wata', 'kati', 'chha', 'cha', 'stock',
   'price', 'mulya', 'rate', 'to', 'for', 'from', 'payment', 'paisa', 'payo', 'diye', 'tireko',
-  'aja', 'hisab', 'rs', 'rupees', 'rupaiya', 'piece', 'pieces', 'pcs']);
+  'aja', 'hisab', 'baki', 'ko', 'ho', 'rs', 'rupees', 'rupaiya', 'piece', 'pieces', 'pcs']);
 function extractProductQuery(tokens: string[]): string | undefined {
   const alias = tokens.find((t) => PRODUCT_ALIASES[t]);
   if (alias) return alias;
@@ -180,6 +180,7 @@ function extractProductQuery(tokens: string[]): string | undefined {
     if (after.length) return after[0];
   }
   const words = tokens.filter((t) => !STOP.has(t) && numericToken(t) === undefined && !UNITS[t]);
+  if (tokens.includes('kati')) return words[0];
   return words.length > 1 ? words[1] : undefined;
 }
 function extractPartyName(tokens: string[]): string | undefined {
@@ -208,9 +209,10 @@ export function matchCandidates<T extends { id: string; name: string }>(
   return items.map((item) => {
     const haystacks = [item.name.toLowerCase(), ...extraTerms(item).map((s) => s.toLowerCase())];
     let score = 0;
-    for (const term of terms) {
+    for (const [termIndex, term] of terms.entries()) {
+      const aliasFactor = termIndex === 0 ? 1 : 0.97;
       for (const hay of haystacks) {
-        if (hay === term) score = Math.max(score, 1);
+        if (hay === term) score = Math.max(score, aliasFactor);
         else if (hay.split(/\s+/).includes(term)) score = Math.max(score, 0.95);
         else if (hay.includes(term) || term.includes(hay)) score = Math.max(score, 0.85);
         else score = Math.max(score,
@@ -222,7 +224,7 @@ export function matchCandidates<T extends { id: string; name: string }>(
 }
 export function isAmbiguous(candidates: Candidate[]): boolean {
   return candidates.length > 1 && candidates[0].score - candidates[1].score < 0.12
-    && candidates[0].score < 0.98;
+    && candidates[0].score < 0.99;
 }
 function similarity(a: string, b: string): number {
   const dist = levenshtein(a, b);

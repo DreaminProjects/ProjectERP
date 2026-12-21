@@ -64,3 +64,14 @@ test('missing fields warn instead of guessing', () => {
   const r = parseTranscript('Ram lai chair becheko');
   assert.ok(r.warnings.length >= 2);
 });
+test('live verification phrases: price ho + payment ayo', () => {
+  assert.equal(parseTranscript('Chair ko price kati ho?').intent, 'check_stock_price');
+  const pay = parseTranscript('Ram bata 4 hajar payment ayo');
+  assert.equal(pay.intent, 'record_payment');
+  assert.equal(pay.amountNpr, 4000);
+  assert.equal(pay.direction, 'received');
+});
+test('stock query product extraction', () => {
+  assert.equal(parseTranscript('Tap kati baki chha?').productQuery, 'tap');
+  assert.equal(parseTranscript('Chair ko price kati ho?').productQuery, 'chair');
+});
