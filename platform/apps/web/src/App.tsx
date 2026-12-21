@@ -186,7 +186,9 @@ export function App() {
       ? 'Orders & quotes'
       : activePage === 'review'
         ? 'Feature review'
-        : getPageTitle(activePage, previewType);
+        : activePage === 'voice-drafts'
+          ? 'Voice drafts'
+          : getPageTitle(activePage, previewType);
   const reviewFeatures = useMemo(() => getReviewFeatures(previewType), [previewType]);
   const groupedFeatures = useMemo(
     () => groupReviewFeatures(reviewFeatures),

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { describeAnswer, listenOnce, parseVoiceEdit, speak, speechSupported, VoiceLang, whatsappShareUrl } from './voice';
 
 interface DraftLine { productId: string; productName?: string; quantity: string; unitCode: string; unitPriceNpr: string }
 interface Draft {
@@ -18,6 +19,9 @@ export function DraftActionsPage({ accessToken }: { accessToken: string }) {
   const [transcript, setTranscript] = useState('');
   const [answer, setAnswer] = useState('');
   const [choices, setChoices] = useState<{ kind: string; candidates: Candidate[] } | null>(null);
+  const [lang, setLang] = useState<VoiceLang>('ne-NP');
+  const [listening, setListening] = useState(false);
+  const [summaryText, setSummaryText] = useState('');
   const headers = { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' };
 
   const load = useCallback(async () => {
@@ -33,7 +37,8 @@ export function DraftActionsPage({ accessToken }: { accessToken: string }) {
     const res = await fetch(`/api/v1/inventory/draft-actions/${draft.id}/${action}`, { method: 'POST', headers });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) { setError(data.message ?? 'Action failed. Draft kept for review.'); await load(); return; }
-    setNotice(action === 'confirm' ? `Posted. Reference ${data.draft.posted_ref}` : 'Draft rejected.');
+    const msg = action === 'confirm' ? `Posted. Reference ${data.draft.posted_ref}` : 'Draft rejected.';
+    setNotice(msg); speak(msg, lang);
     await load();
   }
 
@@ -46,11 +51,39 @@ export function DraftActionsPage({ accessToken }: { accessToken: string }) {
     await load();
   }
 
-  async function parse(selected?: { selectedProductId?: string; selectedPartyId?: string }) {
+  async function applyVoiceEdit(draft: Draft, text: string) {
+    const edit = parseVoiceEdit(text);
+    if (!edit) { setError('Voice edit not understood. Say e.g. “hoina, 18 ota”, “price 800”, or “advance 6 hajar”.'); return; }
+    if (edit.field === 'paidNpr') {
+      const res = await fetch(`/api/v1/inventory/draft-actions/${draft.id}`, {
+        method: 'PATCH', headers, body: JSON.stringify({ payload: { ...draft.payload, paidNpr: edit.value } }) });
+      if (!res.ok) { setError('Voice edit was not saved.'); return; }
+    } else {
+      if (!draft.payload.lines?.length) { setError('This draft has no line to edit.'); return; }
+      await editLine(draft, 0, edit.field, edit.value);
+    }
+    const msg = `Updated ${edit.field === 'paidNpr' ? 'paid amount' : edit.field} to ${edit.value}. Check the card, then confirm.`;
+    setNotice(msg); speak(msg, lang); await load();
+  }
+
+  async function listen(target?: Draft) {
+    setError(''); setListening(true);
+    try {
+      const text = await listenOnce(lang, (interim) => { if (!target) setTranscript(interim); });
+      if (target) { await applyVoiceEdit(target, text); return; }
+      const editable = drafts.find((d) => ['proposed', 'edited', 'failed'].includes(d.status));
+      if (editable && parseVoiceEdit(text)) { await applyVoiceEdit(editable, text); return; }
+      setTranscript(text);
+      await parse(undefined, text);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Speech recognition failed. Type the command instead.'); }
+    finally { setListening(false); }
+  }
+
+  async function parse(selected?: { selectedProductId?: string; selectedPartyId?: string }, spoken?: string) {
     setError(''); setNotice(''); setAnswer('');
     const res = await fetch('/api/v1/inventory/draft-actions/parse', {
       method: 'POST', headers,
-      body: JSON.stringify({ transcript, idempotencyKey: crypto.randomUUID(), ...selected }),
+      body: JSON.stringify({ transcript: spoken ?? transcript, idempotencyKey: crypto.randomUUID(), ...selected }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) { setError(data.message ?? 'Could not parse that. Try again.'); return; }
@@ -60,7 +93,11 @@ export function DraftActionsPage({ accessToken }: { accessToken: string }) {
       return;
     }
     setChoices(null);
-    if (data.answer) setAnswer(JSON.stringify(data.answer, null, 2));
+    if (data.answer) {
+      const spokenAnswer = describeAnswer(data.intent, data.answer);
+      setAnswer(spokenAnswer); speak(spokenAnswer, lang);
+      if (data.intent === 'daily_summary') setSummaryText(spokenAnswer);
+    }
     if (data.warnings?.length) setNotice(data.warnings.join(' '));
     if (data.draft) setNotice(`Draft created — check the card below and confirm. ${data.warnings?.join(' ') ?? ''}`);
     await load();
@@ -77,7 +114,19 @@ export function DraftActionsPage({ accessToken }: { accessToken: string }) {
         <input value={transcript} onChange={(e) => setTranscript(e.target.value)}
           placeholder="Ram lai 20 ota chair, 15 hajar ma, 5 hajar advance" style={{ width: '100%' }} />
       </label>
-      <button type="button" onClick={() => void parse()}>Create draft / Answer</button>
+      <button type="button" onClick={() => void parse()}>Create draft / Answer</button>{' '}
+      <label>Voice language{' '}
+        <select aria-label="Voice language" value={lang} onChange={(e) => setLang(e.target.value as VoiceLang)}>
+          <option value="ne-NP">Nepali (mixed)</option>
+          <option value="en-US">English</option>
+        </select>
+      </label>{' '}
+      <button type="button" disabled={listening || !speechSupported()} onClick={() => void listen()}>
+        {listening ? '🎙 Listening…' : '🎙 Push to talk'}
+      </button>
+      {!speechSupported() && <p>Voice input is not available in this browser — type the command instead. Chrome/Edge support push-to-talk.</p>}
+      {summaryText && <p><a href={whatsappShareUrl(summaryText)} target="_blank" rel="noreferrer">
+        Share daily summary on WhatsApp</a> (opens WhatsApp; you choose the recipient — nothing sends automatically)</p>}
       {choices && <div>{choices.candidates.map((c) => (
         <button key={c.id} type="button" onClick={() => void parse(
           choices.kind === 'product' ? { selectedProductId: c.id } : { selectedPartyId: c.id })}>
@@ -117,7 +166,9 @@ export function DraftActionsPage({ accessToken }: { accessToken: string }) {
             {draft.status === 'posted' && <p>Posted ✓ Reference {draft.posted_ref}</p>}
             {editable && <>
               <button type="button" onClick={() => void act(draft, 'confirm')}>Confirm &amp; post</button>{' '}
-              <button type="button" onClick={() => void act(draft, 'reject')}>Reject</button>
+              <button type="button" onClick={() => void act(draft, 'reject')}>Reject</button>{' '}
+              <button type="button" disabled={listening || !speechSupported()} onClick={() => void listen(draft)}>
+                🎙 Voice edit</button>
             </>}
           </article>
         );
