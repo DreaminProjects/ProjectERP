@@ -38,6 +38,7 @@ import {
 import { getPageTitle, PagePreview, type PreviewPageId } from './PagePreview';
 import { OverviewDashboard } from './OverviewDashboard';
 import { ErpDocumentsPage } from './ErpDocumentsPage';
+import { DraftActionsPage } from './DraftActionsPage';
 
 const MarketingSite = lazy(() => import('./MarketingSite').then((module) => ({ default: module.MarketingSite })));
 
@@ -66,7 +67,7 @@ const reviewChoices: { value: ReviewChoice; label: string }[] = [
   { value: 'remove', label: 'Remove' },
 ];
 
-type PageId = 'overview' | 'orders' | 'review' | PreviewPageId;
+type PageId = 'overview' | 'orders' | 'review' | 'voice-drafts' | PreviewPageId;
 
 const navigationGroups: {
   label: string;
@@ -98,6 +99,7 @@ const navigationGroups: {
     items: [
       { id: 'scanner', label: 'Supplier bill scanner', icon: PackageSearch },
       { id: 'copilot', label: 'Business insights', icon: Sparkles },
+      { id: 'voice-drafts', label: 'Voice drafts', icon: Sparkles },
     ],
   },
   {
@@ -498,6 +500,7 @@ export function App() {
             </div>
           </section>}
 
+          {activePage === 'voice-drafts' && <DraftActionsPage accessToken={accessToken} />}
           {activePage === 'orders' && (
             <ErpDocumentsPage accessToken={accessToken} businessLabel={currentDashboard.label} />
           )}
@@ -507,7 +510,7 @@ export function App() {
           {activePage === 'employees' && <PeoplePage key="employees" accessToken={accessToken} mode="employees" />}
           {activePage === 'payroll' && <PeoplePage key="payroll" accessToken={accessToken} mode="payroll" />}
 
-          {activePage !== 'overview' && activePage !== 'orders' && activePage !== 'review' && !isTransactionPage(activePage) && !isPeoplePage(activePage) && (
+          {activePage !== 'overview' && activePage !== 'orders' && activePage !== 'review' && activePage !== 'voice-drafts' && !isTransactionPage(activePage) && !isPeoplePage(activePage) && (
             <PagePreview
               key={`${activePage}-${previewType}`}
               page={activePage}
@@ -576,7 +579,7 @@ export function App() {
 function isLiveBusinessPage(page: PageId): boolean {
   return page === 'inventory' || page === 'orders' || page === 'sales' || page === 'customers' ||
     page === 'suppliers' || page === 'employees' || page === 'payroll' ||
-    page === 'workflow' || page === 'adjustments';
+    page === 'workflow' || page === 'adjustments' || page === 'voice-drafts';
 }
 
 function isTransactionPage(page: PageId): boolean {

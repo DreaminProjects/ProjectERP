@@ -9,6 +9,7 @@ import { ProductionController } from './production.controller';
 import { DocumentsController } from './documents.controller';
 import { VerticalsController } from './verticals.controller';
 import { AccountingController } from './accounting.controller';
+import { DraftActionsController } from './draft-actions.controller';
 
 @Injectable()
 class DatabaseHealthService {
@@ -67,7 +68,8 @@ class HealthController {
     DocumentsController,
     VerticalsController,
     AccountingController,
+    DraftActionsController,
   ],
-  providers: [DatabaseHealthService, InventoryDatabase],
+  providers: [DatabaseHealthService, InventoryDatabase, InventoryController, FinanceController],
 })
 export class AppModule {}
