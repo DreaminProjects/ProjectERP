@@ -213,9 +213,20 @@ services:
       PGUSER: inventory_service
       PGPASSWORD: ${INVENTORY_SERVICE_DB_PASSWORD:?Set INVENTORY_SERVICE_DB_PASSWORD in .env}
       CATALOG_SERVICE_URL: http://catalog:3001
+      # Optional AI chatbot understanding (env-only keys, server-side).
+      CHAT_ENABLED: ${CHAT_ENABLED:-false}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      CHAT_MODEL_GROQ: ${CHAT_MODEL_GROQ:-openai/gpt-oss-120b}
+      CHAT_MODEL_GEMINI: ${CHAT_MODEL_GEMINI:-gemini-3.8-flash}
+      CHAT_MODEL_MISTRAL: ${CHAT_MODEL_MISTRAL:-ministral-8b-2512}
+      CHAT_TIMEOUT_MS: ${CHAT_TIMEOUT_MS:-20000}
+      CHAT_RATE_LIMIT_PER_MINUTE: ${CHAT_RATE_LIMIT_PER_MINUTE:-20}
     networks:
       - inventory_net
       - catalog_inventory_net
+      - chat_egress
     depends_on:
       inventory-migrate:
         condition: service_completed_successfully
@@ -297,6 +308,8 @@ networks:
   web_net:
     internal: true
   web_edge: {}
+  # Outbound HTTPS for optional AI providers (Groq/Gemini/Mistral) only.
+  chat_egress: {}
 
 secrets:
   auth_jwt_private_key:

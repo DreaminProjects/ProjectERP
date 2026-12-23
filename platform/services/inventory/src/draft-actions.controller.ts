@@ -6,6 +6,10 @@ import { randomUUID } from 'node:crypto';
 import { InventoryController, InventoryDatabase } from './inventory.controller';
 import { FinanceController } from './finance.controller';
 import { isAmbiguous, matchCandidates, parseTranscript, ProductRef } from './voice-parser';
+import {
+  aiToParseResult, chatAiConfig, chatAiStatus, ChatRateLimiter,
+  deterministicNeedsAi, understandWithAi,
+} from './chat-ai';
 
 export type DraftIntent = 'record_sale' | 'record_purchase' | 'record_payment';
 type Ctx = { tenantId: string; userId: string; permissions: string[] };
@@ -15,6 +19,8 @@ const COLUMNS = `id, intent, status, source, transcript, language, payload, conf
 
 @Controller('inventory/draft-actions')
 export class DraftActionsController {
+  private readonly chatRateLimiter = new ChatRateLimiter();
+
   constructor(
     private readonly database: InventoryDatabase,
     private readonly inventory: InventoryController,
@@ -61,8 +67,44 @@ export class DraftActionsController {
     if (source !== 'voice' && source !== 'text') {
       throw new BadRequestException('Invalid command source.');
     }
-    const parsed = parseTranscript(transcript);
-    const warnings = [...parsed.warnings];
+    const deterministic = parseTranscript(transcript);
+    let parsed = deterministic;
+    // Deterministic-first saves free AI quota: the LLM layer only runs when
+    // the parser result is incomplete/uncertain, and never on choice
+    // resubmits. It returns validated intent JSON only; posting still
+    // requires the DraftAction confirm below.
+    let understanding: { mode: 'ai' | 'deterministic'; provider?: string } =
+      { mode: 'deterministic' };
+    const aiWarnings: string[] = [];
+    const isResubmit = typeof input.selectedProductId === 'string'
+      || typeof input.selectedPartyId === 'string';
+    if (!isResubmit && deterministicNeedsAi(deterministic, transcript)) {
+      const config = chatAiConfig();
+      if (config.enabled && config.providers.some((provider) => provider.apiKey)) {
+        const allowed = this.chatRateLimiter.allow(
+          `${ctx.tenantId}:${ctx.userId}`, config.rateLimitPerMinute);
+        if (!allowed) {
+          aiWarnings.push('AI understanding is rate-limited right now — used basic parsing.');
+        } else {
+          const ai = await understandWithAi(transcript);
+          if (ai) {
+            understanding = { mode: 'ai', provider: ai.provider };
+            if (ai.intent === 'general_question' || ai.intent === 'unknown') {
+              return { intent: ai.intent, language: ai.language, answer: null,
+                reply: ai.reply ?? null, understanding,
+                warnings: ai.intent === 'unknown'
+                  ? ['I could not connect that to a sale, purchase, payment, stock, balance, or daily summary. Try one of the examples.']
+                  : [] };
+            }
+            const converted = aiToParseResult(ai, deterministic);
+            if (converted) parsed = converted;
+          } else {
+            aiWarnings.push('AI understanding unavailable right now — used basic parsing.');
+          }
+        }
+      }
+    }
+    const warnings = [...aiWarnings, ...parsed.warnings];
     const confidence = { ...parsed.confidence };
 
     if (parsed.intent === 'daily_summary') {
@@ -80,7 +122,7 @@ export class DraftActionsController {
       const low = await this.database.query(
         `SELECT count(*)::text AS low_stock FROM stock_balances
          WHERE tenant_id=$1 AND quantity > 0 AND quantity <= 5`, [ctx.tenantId]);
-      return { intent: parsed.intent, language: parsed.language, answer: {
+      return { intent: parsed.intent, language: parsed.language, understanding, answer: {
         ...result.rows[0],
         customer_credit_npr: balances.rows.find((r: any) => r.party_type === 'customer')?.balance ?? '0',
         supplier_credit_npr: balances.rows.find((r: any) => r.party_type === 'supplier')?.balance ?? '0',
@@ -95,24 +137,24 @@ export class DraftActionsController {
       const selected = typeof input.selectedPartyId === 'string'
         ? parties.find((item: any) => item.id === input.selectedPartyId) : undefined;
       if (selected) {
-        return { intent: parsed.intent, language: parsed.language, warnings, answer: {
+        return { intent: parsed.intent, language: parsed.language, understanding, warnings, answer: {
           partyId: selected.id, partyName: selected.name,
           partyType: selected.partyType, balanceNpr: selected.balanceNpr } };
       }
       if (!parsed.partyName) {
-        return { intent: parsed.intent, language: parsed.language, answer: null, warnings };
+        return { intent: parsed.intent, language: parsed.language, understanding, answer: null, warnings };
       }
       const candidates = matchCandidates(parsed.partyName, parties);
       if (!candidates.length) {
         warnings.push(`No customer or supplier matches "${parsed.partyName}".`);
-        return { intent: parsed.intent, language: parsed.language, answer: null, warnings };
+        return { intent: parsed.intent, language: parsed.language, understanding, answer: null, warnings };
       }
       if (isAmbiguous(candidates)) {
-        return { intent: parsed.intent, language: parsed.language, needsChoice: 'party',
+        return { intent: parsed.intent, language: parsed.language, understanding, needsChoice: 'party',
           candidates, parsed, warnings };
       }
       const party = parties.find((item: any) => item.id === candidates[0].id);
-      return { intent: parsed.intent, language: parsed.language, warnings, answer: {
+      return { intent: parsed.intent, language: parsed.language, understanding, warnings, answer: {
         partyId: party.id, partyName: party.name,
         partyType: party.partyType, balanceNpr: party.balanceNpr } };
     }
@@ -134,7 +176,7 @@ export class DraftActionsController {
       if (selected) { product = selected; confidence.product = 1; }
       else if (!candidates.length) warnings.push(`No catalog product matches "${parsed.productQuery}". Add it to the catalog first.`);
       else if (isAmbiguous(candidates)) {
-        return { intent: parsed.intent, language: parsed.language, needsChoice: 'product',
+        return { intent: parsed.intent, language: parsed.language, understanding, needsChoice: 'product',
           candidates, parsed, warnings };
       } else {
         product = products.find((item) => item.id === candidates[0].id);
@@ -144,11 +186,11 @@ export class DraftActionsController {
     }
 
     if (parsed.intent === 'check_stock_price') {
-      if (!product) return { intent: parsed.intent, language: parsed.language, answer: null, warnings };
+      if (!product) return { intent: parsed.intent, language: parsed.language, understanding, answer: null, warnings };
       const stock = await this.database.query(
         `SELECT warehouse_code, quantity::text FROM stock_balances
          WHERE tenant_id=$1 AND product_id=$2 ORDER BY warehouse_code`, [ctx.tenantId, product.id]);
-      return { intent: parsed.intent, language: parsed.language, warnings, answer: {
+      return { intent: parsed.intent, language: parsed.language, understanding, warnings, answer: {
         productId: product.id, productName: product.name, unitCode: product.baseUnitCode,
         salePriceNpr: product.salePriceNpr ?? null, stock: stock.rows } };
     }
@@ -160,7 +202,7 @@ export class DraftActionsController {
         ? parties.find((item: any) => item.id === input.selectedPartyId) : undefined;
       if (selected) { party = selected; confidence.party = 1; }
       else if (candidates.length && isAmbiguous(candidates)) {
-        return { intent: parsed.intent, language: parsed.language, needsChoice: 'party',
+        return { intent: parsed.intent, language: parsed.language, understanding, needsChoice: 'party',
           candidates, parsed, warnings };
       } else if (candidates.length) {
         party = parties.find((item: any) => item.id === candidates[0].id);
@@ -205,7 +247,7 @@ export class DraftActionsController {
     const created = await this.create({ intent: parsed.intent, source,
       transcript, language: parsed.language, confidence, warnings,
       idempotencyKey: input.idempotencyKey, payload }, t, u, p);
-    return { intent: parsed.intent, language: parsed.language, warnings, ...created };
+    return { intent: parsed.intent, language: parsed.language, understanding, warnings, ...created };
   }
 
   private async catalogProducts(ctx: Ctx): Promise<ProductRef[]> {
@@ -226,6 +268,15 @@ export class DraftActionsController {
         expectedCostNpr: row.expectedCostNpr ?? row.expected_cost_npr,
       }));
     } catch { return []; }
+  }
+
+  // AI chat configuration for the Assistant UI: booleans + model names
+  // only, never key material. Authenticated like every draft endpoint.
+  @Get('chat-status')
+  chatStatus(@Headers('x-tenant-id') t?: string, @Headers('x-user-id') u?: string,
+    @Headers('x-user-permissions') p?: string) {
+    getContext(t, u, p);
+    return chatAiStatus();
   }
 
   @Get()

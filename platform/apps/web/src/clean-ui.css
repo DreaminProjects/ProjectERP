@@ -1039,3 +1039,6 @@ body {
   .assistant-msg { max-width: 100%; }
   .assistant-mic, .assistant-send { flex: 1 1 auto; justify-content: center; }
 }
+
+.assistant-ai-status { font-size: 13px; opacity: .8; margin-top: 4px; }
+.assistant-understanding { font-size: 12px; opacity: .65; }
