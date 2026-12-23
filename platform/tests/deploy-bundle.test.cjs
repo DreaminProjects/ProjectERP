@@ -1,0 +1,91 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { generateKeyPairSync } = require('node:crypto');
+
+const platform = path.resolve(__dirname, '..');
+const repo = path.resolve(platform, '..');
+const supervisor = require('../infra/render/supervisor.cjs');
+
+test('supervisor: per-service database + internal ports, gateway on $PORT', () => {
+  const env = { PGHOST: 'db.example', PGUSER: 'u', PGPASSWORD: 'p', PORT: '10000' };
+  for (const service of supervisor.SERVICES) {
+    const child = supervisor.childEnv(service, env);
+    assert.equal(child.PGDATABASE, service.database);
+    assert.equal(child.PORT, String(service.port));
+    assert.equal(child.PGPOOL_MAX, '3');
+  }
+  assert.equal(supervisor.databaseFor({ name: 'auth', database: 'auth' }, { AUTH_PGDATABASE: 'auth_prod' }), 'auth_prod');
+  const gateway = supervisor.gatewayEnv(env);
+  assert.equal(gateway.PORT, '10000');
+  assert.equal(gateway.AUTH_SERVICE_URL, 'http://127.0.0.1:3004');
+  assert.equal(gateway.INVENTORY_SERVICE_URL, 'http://127.0.0.1:3002');
+});
+
+test('supervisor: missing env reported by name only; backoff caps at 30s', () => {
+  assert.deepEqual(supervisor.missingEnv({}), [
+    'PGHOST', 'PGUSER', 'PGPASSWORD', 'AUTH_JWT_PRIVATE_KEY', 'GATEWAY_JWT_PUBLIC_KEY',
+  ]);
+  assert.deepEqual(supervisor.missingEnv({
+    PGHOST: 'h', PGUSER: 'u', PGPASSWORD: 'p',
+    AUTH_JWT_PRIVATE_KEY_PATH: '/run/secrets/k', GATEWAY_JWT_PUBLIC_KEY: 'x',
+  }), []);
+  assert.equal(supervisor.backoffDelay(0), 1000);
+  assert.equal(supervisor.backoffDelay(3), 8000);
+  assert.equal(supervisor.backoffDelay(20), 30000);
+});
+
+test('JWT keys load from base64 or PEM env (auth + gateway helpers)', () => {
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const privPem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+  const pubPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+  const auth = require('../services/auth/dist/jwt-key.js');
+  const gateway = require('../apps/api-gateway/dist/jwt-key.js');
+  assert.equal(auth.decodeKeyMaterial(Buffer.from(privPem).toString('base64')), privPem);
+  assert.equal(gateway.decodeKeyMaterial(pubPem), pubPem);
+  assert.equal(gateway.decodeKeyMaterial(pubPem.replace(/\n/g, '\\n')), pubPem);
+  assert.throws(() => auth.decodeKeyMaterial('not-a-key'), /neither PEM/);
+  process.env.TEST_JWT_KEY = Buffer.from(pubPem).toString('base64');
+  assert.equal(gateway.readJwtKey('TEST_JWT_KEY', 'TEST_JWT_KEY_PATH'), pubPem);
+  delete process.env.TEST_JWT_KEY;
+});
+
+test('PGSSLMODE=require enables SSL in every service pool config', () => {
+  for (const svc of ['auth', 'catalog', 'inventory', 'sales']) {
+    const { pgSslConfig } = require(`../services/${svc}/dist/database.js`);
+    assert.deepEqual(pgSslConfig({ PGSSLMODE: 'require' }), { rejectUnauthorized: false }, svc);
+    assert.deepEqual(pgSslConfig({ PGSSLMODE: 'verify-full' }), { rejectUnauthorized: true }, svc);
+    assert.equal(pgSslConfig({}), undefined, svc);
+  }
+});
+
+test('render.yaml: one free Singapore docker service, secrets sync:false', () => {
+  const yaml = fs.readFileSync(path.join(repo, 'render.yaml'), 'utf8');
+  assert.match(yaml, /plan: free/);
+  assert.match(yaml, /region: singapore/);
+  assert.match(yaml, /healthCheckPath: \/health\/live/);
+  assert.match(yaml, /dockerfilePath: \.\/platform\/Dockerfile\.render/);
+  for (const key of ['PGHOST', 'PGPASSWORD', 'AUTH_JWT_PRIVATE_KEY', 'GATEWAY_JWT_PUBLIC_KEY']) {
+    assert.match(yaml, new RegExp(`- key: ${key}\\n\\s+sync: false`), key);
+  }
+  assert.doesNotMatch(yaml, /BEGIN (RSA )?PRIVATE KEY|gsk_|re_[A-Za-z0-9]{10}/);
+});
+
+test('vercel.json: /api rewrite placeholder, SPA fallback, microphone allowed', () => {
+  const config = JSON.parse(fs.readFileSync(path.join(platform, 'apps/web/vercel.json'), 'utf8'));
+  assert.match(config.rewrites[0].destination, /REPLACE-WITH-RENDER-SERVICE\.onrender\.com\/api/);
+  assert.equal(config.rewrites[1].destination, '/index.html');
+  const headers = Object.fromEntries(config.headers[0].headers.map((h) => [h.key, h.value]));
+  assert.match(headers['Permissions-Policy'], /microphone=\(self\)/);
+  assert.match(headers['Content-Security-Policy'], /connect-src 'self'/);
+});
+
+test('Dockerfile.render: builds all backends, non-root, supervisor entry', () => {
+  const dockerfile = fs.readFileSync(path.join(platform, 'Dockerfile.render'), 'utf8');
+  for (const ws of ['api-gateway', 'auth-service', 'catalog-service', 'inventory-service', 'sales-service']) {
+    assert.match(dockerfile, new RegExp(ws), ws);
+  }
+  assert.match(dockerfile, /USER node/);
+  assert.match(dockerfile, /supervisor\.cjs/);
+});

@@ -1,0 +1,45 @@
+# All-in-one backend image for Render's free tier (see docs/DEPLOY.md).
+# Builds gateway + auth + catalog + inventory + sales; supervisor.cjs runs
+# migrations, then all five processes in one container. Local development
+# keeps using compose.yaml with separate containers — unchanged.
+FROM node:24-alpine AS build
+WORKDIR /workspace
+COPY package.json package-lock.json ./
+COPY apps/api-gateway/package.json apps/api-gateway/package.json
+COPY apps/web/package.json apps/web/package.json
+COPY services/auth/package.json services/auth/package.json
+COPY services/catalog/package.json services/catalog/package.json
+COPY services/inventory/package.json services/inventory/package.json
+COPY services/sales/package.json services/sales/package.json
+RUN npm ci
+COPY tsconfig.base.json ./
+COPY apps/api-gateway apps/api-gateway
+COPY services services
+RUN npm run build --workspace @smart-business/api-gateway \
+ && npm run build --workspace @smart-business/auth-service \
+ && npm run build --workspace @smart-business/catalog-service \
+ && npm run build --workspace @smart-business/inventory-service \
+ && npm run build --workspace @smart-business/sales-service \
+ && npm prune --omit=dev
+
+FROM node:24-alpine
+ENV NODE_ENV=production APP_ROOT=/app
+WORKDIR /app
+COPY --from=build /workspace/node_modules ./node_modules
+COPY --from=build /workspace/apps/api-gateway/dist ./apps/api-gateway/dist
+COPY --from=build /workspace/apps/api-gateway/package.json ./apps/api-gateway/package.json
+COPY --from=build /workspace/services/auth/dist ./services/auth/dist
+COPY --from=build /workspace/services/auth/migrations ./services/auth/migrations
+COPY --from=build /workspace/services/auth/package.json ./services/auth/package.json
+COPY --from=build /workspace/services/catalog/dist ./services/catalog/dist
+COPY --from=build /workspace/services/catalog/migrations ./services/catalog/migrations
+COPY --from=build /workspace/services/catalog/package.json ./services/catalog/package.json
+COPY --from=build /workspace/services/inventory/dist ./services/inventory/dist
+COPY --from=build /workspace/services/inventory/migrations ./services/inventory/migrations
+COPY --from=build /workspace/services/inventory/package.json ./services/inventory/package.json
+COPY --from=build /workspace/services/sales/dist ./services/sales/dist
+COPY --from=build /workspace/services/sales/package.json ./services/sales/package.json
+COPY infra/render/supervisor.cjs ./infra/render/supervisor.cjs
+USER node
+# Render sets $PORT; gateway binds it. Internal services use 3001-3004.
+CMD ["node", "infra/render/supervisor.cjs"]

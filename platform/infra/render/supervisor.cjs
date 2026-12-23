@@ -1,0 +1,197 @@
+#!/usr/bin/env node
+/**
+ * All-in-one backend supervisor for Render's free tier.
+ *
+ * Render free gives ONE web service within 750 instance-hours/month, so the
+ * gateway + auth + catalog + inventory + sales run as child processes in a
+ * single container instead of five services. Databases stay separate
+ * (auth/catalog/inventory/sales) on Neon; only compute is merged.
+ *
+ * Boot order: migrations (idempotent) -> services -> wait /health/ready ->
+ * gateway on $PORT. Gateway /health/live therefore only answers once every
+ * service is ready. Children restart with exponential backoff; SIGTERM is
+ * forwarded so Render deploys/restarts shut down cleanly.
+ */
+'use strict';
+const { spawn } = require('node:child_process');
+const path = require('node:path');
+
+const APP_ROOT = process.env.APP_ROOT || path.resolve(__dirname, '..', '..');
+
+const SERVICES = [
+  { name: 'catalog', port: 3001, database: 'catalog', migrate: true },
+  { name: 'inventory', port: 3002, database: 'inventory', migrate: true },
+  { name: 'sales', port: 3003, database: 'sales', migrate: false },
+  { name: 'auth', port: 3004, database: 'auth', migrate: true },
+];
+
+function databaseFor(service, env) {
+  return env[`${service.name.toUpperCase()}_PGDATABASE`] || service.database;
+}
+
+function childEnv(service, env) {
+  return {
+    ...env,
+    NODE_ENV: env.NODE_ENV || 'production',
+    PORT: String(service.port),
+    PGDATABASE: databaseFor(service, env),
+    // Small pools: 5 processes on a 512 MB free instance + Neon compute.
+    PGPOOL_MAX: env.PGPOOL_MAX || '3',
+    CATALOG_SERVICE_URL: env.CATALOG_SERVICE_URL || 'http://127.0.0.1:3001',
+  };
+}
+
+function gatewayEnv(env) {
+  return {
+    ...env,
+    NODE_ENV: env.NODE_ENV || 'production',
+    PORT: String(env.PORT || 10000),
+    AUTH_SERVICE_URL: 'http://127.0.0.1:3004',
+    CATALOG_SERVICE_URL: 'http://127.0.0.1:3001',
+    INVENTORY_SERVICE_URL: 'http://127.0.0.1:3002',
+    SALES_SERVICE_URL: 'http://127.0.0.1:3003',
+    // Vercel rewrite + Render proxy sit in front of the gateway.
+    TRUST_PROXY_HOPS: env.TRUST_PROXY_HOPS || '2',
+  };
+}
+
+function missingEnv(env) {
+  const missing = [];
+  for (const name of ['PGHOST', 'PGUSER', 'PGPASSWORD']) {
+    if (!env[name]) missing.push(name);
+  }
+  if (!env.AUTH_JWT_PRIVATE_KEY && !env.AUTH_JWT_PRIVATE_KEY_PATH) {
+    missing.push('AUTH_JWT_PRIVATE_KEY');
+  }
+  if (!env.GATEWAY_JWT_PUBLIC_KEY && !env.GATEWAY_JWT_PUBLIC_KEY_PATH) {
+    missing.push('GATEWAY_JWT_PUBLIC_KEY');
+  }
+  return missing;
+}
+
+function backoffDelay(attempt) {
+  return Math.min(1000 * 2 ** attempt, 30000);
+}
+
+function serviceEntry(service) {
+  return path.join(APP_ROOT, 'services', service.name, 'dist', 'main.js');
+}
+
+function log(name, chunk) {
+  for (const line of String(chunk).split('\n')) {
+    if (line.trim()) process.stdout.write(`[${name}] ${line}\n`);
+  }
+}
+
+function runOnce(name, entry, env) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [entry], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    child.stdout.on('data', (c) => log(name, c));
+    child.stderr.on('data', (c) => log(name, c));
+    child.on('error', () => resolve(1));
+    child.on('exit', (code) => resolve(code ?? 1));
+  });
+}
+
+async function runMigrations(env) {
+  for (const service of SERVICES.filter((s) => s.migrate)) {
+    const entry = path.join(APP_ROOT, 'services', service.name, 'dist', 'migrate.js');
+    const migrateEnv = {
+      ...childEnv(service, env),
+      MIGRATIONS_DIR: path.join(APP_ROOT, 'services', service.name, 'migrations'),
+    };
+    // Neon compute scales to zero; first connection may need a wake-up retry.
+    let code = 1;
+    for (let attempt = 0; attempt < 6 && code !== 0; attempt += 1) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, backoffDelay(attempt - 1)));
+      code = await runOnce(`${service.name}-migrate`, entry, migrateEnv);
+    }
+    if (code !== 0) throw new Error(`${service.name} migrations failed (exit ${code})`);
+  }
+}
+
+async function waitReady(name, url, timeoutMs = 90000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(2000) });
+      if (response.ok) return;
+    } catch { /* not up yet */ }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  throw new Error(`${name} did not become ready at ${url}`);
+}
+
+const children = new Map();
+let shuttingDown = false;
+
+function supervise(name, entry, env) {
+  let attempt = 0;
+  let startedAt = Date.now();
+  const start = () => {
+    startedAt = Date.now();
+    const child = spawn(process.execPath, [entry], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    children.set(name, child);
+    child.stdout.on('data', (c) => log(name, c));
+    child.stderr.on('data', (c) => log(name, c));
+    child.on('exit', (code, signal) => {
+      children.delete(name);
+      if (shuttingDown) return;
+      if (Date.now() - startedAt > 60000) attempt = 0;
+      const delay = backoffDelay(attempt);
+      attempt += 1;
+      console.error(`[supervisor] ${name} exited (code=${code} signal=${signal}); restarting in ${delay}ms`);
+      setTimeout(start, delay).unref?.();
+    });
+  };
+  start();
+}
+
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.info(`[supervisor] ${signal} received; stopping children`);
+  for (const child of children.values()) child.kill('SIGTERM');
+  setTimeout(() => process.exit(0), 8000).unref?.();
+  const check = setInterval(() => {
+    if (children.size === 0) {
+      clearInterval(check);
+      process.exit(0);
+    }
+  }, 250);
+  check.unref?.();
+}
+
+async function main() {
+  const missing = missingEnv(process.env);
+  if (missing.length > 0) {
+    console.error(`[supervisor] Missing required environment variables: ${missing.join(', ')} (see docs/DEPLOY.md)`);
+    process.exit(1);
+  }
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
+
+  await runMigrations(process.env);
+  for (const service of SERVICES) {
+    supervise(service.name, serviceEntry(service), childEnv(service, process.env));
+  }
+  for (const service of SERVICES) {
+    await waitReady(service.name, `http://127.0.0.1:${service.port}/health/ready`);
+    console.info(`[supervisor] ${service.name} ready`);
+  }
+  const gatewayPort = process.env.PORT || 10000;
+  supervise('gateway', path.join(APP_ROOT, 'apps', 'api-gateway', 'dist', 'main.js'), gatewayEnv(process.env));
+  await waitReady('gateway', `http://127.0.0.1:${gatewayPort}/health/live`);
+  console.info(`[supervisor] gateway live on port ${gatewayPort}; all services ready`);
+}
+
+if (require.main === module) {
+  main().catch((error) => {
+    console.error('[supervisor] fatal:', error instanceof Error ? error.message : error);
+    shutdown('fatal');
+    process.exitCode = 1;
+    setTimeout(() => process.exit(1), 1000).unref?.();
+  });
+}
+
+module.exports = { SERVICES, childEnv, gatewayEnv, missingEnv, backoffDelay, databaseFor };
