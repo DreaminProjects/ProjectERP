@@ -261,3 +261,97 @@ test('live case: sale with advance shows total, paid, udharo balance', async () 
     assert.equal(posts[0].body.paidNpr, '5000'); // advance posts with the sale
   } finally { restore(); }
 });
+
+test('live case: Devanagari purchase voice, near-miss sofa, no stale price', async () => {
+  const { parseTranscript, messageAmounts } =
+    require('../services/inventory/dist/voice-parser.js');
+  const { aiToParseResult } = require('../services/inventory/dist/chat-ai.js');
+  const msg = 'hello मलाई भैरव सपनाबाट १० वटा सफा ५० हजार पर्ने किन्नुपर्ने थियो।';
+  const parsed = parseTranscript(msg);
+  assert.equal(parsed.intent, 'record_purchase');
+  assert.equal(parsed.partyName, 'भैरव सपना');
+  assert.equal(parsed.quantity, 10); // १० Devanagari numerals
+  assert.equal(parsed.totalNpr, 50000); // ५० हजार
+  assert.deepEqual(messageAmounts(msg), [50000]);
+  assert.match(parsed.warnings.join(' '), /total for 10/);
+  // Devanagari number words too.
+  assert.equal(parseTranscript('मलाई पचास हजार पर्ने सोफा किन्नुपर्ने थियो').totalNpr, 50000);
+  // Mocked LLM returning the stale 65000: guard replaces with stated amount.
+  const guarded = aiToParseResult(
+    { intent: 'record_purchase', language: 'ne', partyName: 'भैरव सपना',
+      productQuery: 'सफा', quantity: 10, totalNpr: 65000, confidence: 0.9,
+      provider: 'groq' }, parsed, msg);
+  assert.equal(guarded.totalNpr, 50000);
+  assert.match(guarded.warnings.join(' '), /did not match this message/);
+
+  const { controller, db, posts, restore } = controllerWithCatalog();
+  try {
+    // Catalog has Sofa: near-miss सफा suggests it before create-new.
+    const result = await controller.parse(
+      { transcript: msg, source: 'voice', idempotencyKey: key }, tenant, user, perms);
+    assert.equal(result.intent, 'record_purchase');
+    assert.match(result.reply, /Did you mean "Sofa"/);
+    assert.equal(result.needsProduct.suggestions[0].label, 'Sofa');
+    assert.equal(result.needsProduct.priceKind, 'purchase');
+    assert.equal(result.needsProduct.partyName, 'भैरव सपना');
+    assert.equal(result.needsProduct.quantity, 10);
+    assert.equal(result.needsProduct.totalNpr, 50000);
+    assert.equal(result.needsProduct.unitPriceNpr, 5000); // 10 x 5000, never 65000
+    assert.equal(result.draft, undefined);
+    assert.equal(posts.length, 0);
+    // Tapping the suggestion resubmits and drafts the purchase at 5000 each.
+    const drafted = await controller.parse(
+      { transcript: msg, source: 'voice', idempotencyKey: key,
+        selectedProductId: product }, tenant, user, perms);
+    assert.equal(drafted.draft.intent, 'record_purchase');
+    assert.equal(drafted.draft.payload.partyName, 'भैरव सपना');
+    assert.equal(drafted.draft.payload.lines[0].quantity, '10');
+    assert.equal(drafted.draft.payload.lines[0].unitPriceNpr, '5000');
+    assert.equal(db.rows.length, 1);
+    assert.equal(posts.length, 0); // still unconfirmed
+  } finally { restore(); }
+});
+
+test('pitch-critical: stock question, quantity follow-up, no stale values', async () => {
+  const { parseQuantityOnly } = require('../services/inventory/dist/voice-parser.js');
+  assert.equal(parseQuantityOnly('दुईवटा'), 2);
+  assert.equal(parseQuantityOnly('2 ota'), 2);
+  assert.equal(parseQuantityOnly('dui ota'), 2);
+  assert.equal(parseQuantityOnly('छवटा'), 6);
+  const { controller, posts, restore } = controllerWithCatalog(); // catalog: Sofa only
+  try {
+    // 1) Unknown-product stock question: catalog answer, never sale recovery.
+    const stock = await controller.parse(
+      { transcript: 'Chair kati chha?', source: 'text', idempotencyKey: key },
+      tenant, user, perms);
+    assert.equal(stock.intent, 'check_stock_price');
+    assert.match(stock.reply, /catalog ma chhaina/);
+    assert.equal(stock.needsProduct.priceKind, 'catalog');
+    assert.equal(stock.needsProduct.unitPriceNpr, undefined);
+    assert.equal(stock.needsProduct.totalNpr, undefined);
+    assert.equal(stock.draft, undefined);
+    // 2) Quantity clarification resumes on follow-up answer.
+    const ask = await controller.parse(
+      { transcript: 'Ram lai sofa', source: 'text', idempotencyKey: key },
+      tenant, user, perms);
+    assert.match(ask.reply, /kati ota/);
+    assert.equal(ask.pendingCommand, 'Ram lai sofa');
+    const resumed = await controller.parse(
+      { transcript: 'दुईवटा', source: 'voice', idempotencyKey: key,
+        pendingCommand: ask.pendingCommand }, tenant, user, perms);
+    assert.equal(resumed.draft.intent, 'record_sale');
+    assert.equal(resumed.draft.payload.lines[0].quantity, '2');
+    assert.equal(posts.length, 0);
+    // 3) Sequential unrelated commands: no first-command values leak.
+    const first = await controller.parse(
+      { transcript: 'Ram le 65000 ko wardrobe kinyo', source: 'text',
+        idempotencyKey: '99999999-9999-4999-8999-999999999999' }, tenant, user, perms);
+    assert.equal(first.needsProduct.unitPriceNpr, 65000);
+    const second = await controller.parse(
+      { transcript: 'Chair kati chha?', source: 'text',
+        idempotencyKey: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }, tenant, user, perms);
+    assert.equal(second.needsProduct.unitPriceNpr, undefined);
+    assert.equal(second.needsProduct.totalNpr, undefined);
+    assert.ok(!JSON.stringify(second.needsProduct).includes('65000'));
+  } finally { restore(); }
+});

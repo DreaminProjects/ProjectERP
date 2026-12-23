@@ -21,10 +21,14 @@ interface Candidate { id: string; label: string; score: number }
 export interface ChatMessage {
   id: string; role: 'user' | 'assistant'; text: string; source?: 'text' | 'voice';
   draft?: Draft; choices?: { kind: string; candidates: Candidate[]; command: string };
-  needsProduct?: { name: string; catalog: { id: string; name: string }[]; command: string };
+  needsProduct?: { name: string; catalog: { id: string; name: string }[]; command: string;
+    intent?: string; partyName?: string; quantity?: number; unitCode?: string;
+    totalNpr?: number; unitPriceNpr?: number; priceKind?: 'purchase' | 'sale' | 'catalog';
+    suggestions?: { id: string; label: string; score: number }[] };
   needsParty?: { name: string; partyType: string;
     parties: { id: string; name: string; partyType: string }[]; command: string };
   suggestions?: string[];
+  pendingCommand?: string;
   items?: { label: string; value: string }[];
   summary?: boolean; understanding?: { mode: 'ai' | 'deterministic'; provider?: string };
 }
@@ -120,10 +124,13 @@ export function AssistantChat({ accessToken, embedded = false, onAiStatus }: {
       // Multi-turn context: the newest open draft travels with the message
       // so "tyo 2 ota gar" / "confirm gara" act on it server-side.
       const open = [...messages].reverse().find((m) => m.draft && editable(m.draft))?.draft;
+      const pendingCommand = [...messages].reverse()
+        .find((m) => m.role === 'assistant')?.pendingCommand;
       const res = await fetch('/api/v1/inventory/draft-actions/parse', {
         method: 'POST', headers,
         body: JSON.stringify({ transcript: text, source, idempotencyKey: uid(),
-          ...(open && !selected ? { pendingDraftId: open.id } : {}), ...selected }),
+          ...(open && !selected ? { pendingDraftId: open.id } : {}),
+          ...(pendingCommand && !selected ? { pendingCommand } : {}), ...selected }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -131,7 +138,7 @@ export function AssistantChat({ accessToken, embedded = false, onAiStatus }: {
         return;
       }
       if (data.needsProduct) {
-        say(`I could not match "${data.needsProduct.name || 'that product'}" to your catalog. Create it, pick an existing product, or edit the name — nothing is posted yet.`,
+        say(data.reply || `I could not match "${data.needsProduct.name || 'that product'}" to your catalog. Create it, pick an existing product, or edit the name — nothing is posted yet.`,
           { understanding: data.understanding,
             needsProduct: { ...data.needsProduct, command: text } });
         return;
@@ -158,11 +165,13 @@ export function AssistantChat({ accessToken, embedded = false, onAiStatus }: {
       if (data.answer) {
         const answer = data.reply || describeAnswer(data.intent, data.answer);
         say(answer, { summary: data.intent === 'daily_summary', understanding: data.understanding,
-          items: answerItems(data.intent, data.answer), suggestions: data.suggestions });
+          items: answerItems(data.intent, data.answer), suggestions: data.suggestions,
+          pendingCommand: data.pendingCommand });
         if (source === 'voice') speak(answer, lang);
       } else if (data.intent && !data.draft) {
         say(data.reply || (data.warnings ?? []).join(' ') || 'Tyo data ma bhettiyena.',
-          { understanding: data.understanding, suggestions: data.suggestions });
+          { understanding: data.understanding, suggestions: data.suggestions,
+            pendingCommand: data.pendingCommand });
         if (source === 'voice' && data.reply) speak(data.reply, lang);
       }
       if (data.draft) {
@@ -382,13 +391,18 @@ function answerItems(intent: string, answer: any): { label: string; value: strin
 }
 
 function ProductRecovery({ needsProduct, busy, headers, onPick, onEditName }: {
-  needsProduct: { name: string; catalog: { id: string; name: string }[]; command: string };
+  needsProduct: NonNullable<ChatMessage['needsProduct']>;
   busy: boolean; headers: Record<string, string>;
   onPick: (productId: string) => void; onEditName: () => void;
 }) {
+  const isPurchase = needsProduct.priceKind === 'purchase'
+    || needsProduct.intent === 'record_purchase';
   const [name, setName] = useState(needsProduct.name);
-  const [unit, setUnit] = useState('pcs');
-  const [price, setPrice] = useState('');
+  const [unit, setUnit] = useState(needsProduct.unitCode || 'pcs');
+  // Prefill only from the current message (unit price derived from its
+  // stated total) — never an example/stale amount.
+  const [price, setPrice] = useState(
+    needsProduct.unitPriceNpr !== undefined ? String(needsProduct.unitPriceNpr) : '');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   async function create() {
@@ -400,7 +414,9 @@ function ProductRecovery({ needsProduct, busy, headers, onPick, onEditName }: {
       const res = await fetch('/api/v1/catalog/products', {
         method: 'POST', headers,
         body: JSON.stringify({ sku, name: name.trim(), category: 'General', description: '',
-          baseUnitCode: unit.trim() || 'pcs', salePriceNpr: price || '0', expectedCostNpr: '0' }),
+          baseUnitCode: unit.trim() || 'pcs',
+          salePriceNpr: isPurchase ? '0' : price || '0',
+          expectedCostNpr: isPurchase ? price || '0' : '0' }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message ?? 'Product could not be created.');
@@ -411,6 +427,26 @@ function ProductRecovery({ needsProduct, busy, headers, onPick, onEditName }: {
   }
   return (
     <div className="assistant-recovery">
+      {needsProduct.suggestions && needsProduct.suggestions.length > 0 && (
+        <div className="assistant-recovery-pick">
+          <span>Did you mean:</span>
+          <div className="assistant-choices">
+            {needsProduct.suggestions.map((item) => (
+              <button key={item.id} type="button" disabled={busy} onClick={() => onPick(item.id)}>
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {needsProduct.totalNpr !== undefined && needsProduct.quantity !== undefined && (
+        <p className="assistant-recovery-note">
+          {needsProduct.partyName ? `${needsProduct.partyName} · ` : ''}
+          {needsProduct.quantity} {needsProduct.unitCode || 'pcs'} · total {money(needsProduct.totalNpr)}
+          {needsProduct.unitPriceNpr !== undefined
+            ? ` (${money(needsProduct.unitPriceNpr)} each — edit if that was per piece)` : ''}
+        </p>
+      )}
       <div className="assistant-recovery-create">
         <label>New product name
           <input value={name} onChange={(e) => setName(e.target.value)} aria-label="New product name" />
@@ -418,8 +454,11 @@ function ProductRecovery({ needsProduct, busy, headers, onPick, onEditName }: {
         <label>Unit
           <input value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="Product unit" />
         </label>
-        <label>Sale price (NPR)
-          <input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" aria-label="Sale price in NPR" placeholder="65000" />
+        <label>{isPurchase ? 'Purchase price (NPR per unit)'
+          : needsProduct.priceKind === 'catalog' ? 'Sale price (NPR, optional)' : 'Sale price (NPR)'}
+          <input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal"
+            aria-label={isPurchase ? 'Purchase price in NPR' : 'Sale price in NPR'}
+            placeholder="Enter price" />
         </label>
         <button type="button" className="assistant-confirm" disabled={busy || creating || !name.trim()} onClick={() => void create()}>
           <PackagePlus size={15} /> {creating ? 'Creating…' : 'Create & continue'}

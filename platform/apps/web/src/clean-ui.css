@@ -1367,6 +1367,7 @@ html, body { overflow-x: hidden; }
   font-size: 13px; font-weight: 650; cursor: pointer;
 }
 .assistant-recovery-error { color: #b4232e; font-size: 13px; }
+.assistant-recovery-note { margin: 0; font-size: 13px; font-weight: 600; color: #5c4d26; }
 @media (max-width: 720px) {
   .assistant-chat { padding: 14px; border-radius: 14px; }
   .assistant-msg { max-width: 100%; }

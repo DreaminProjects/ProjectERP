@@ -5,7 +5,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import { InventoryController, InventoryDatabase } from './inventory.controller';
 import { FinanceController } from './finance.controller';
-import { isAmbiguous, matchCandidates, parseTranscript, ProductRef } from './voice-parser';
+import { isAmbiguous, isNearMissQuery, matchCandidates, parseQuantityOnly, parseTranscript, ProductRef, tokenize } from './voice-parser';
 import {
   aiToParseResult, chatAiConfig, chatAiStatus, ChatRateLimiter,
   deterministicNeedsAi, understandWithAi,
@@ -63,7 +63,16 @@ export class DraftActionsController {
     @Headers('x-user-id') u?: string, @Headers('x-user-permissions') p?: string) {
     const ctx = getContext(t, u, p);
     const input = asObject(body);
-    const transcript = readText(input.transcript, 'Transcript', 2000);
+    let transcript = readText(input.transcript, 'Transcript', 2000);
+    // Follow-up answer to our own clarifying question ("सफा kati ota?" ->
+    // "दुईवटा"): resume the pending command instead of clarifying again.
+    const pendingCommand = typeof input.pendingCommand === 'string'
+      && input.pendingCommand.trim() && input.pendingCommand.length <= 2000
+      ? input.pendingCommand.trim() : undefined;
+    const followUpQty = pendingCommand ? parseQuantityOnly(transcript) : undefined;
+    if (pendingCommand && followUpQty !== undefined) {
+      transcript = `${pendingCommand} ${followUpQty} ota`;
+    }
     // Chatbot (text) and voice assistant share this pipeline; source only
     // records which surface the command came from.
     const source = input.source === undefined ? 'voice' : input.source;
@@ -114,7 +123,7 @@ export class DraftActionsController {
               const handled: any = await this.handleAgentRoute(aiRoute, ctx, pendingDraftId, t, u, p);
               return { ...handled, understanding };
             }
-            const converted = aiToParseResult(ai, deterministic);
+            const converted = aiToParseResult(ai, deterministic, transcript);
             if (converted) parsed = converted;
           } else {
             aiWarnings.push('AI understanding unavailable right now — used basic parsing.');
@@ -206,7 +215,15 @@ export class DraftActionsController {
       const selected = typeof input.selectedProductId === 'string'
         ? products.find((item) => item.id === input.selectedProductId) : undefined;
       if (selected) { product = selected; confidence.product = 1; }
-      else if (!candidates.length) warnings.push(`No catalog product matches "${parsed.productQuery}". Add it to the catalog first.`);
+      else if (candidates.length && isNearMissQuery(parsed.productQuery)
+        && tokenize(candidates[0].label).join(' ') !== tokenize(parsed.productQuery).join(' ')
+        && parsed.intent !== 'check_stock_price') {
+        // Speech near-miss (सफा for सोफा): suggest, never auto-select/create.
+        return { intent: parsed.intent, language: parsed.language, understanding, warnings,
+          reply: `Did you mean "${candidates[0].label}"? Tap it, or create "${parsed.productQuery}" as a new product — nothing is posted yet.`,
+          needsProduct: this.productRecovery(parsed, products, candidates) };
+      }
+      else if (!candidates.length) warnings.push(`No catalog product matches "${parsed.productQuery}".`);
       else if (isAmbiguous(candidates)) {
         return { intent: parsed.intent, language: parsed.language, understanding, needsChoice: 'product',
           candidates, parsed, warnings };
@@ -219,7 +236,9 @@ export class DraftActionsController {
 
     if (parsed.intent === 'check_stock_price') {
       if (!product) return { intent: parsed.intent, language: parsed.language, understanding, answer: null, warnings,
-        needsProduct: { name: parsed.productQuery ?? '', catalog: products.map((item) => ({ id: item.id, name: item.name })) } };
+        reply: `"${parsed.productQuery ?? 'Product'}" catalog ma chhaina — stock herna mildaina. `
+          + 'Catalog ma thapne ho bhane tala Create garnus, wa naam sachyaera feri sodhnus.',
+        needsProduct: { ...this.productRecovery(parsed, products), priceKind: 'catalog' } };
       const stock = await this.database.query(
         `SELECT warehouse_code, quantity::text FROM stock_balances
          WHERE tenant_id=$1 AND product_id=$2 ORDER BY warehouse_code`, [ctx.tenantId, product.id]);
@@ -279,13 +298,13 @@ export class DraftActionsController {
         // Recoverable, not a dead end: the Assistant offers create-product,
         // pick-from-catalog, or edit-name, then resends with selectedProductId.
         return { intent: parsed.intent, language: parsed.language, understanding, warnings,
-          needsProduct: { name: parsed.productQuery ?? '',
-            catalog: products.map((item) => ({ id: item.id, name: item.name })) } };
+          needsProduct: this.productRecovery(parsed, products) };
       }
       if (!parsed.quantity) {
         return { intent: parsed.intent, language: parsed.language, understanding, warnings,
-          reply: `${product.name} kati ota? Quantity bhannus — jastai "2 ota".`,
-          suggestions: [`${parsed.partyName ?? 'Ram'} lai 2 ota ${product.name.toLowerCase()}`] };
+          reply: `${product.name} kati ota? Quantity bhannus — jastai "दुईवटा" wa "2 ota".`,
+          pendingCommand: transcript,
+          suggestions: ['2 ota', '5 ota', '10 ota'] };
       }
       const unitPrice = parsed.totalNpr
         ? Math.round((parsed.totalNpr / parsed.quantity) * 100) / 100
@@ -415,6 +434,29 @@ export class DraftActionsController {
       default:
         return { ...base, ...clarify(route.language), answer: null };
     }
+  }
+
+  // Recovery-card payload: price/qty come from THIS message only. Purchase
+  // recovery is labelled purchase price (per unit, derived from the stated
+  // total); sale recovery is sale price. No stale/example amounts.
+  private productRecovery(parsed: { intent: string; productQuery?: string;
+    partyName?: string; quantity?: number; unitCode?: string; totalNpr?: number },
+    products: ProductRef[], suggestions: { id: string; label: string; score: number }[] = []) {
+    const isPurchase = parsed.intent === 'record_purchase';
+    const unitPriceNpr = parsed.totalNpr !== undefined && parsed.quantity
+      ? Math.round((parsed.totalNpr / parsed.quantity) * 100) / 100 : undefined;
+    return {
+      name: parsed.productQuery ?? '',
+      intent: parsed.intent,
+      partyName: parsed.partyName,
+      quantity: parsed.quantity,
+      unitCode: parsed.unitCode ?? 'pcs',
+      totalNpr: parsed.totalNpr,
+      unitPriceNpr,
+      priceKind: isPurchase ? 'purchase' : 'sale',
+      suggestions,
+      catalog: products.map((item) => ({ id: item.id, name: item.name })),
+    };
   }
 
   private async catalogProducts(ctx: Ctx): Promise<ProductRef[]> {
