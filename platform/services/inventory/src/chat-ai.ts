@@ -15,7 +15,9 @@
 import { ParseResult, VoiceIntent } from './voice-parser';
 
 export type ChatProvider = 'groq' | 'gemini' | 'mistral';
-export type AiIntent = VoiceIntent | 'general_question' | 'unknown';
+export type AiIntent = VoiceIntent | 'general_question' | 'unknown'
+  | 'greeting' | 'help' | 'low_stock' | 'top_udharo' | 'recent_transactions'
+  | 'create_product' | 'create_party' | 'confirm_draft' | 'cancel_draft';
 
 export interface AiUnderstanding {
   intent: AiIntent;
@@ -55,6 +57,8 @@ const UNITS = new Set(['pcs', 'set', 'box', 'bag', 'kg', 'ltr', 'sqft', 'm']);
 const INTENTS = new Set<string>([
   'record_sale', 'record_purchase', 'record_payment', 'check_stock_price',
   'daily_summary', 'check_party_balance', 'general_question', 'unknown',
+  'greeting', 'help', 'low_stock', 'top_udharo', 'recent_transactions',
+  'create_product', 'create_party', 'confirm_draft', 'cancel_draft',
 ]);
 
 function cleanKey(value: string | undefined): string {
@@ -101,7 +105,9 @@ const SYSTEM_PROMPT = [
   'for a Nepal shop ERP (furniture, tiles/marble/sanitary, hardware).',
   'Reply with ONLY one JSON object, no markdown, with keys:',
   'intent (one of record_sale, record_purchase, record_payment, check_stock_price, daily_summary,',
-  'check_party_balance, general_question, unknown), language (ne, en, or mixed),',
+  'check_party_balance, greeting, help, low_stock, top_udharo, recent_transactions,',
+  'create_product, create_party, confirm_draft, cancel_draft, general_question, unknown),',
+  'language (ne, en, or mixed),',
   'partyName, productQuery, quantity, unitCode, totalNpr, paidNpr, amountNpr,',
   'direction (received or paid, payments only), confidence (0 to 1), reply (general_question only).',
   'Amounts are NPR numbers: "15 hajar" = 15000, "1 lakh 50 hajar" = 150000.',
@@ -280,13 +286,14 @@ export function deterministicNeedsAi(parsed: ParseResult, transcript: string): b
 
 /** Convert validated AI output into the parser result shape the pipeline uses. */
 export function aiToParseResult(ai: AiUnderstanding, fallback: ParseResult): ParseResult | null {
-  if (ai.intent === 'general_question' || ai.intent === 'unknown') return null;
+  if (!['record_sale', 'record_purchase', 'record_payment', 'check_stock_price',
+    'daily_summary', 'check_party_balance'].includes(ai.intent)) return null;
   const sameIntent = ai.intent === fallback.intent;
   const pick = <T,>(aiValue: T | undefined, fallbackValue: T | undefined): T | undefined =>
     aiValue ?? (sameIntent ? fallbackValue : undefined);
   const warnings: string[] = [];
   const result: ParseResult = {
-    intent: ai.intent,
+    intent: ai.intent as VoiceIntent,
     language: ai.language,
     partyName: pick(ai.partyName, fallback.partyName),
     productQuery: pick(ai.productQuery, fallback.productQuery),

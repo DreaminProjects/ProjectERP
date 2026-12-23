@@ -70,8 +70,34 @@ function numericToken(token: string): number | undefined {
   if (/^\d+(?:\.\d+)?$/.test(token)) return Number(token);
   return NEPALI_NUMBERS[token];
 }
+// Devanagari Nepali (voice input often returns Devanagari script) mapped
+// to the roman tokens the parser/router understand. Unknown Devanagari
+// words stay as-is; the agent clarifies rather than misfiring them into
+// transactions (live bug: "के छ खबर" greeting became a sale).
+export const DEVANAGARI_WORDS: Record<string, string> = {
+  'के': 'ke', 'छ': 'chha', 'खबर': 'khabar', 'नमस्ते': 'namaste', 'नमस्कार': 'namaskar',
+  'सन्चै': 'sanchai', 'आज': 'aja', 'हिसाब': 'hisab', 'बाँकी': 'baki', 'बाकी': 'baki',
+  'कति': 'kati', 'बेचेँ': 'beche', 'बेचेको': 'becheko', 'बेच्यो': 'bechyo',
+  'किन्यो': 'kinyo', 'किने': 'kine', 'किनेको': 'kineko', 'लाई': 'lai', 'ले': 'le',
+  'बाट': 'bata', 'ओटा': 'ota', 'वटा': 'ota', 'हजार': 'hajar', 'लाख': 'lakh',
+  'पैसा': 'paisa', 'तिरेको': 'tireko', 'पायो': 'payo', 'दिए': 'diye', 'दिएको': 'diyeko',
+  'कुर्सी': 'chair', 'सोफा': 'sofa', 'टेबल': 'table', 'सिमेन्ट': 'cement',
+  'उधारो': 'udharo', 'स्टक': 'stock', 'मूल्य': 'mulya', 'धन्यवाद': 'dhanyabad',
+  'सहयोग': 'sahayog', 'गर्नुहोस्': 'garnus', 'गर': 'gara', 'होइन': 'hoina',
+  'हो': 'ho', 'हुन्छ': 'huncha', 'रद्द': 'cancel', 'एक': 'ek', 'दुई': 'dui',
+  'तीन': 'tin', 'चार': 'char', 'पाँच': 'panch', 'छह': 'chha', 'सात': 'sat',
+  'आठ': 'aath', 'नौ': 'nau', 'दश': 'das', 'बीस': 'bis', 'सय': 'saya',
+  'मैले': 'maile', 'नयाँ': 'naya', 'ग्राहक': 'grahak', 'सामान': 'saman',
+  'पसल': 'pasal', 'बिक्री': 'bikri', 'खरिद': 'kharid', 'भुक्तानी': 'payment',
+  'को': 'ko', 'मा': 'ma', 'छैन': 'chhaina', 'भयो': 'bhayo', 'राम': 'ram',
+  'श्याम': 'shyam', 'सीता': 'sita', 'हरि': 'hari', 'देखाऊ': 'dekha', 'देखाउ': 'dekha',
+};
+export function hasDevanagari(text: string): boolean {
+  return /[\u0900-\u097F]/.test(text);
+}
 export function tokenize(text: string): string[] {
-  return text.toLowerCase().replace(/[.,!?;:'"()]/g, ' ').split(/\s+/).filter(Boolean);
+  return text.toLowerCase().replace(/[.,!?;:'"()।]/g, ' ').split(/\s+/).filter(Boolean)
+    .map((token) => DEVANAGARI_WORDS[token] ?? token);
 }
 
 export function parseTranscript(raw: string): ParseResult {

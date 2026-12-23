@@ -10,6 +10,9 @@ import {
   aiToParseResult, chatAiConfig, chatAiStatus, ChatRateLimiter,
   deterministicNeedsAi, understandWithAi,
 } from './chat-ai';
+import {
+  AgentRoute, clarify, npr, parserGuessIsWeak, routeAgentMessage,
+} from './agent-router';
 
 export type DraftIntent = 'record_sale' | 'record_purchase' | 'record_payment';
 type Ctx = { tenantId: string; userId: string; permissions: string[] };
@@ -67,6 +70,14 @@ export class DraftActionsController {
     if (source !== 'voice' && source !== 'text') {
       throw new BadRequestException('Invalid command source.');
     }
+    // Supervised-agent router first: conversation, read-only questions,
+    // create requests, and confirm/cancel/edit aimed at the pending draft
+    // are auto-detected and answered accordingly. Business commands fall
+    // through to the parser + DraftAction pipeline below.
+    const pendingDraftId = typeof input.pendingDraftId === 'string'
+      && isUuid(input.pendingDraftId) ? input.pendingDraftId : undefined;
+    const route = routeAgentMessage(transcript, Boolean(pendingDraftId));
+    if (route) return this.handleAgentRoute(route, ctx, pendingDraftId, t, u, p);
     const deterministic = parseTranscript(transcript);
     let parsed = deterministic;
     // Deterministic-first saves free AI quota: the LLM layer only runs when
@@ -90,11 +101,18 @@ export class DraftActionsController {
           if (ai) {
             understanding = { mode: 'ai', provider: ai.provider };
             if (ai.intent === 'general_question' || ai.intent === 'unknown') {
+              const fallback = clarify(ai.language);
               return { intent: ai.intent, language: ai.language, answer: null,
-                reply: ai.reply ?? null, understanding,
-                warnings: ai.intent === 'unknown'
-                  ? ['I could not connect that to a sale, purchase, payment, stock, balance, or daily summary. Try one of the examples.']
-                  : [] };
+                reply: ai.reply ?? fallback.reply, suggestions: fallback.suggestions,
+                understanding, warnings: [] };
+            }
+            if (['greeting', 'help', 'low_stock', 'top_udharo', 'recent_transactions',
+              'create_product', 'create_party', 'confirm_draft', 'cancel_draft'].includes(ai.intent)) {
+              const aiRoute: AgentRoute = { intent: ai.intent as AgentRoute['intent'],
+                language: ai.language, name: ai.productQuery ?? ai.partyName,
+                partyType: 'customer' };
+              const handled: any = await this.handleAgentRoute(aiRoute, ctx, pendingDraftId, t, u, p);
+              return { ...handled, understanding };
             }
             const converted = aiToParseResult(ai, deterministic);
             if (converted) parsed = converted;
@@ -103,6 +121,15 @@ export class DraftActionsController {
           }
         }
       }
+    }
+    // No dead ends, no nonsense drafts: a weak parser guess (no verb, no
+    // product/quantity) becomes a clarifying question with tappable options.
+    if (!isResubmit && understanding.mode === 'deterministic'
+      && parserGuessIsWeak(parsed, transcript)) {
+      const fallback = clarify(parsed.language);
+      return { intent: 'clarify', language: parsed.language, answer: null,
+        reply: fallback.reply, suggestions: fallback.suggestions,
+        understanding, warnings: aiWarnings };
     }
     const warnings = [...aiWarnings, ...parsed.warnings];
     const confidence = { ...parsed.confidence };
@@ -142,12 +169,17 @@ export class DraftActionsController {
           partyType: selected.partyType, balanceNpr: selected.balanceNpr } };
       }
       if (!parsed.partyName) {
-        return { intent: parsed.intent, language: parsed.language, understanding, answer: null, warnings };
+        return { intent: parsed.intent, language: parsed.language, understanding, answer: null,
+          reply: 'Kas ko baki herne? Customer wa supplier ko naam bhannus.',
+          suggestions: ['Ram ko baki kati chha?', 'Sabaibhanda dherai udharo kas ko chha?'], warnings };
       }
       const candidates = matchCandidates(parsed.partyName, parties);
       if (!candidates.length) {
-        warnings.push(`No customer or supplier matches "${parsed.partyName}".`);
-        return { intent: parsed.intent, language: parsed.language, understanding, answer: null, warnings };
+        return { intent: parsed.intent, language: parsed.language, understanding, answer: null,
+          reply: `"${parsed.partyName}" tapai ko customer/supplier list ma chhaina. Naya banaune, list bata chhanne, wa naam sachyaune?`,
+          needsParty: { name: parsed.partyName, partyType: 'customer',
+            parties: parties.map((item: any) => ({ id: item.id, name: item.name, partyType: item.partyType })) },
+          warnings };
       }
       if (isAmbiguous(candidates)) {
         return { intent: parsed.intent, language: parsed.language, understanding, needsChoice: 'party',
@@ -217,13 +249,28 @@ export class DraftActionsController {
     }
     let payload: Record<string, unknown>;
     if (parsed.intent === 'record_payment') {
-      if (!party) throw new BadRequestException('Payment needs an existing party with an open balance.');
-      if (!parsed.amountNpr) throw new BadRequestException('Payment amount was not heard.');
+      if (!party) {
+        return { intent: parsed.intent, language: parsed.language, understanding, warnings,
+          reply: parsed.partyName
+            ? `"${parsed.partyName}" list ma chhaina. Naya banaune, list bata chhanne, wa naam sachyaune?`
+            : 'Payment kas ko ho? Customer wa supplier ko naam bhannus.',
+          needsParty: { name: parsed.partyName ?? '', partyType,
+            parties: parties.map((item: any) => ({ id: item.id, name: item.name, partyType: item.partyType })) } };
+      }
+      if (!parsed.amountNpr) {
+        return { intent: parsed.intent, language: parsed.language, understanding, warnings,
+          reply: `${party.name} bata kati payment? Rakam bhannus — jastai "10 hajar".`,
+          suggestions: [`${party.name} bata 10 hajar payment payo`, `${party.name} ko baki kati chha?`] };
+      }
       const open = await this.database.query(
         `SELECT id FROM inventory_transactions
          WHERE tenant_id=$1 AND party_id=$2 AND balance_npr > 0
          ORDER BY created_at ASC LIMIT 1`, [ctx.tenantId, party.id]);
-      if (!open.rowCount) throw new BadRequestException('No open balance found for this party.');
+      if (!open.rowCount) {
+        return { intent: parsed.intent, language: parsed.language, understanding, warnings,
+          reply: `${party.name} ko open baki chhaina, payment post garna mildaina. Baki check garne?`,
+          suggestions: [`${party.name} ko baki kati chha?`, 'Aja ko hisab'] };
+      }
       payload = { partyType, transactionId: open.rows[0].id, partyName: party.name,
         amountNpr: String(parsed.amountNpr),
         paymentDate: new Date().toISOString().slice(0, 10), reference: source };
@@ -235,7 +282,11 @@ export class DraftActionsController {
           needsProduct: { name: parsed.productQuery ?? '',
             catalog: products.map((item) => ({ id: item.id, name: item.name })) } };
       }
-      if (!parsed.quantity) throw new BadRequestException('Quantity was not heard.');
+      if (!parsed.quantity) {
+        return { intent: parsed.intent, language: parsed.language, understanding, warnings,
+          reply: `${product.name} kati ota? Quantity bhannus — jastai "2 ota".`,
+          suggestions: [`${parsed.partyName ?? 'Ram'} lai 2 ota ${product.name.toLowerCase()}`] };
+      }
       const unitPrice = parsed.totalNpr
         ? Math.round((parsed.totalNpr / parsed.quantity) * 100) / 100
         : Number(parsed.intent === 'record_purchase'
@@ -255,6 +306,115 @@ export class DraftActionsController {
       transcript, language: parsed.language, confidence, warnings,
       idempotencyKey: input.idempotencyKey, payload }, t, u, p);
     return { intent: parsed.intent, language: parsed.language, understanding, warnings, ...created };
+  }
+
+  // Agent-route handling: conversation replies, read-only answers computed
+  // from real data, create-recovery cards, and pending-draft control.
+  // Confirm-by-text posts through the same confirm() pipeline as the card
+  // button — the human saying "confirm gara" IS the confirmation.
+  private async handleAgentRoute(route: AgentRoute, ctx: Ctx,
+    pendingDraftId: string | undefined, t?: string, u?: string, p?: string) {
+    const base = { intent: route.intent, language: route.language,
+      understanding: { mode: 'deterministic' as const }, warnings: [] as string[] };
+    switch (route.intent) {
+      case 'greeting': case 'help': case 'thanks': case 'clarify':
+        return { ...base, answer: null, reply: route.reply, suggestions: route.suggestions };
+      case 'low_stock': {
+        const products = await this.catalogProducts(ctx);
+        const names = new Map(products.map((item) => [item.id, item]));
+        const rows = (await this.database.query(
+          `SELECT product_id, sum(quantity)::text AS quantity FROM stock_balances
+           WHERE tenant_id=$1 GROUP BY product_id HAVING sum(quantity) <= 5
+           ORDER BY sum(quantity) ASC LIMIT 10`, [ctx.tenantId])).rows;
+        const items = rows.map((row: any) => ({
+          productId: row.product_id,
+          productName: names.get(row.product_id)?.name ?? 'Product',
+          quantity: row.quantity, unitCode: names.get(row.product_id)?.baseUnitCode ?? 'pcs' }));
+        return { ...base, answer: { items },
+          reply: items.length
+            ? `Stock sakina lageko: ${items.map((i: any) => `${i.productName} ${i.quantity} ${i.unitCode}`).join(', ')}.`
+            : 'Kunai product low stock ma chhaina — sabai 5 bhanda mathi chha.' };
+      }
+      case 'top_udharo': {
+        const rows = (await this.database.query(
+          `SELECT id, name, party_type AS "partyType", balance_npr::text AS "balanceNpr"
+           FROM account_parties WHERE tenant_id=$1 AND active AND balance_npr > 0
+           ORDER BY balance_npr DESC LIMIT 5`, [ctx.tenantId])).rows;
+        return { ...base, answer: { items: rows },
+          reply: rows.length
+            ? `Sabaibhanda dherai udharo: ${rows.map((r: any) => `${r.name} ${npr(r.balanceNpr)}`).join(', ')}.`
+            : 'Ahile kasai ko udharo baki chhaina.' };
+      }
+      case 'recent_transactions': {
+        const rows = (await this.database.query(
+          `SELECT tr.transaction_type AS "transactionType", tr.total_npr::text AS "totalNpr",
+                  tr.balance_npr::text AS "balanceNpr", tr.created_at AS "createdAt",
+                  pa.name AS "partyName"
+           FROM inventory_transactions tr
+           JOIN account_parties pa ON pa.tenant_id=tr.tenant_id AND pa.id=tr.party_id
+           WHERE tr.tenant_id=$1 ORDER BY tr.created_at DESC LIMIT 5`, [ctx.tenantId])).rows;
+        return { ...base, answer: { items: rows },
+          reply: rows.length
+            ? `Pachhillo record: ${rows.map((r: any) => `${r.transactionType === 'sale' ? 'Bikri' : 'Kharid'} ${r.partyName} ${npr(r.totalNpr)}`).join(' · ')}.`
+            : 'Ahile samma kunai sale/purchase record chhaina.' };
+      }
+      case 'create_product': {
+        const products = await this.catalogProducts(ctx);
+        return { ...base, answer: null,
+          reply: `"${route.name ?? 'Product'}" catalog ma thapne? Details check garera Create & continue tap garnus.`,
+          needsProduct: { name: route.name ?? '',
+            catalog: products.map((item) => ({ id: item.id, name: item.name })) } };
+      }
+      case 'create_party': {
+        const parties = (await this.database.query(
+          `SELECT id, name, party_type AS "partyType" FROM account_parties
+           WHERE tenant_id=$1 AND active ORDER BY lower(name) LIMIT 50`, [ctx.tenantId])).rows;
+        return { ...base, answer: null,
+          reply: `"${route.name ?? ''}" lai ${route.partyType === 'supplier' ? 'supplier' : 'customer'} banaune? Create tap garnus, wa list bata chhannus.`,
+          needsParty: { name: route.name ?? '', partyType: route.partyType ?? 'customer',
+            parties: parties.map((item: any) => ({ id: item.id, name: item.name, partyType: item.partyType })) } };
+      }
+      case 'confirm_draft': case 'cancel_draft': {
+        if (!pendingDraftId) return { ...base, ...clarify(route.language), answer: null };
+        const result: any = route.intent === 'confirm_draft'
+          ? await this.confirm(pendingDraftId, t, u, p)
+          : await this.reject(pendingDraftId, t, u, p);
+        return { ...base, draft: result.draft,
+          reply: route.intent === 'confirm_draft'
+            ? `Huncha — posted. Reference ${result.draft.posted_ref ?? ''}.`
+            : 'Huncha — draft cancel bhayo. Kei post bhayena.' };
+      }
+      case 'edit_draft': {
+        if (!pendingDraftId || !route.edit) return { ...base, ...clarify(route.language), answer: null };
+        const draft = await this.find(ctx.tenantId, pendingDraftId);
+        assertEditable(draft.status);
+        const payload = { ...draft.payload };
+        if (route.edit.field === 'paidNpr') payload.paidNpr = route.edit.value;
+        else if (route.edit.field === 'partyName') {
+          const parties = (await this.database.query(
+            `SELECT id, name FROM account_parties WHERE tenant_id=$1 AND active`,
+            [ctx.tenantId])).rows;
+          const match = matchCandidates(route.edit.value, parties)[0];
+          if (match && match.score >= 0.8) {
+            payload.partyId = match.id; delete payload.newParty; payload.partyName = match.label;
+          } else {
+            delete payload.partyId;
+            payload.newParty = { name: route.edit.value }; payload.partyName = route.edit.value;
+          }
+        } else {
+          payload.lines = (payload.lines ?? []).map((line: any, i: number) =>
+            (i === 0 ? { ...line, [route.edit!.field]: route.edit!.value } : line));
+        }
+        const result: any = await this.edit(pendingDraftId, { payload }, t, u, p);
+        const label = route.edit.field === 'quantity' ? 'Quantity'
+          : route.edit.field === 'unitPriceNpr' ? 'Price'
+          : route.edit.field === 'paidNpr' ? 'Paid amount' : 'Party';
+        return { ...base, draft: result.draft,
+          reply: `${label} ${route.edit.value} banayo. Card check garera "confirm gara" bhannus wa Confirm tap garnus.` };
+      }
+      default:
+        return { ...base, ...clarify(route.language), answer: null };
+    }
   }
 
   private async catalogProducts(ctx: Ctx): Promise<ProductRef[]> {
