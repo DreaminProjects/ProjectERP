@@ -74,7 +74,7 @@ test('render.yaml: one free Singapore docker service, secrets sync:false', () =>
 
 test('vercel.json: /api rewrite placeholder, SPA fallback, microphone allowed', () => {
   const config = JSON.parse(fs.readFileSync(path.join(platform, 'apps/web/vercel.json'), 'utf8'));
-  assert.match(config.rewrites[0].destination, /REPLACE-WITH-RENDER-SERVICE\.onrender\.com\/api/);
+  assert.match(config.rewrites[0].destination, /projecterp-api\.onrender\.com\/api/);
   assert.equal(config.rewrites[1].destination, '/index.html');
   const headers = Object.fromEntries(config.headers[0].headers.map((h) => [h.key, h.value]));
   assert.match(headers['Permissions-Policy'], /microphone=\(self\)/);

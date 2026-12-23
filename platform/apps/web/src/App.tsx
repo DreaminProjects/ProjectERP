@@ -48,6 +48,7 @@ interface AuthUser {
   tenantId: string;
   email: string;
   displayName: string;
+  tenantName?: string;
   role: string;
   businessType: BusinessType;
   subscriptionStatus: 'trialing' | 'active' | 'expired' | 'suspended' | 'unconfigured';
@@ -100,7 +101,7 @@ const navigationGroups: {
     items: [
       { id: 'scanner', label: 'Supplier bill scanner', icon: PackageSearch },
       { id: 'copilot', label: 'Business insights', icon: Sparkles },
-      { id: 'voice-drafts', label: 'Assistant (chat + voice)', icon: Sparkles },
+      { id: 'voice-drafts', label: 'Assistant', icon: Sparkles },
     ],
   },
   {
@@ -191,7 +192,7 @@ export function App() {
       : activePage === 'review'
         ? 'Feature review'
         : activePage === 'voice-drafts'
-          ? 'Voice drafts'
+          ? 'Assistant'
           : getPageTitle(activePage, previewType);
   const reviewFeatures = useMemo(() => getReviewFeatures(previewType), [previewType]);
   const groupedFeatures = useMemo(
@@ -381,7 +382,7 @@ export function App() {
         <div className="workspace-switcher">
           <span className="workspace-icon"><Store size={17} /></span>
           <span className="workspace-copy">
-            <strong>{user.displayName}</strong>
+            <strong>{user.tenantName || user.displayName}</strong>
             <small>{currentDashboard.shortLabel} workspace</small>
           </span>
         </div>

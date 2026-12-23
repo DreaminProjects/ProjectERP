@@ -19,6 +19,7 @@ interface LoginRecord {
   tenant_id: string;
   tenant_status: string;
   business_type: BusinessType;
+  tenant_name: string;
   email: string;
   display_name: string;
   password_hash: string;
@@ -41,6 +42,7 @@ interface SessionRecord {
   user_status: string;
   tenant_status: string;
   business_type: BusinessType;
+  tenant_name: string;
   email: string;
   display_name: string;
   role: TenantRole;
@@ -74,7 +76,7 @@ export class AuthService {
   }> {
     const normalizedEmail = email.trim().toLowerCase();
     const result = await this.database.pool.query<LoginRecord>(
-      `SELECT u.id, u.tenant_id, t.status AS tenant_status, t.business_type,
+      `SELECT u.id, u.tenant_id, t.status AS tenant_status, t.business_type, t.name AS tenant_name,
               u.email, u.display_name,
               u.password_hash, u.role, u.status AS user_status,
               COALESCE(
@@ -147,6 +149,7 @@ export class AuthService {
       displayName: account.display_name,
       role: account.role,
       businessType: account.business_type,
+      tenantName: account.tenant_name,
       ...subscriptionClaims(account),
     };
     const refreshToken = randomBytes(32).toString('base64url');
@@ -178,7 +181,7 @@ export class AuthService {
       await client.query('BEGIN');
       const sessionResult = await client.query<SessionRecord>(
         `SELECT s.id, s.family_id, s.tenant_id, s.user_id, s.expires_at, s.revoked_at,
-                u.status AS user_status, t.status AS tenant_status, t.business_type,
+                u.status AS user_status, t.status AS tenant_status, t.business_type, t.name AS tenant_name,
                 u.email, u.display_name, u.role,
                 COALESCE(
                   CASE
@@ -375,6 +378,7 @@ function toAuthenticatedUser(user: {
   display_name: string;
   role: TenantRole;
   business_type: BusinessType;
+  tenant_name: string;
   subscription_status: AuthenticatedUser['subscriptionStatus'];
   subscription_access_until: Date | null;
   feature_codes: string[];
@@ -388,6 +392,7 @@ function toAuthenticatedUser(user: {
     displayName: user.display_name,
     role: user.role,
     businessType: user.business_type,
+    tenantName: user.tenant_name,
     ...subscriptionClaims(user),
   };
 }
