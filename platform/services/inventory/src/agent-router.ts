@@ -209,15 +209,15 @@ export function parserGuessIsWeak(parsed: {
   intent: string; productQuery?: string; quantity?: number; totalNpr?: number;
   partyName?: string; amountNpr?: number;
 }, transcript: string): boolean {
-  const joined = ` ${transcript.toLowerCase()} `;
+  const joined = ` ${tokenize(transcript).join(' ')} `;
   if (parsed.intent === 'record_sale' || parsed.intent === 'record_purchase') {
-    const hasVerb = /(beche|bechyo|becheko|sold|kine|kinyo|kineko|kincha|bought|purchase|lyaye|lyayeko|sale|lagyo|diye|diyeko)/.test(joined);
+    const hasVerb = /(beche|bechyo|becheko|sold|kine|kinyo|kineko|kincha|kinnu|kinnuparne|chahiyo|bought|purchase|lyaye|lyayeko|sale|lagyo|diye|diyeko)/.test(joined);
     const hasPartyMarker = /( lai | bata | le | to | from )/.test(joined);
     if (!hasVerb && !hasPartyMarker) return true;
     if (!parsed.productQuery && !parsed.quantity) return true;
-    // Untranslated Devanagari left in the message: clarify instead of
-    // inventing a product/party from script we do not understand.
-    if (hasDevanagari(transcript)
+    // Untranslated Devanagari names/products are legitimate (भैरव सपना);
+    // only clarify when the command itself is incomplete.
+    if (hasDevanagari(transcript) && (!parsed.productQuery || !parsed.quantity)
       && tokenize(transcript).some((t) => hasDevanagari(t))) return true;
   }
   if (parsed.intent === 'record_payment' && !parsed.amountNpr) return true;

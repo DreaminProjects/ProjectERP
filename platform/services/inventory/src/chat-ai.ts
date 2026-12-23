@@ -12,7 +12,7 @@
 //   deterministically from the database by the controller.
 // - Any provider failure falls through Groq -> Gemini -> Mistral -> the
 //   deterministic parser. Chat keeps working with AI disabled/unconfigured.
-import { ParseResult, VoiceIntent } from './voice-parser';
+import { messageAmounts, ParseResult, tokenize, VoiceIntent } from './voice-parser';
 
 export type ChatProvider = 'groq' | 'gemini' | 'mistral';
 export type AiIntent = VoiceIntent | 'general_question' | 'unknown'
@@ -111,6 +111,10 @@ const SYSTEM_PROMPT = [
   'partyName, productQuery, quantity, unitCode, totalNpr, paidNpr, amountNpr,',
   'direction (received or paid, payments only), confidence (0 to 1), reply (general_question only).',
   'Amounts are NPR numbers: "15 hajar" = 15000, "1 lakh 50 hajar" = 150000.',
+  'Devanagari digits/words count too: १० = 10, ५० हजार = 50000, पचास हजार = 50000.',
+  '"मलाई भैरव सपनाबाट १० वटा सफा ५० हजार पर्ने किन्नुपर्ने थियो" is record_purchase:',
+  'partyName भैरव सपना, productQuery sofa (सफा is a speech near-miss of सोफा), quantity 10, totalNpr 50000.',
+  'Amounts and quantities must come from THIS message only — never from earlier context or examples.',
   'totalNpr is the full sale/purchase amount; paidNpr is advance/paid part; amountNpr is a payment amount.',
   'Buyer-subject Nepali "Ram le 65000 ko sofa kinyo" means Ram bought FROM the shop: record_sale,',
   'partyName Ram, productQuery sofa, totalNpr 65000, quantity 1 if not spoken.',
@@ -265,7 +269,7 @@ export async function understandWithAi(
  * verb). Complete standard commands never leave the server.
  */
 export function deterministicNeedsAi(parsed: ParseResult, transcript: string): boolean {
-  const joined = ` ${transcript.toLowerCase()} `;
+  const joined = ` ${tokenize(transcript).join(' ')} `;
   switch (parsed.intent) {
     case 'daily_summary':
       return false;
@@ -277,7 +281,7 @@ export function deterministicNeedsAi(parsed: ParseResult, transcript: string): b
       return !parsed.partyName || !parsed.amountNpr;
     default: {
       if (!parsed.quantity || !parsed.productQuery) return true;
-      const hasVerb = /(beche|bechyo|becheko|sold|kine|kinyo|kineko|bought|purchase|lyaye|lyayeko|sale)/.test(joined);
+      const hasVerb = /(beche|bechyo|becheko|sold|kine|kinyo|kineko|kinnu|kinnuparne|chahiyo|bought|purchase|lyaye|lyayeko|sale)/.test(joined);
       const hasPartyMarker = /( lai | bata | to | from )/.test(joined);
       return !hasVerb && !hasPartyMarker;
     }
@@ -285,13 +289,34 @@ export function deterministicNeedsAi(parsed: ParseResult, transcript: string): b
 }
 
 /** Convert validated AI output into the parser result shape the pipeline uses. */
-export function aiToParseResult(ai: AiUnderstanding, fallback: ParseResult): ParseResult | null {
+export function aiToParseResult(ai: AiUnderstanding, fallback: ParseResult,
+  transcript = ''): ParseResult | null {
   if (!['record_sale', 'record_purchase', 'record_payment', 'check_stock_price',
     'daily_summary', 'check_party_balance'].includes(ai.intent)) return null;
   const sameIntent = ai.intent === fallback.intent;
   const pick = <T,>(aiValue: T | undefined, fallbackValue: T | undefined): T | undefined =>
     aiValue ?? (sameIntent ? fallbackValue : undefined);
   const warnings: string[] = [];
+  // Amount guard: LLM figures must be stated in THIS message. A figure
+  // from earlier context/examples (stale 65000) is replaced by the
+  // deterministic message amount, or dropped with a warning.
+  const stated = transcript ? messageAmounts(transcript) : [];
+  const guardAmount = (value: number | undefined, fallbackValue: number | undefined,
+    label: string): number | undefined => {
+    if (value === undefined || !stated.length) return value;
+    const qty = ai.quantity ?? fallback.quantity;
+    const ok = stated.includes(value)
+      || (qty !== undefined && qty > 0 && stated.some((a) => a * qty === value || a / qty === value));
+    if (ok) return value;
+    warnings.push(`AI ${label} did not match this message — used the amount you stated.`);
+    return fallbackValue !== undefined && stated.includes(fallbackValue)
+      ? fallbackValue : stated[0];
+  };
+  const guardedTotal = guardAmount(ai.totalNpr, sameIntent ? fallback.totalNpr : undefined, 'total');
+  const guardedPaid = ai.paidNpr !== undefined && stated.length && !stated.includes(ai.paidNpr)
+    ? (sameIntent && fallback.paidNpr !== undefined && stated.includes(fallback.paidNpr)
+      ? fallback.paidNpr : undefined) : ai.paidNpr;
+  const guardedAmount = guardAmount(ai.amountNpr, sameIntent ? fallback.amountNpr : undefined, 'amount');
   const result: ParseResult = {
     intent: ai.intent as VoiceIntent,
     language: ai.language,
@@ -299,9 +324,9 @@ export function aiToParseResult(ai: AiUnderstanding, fallback: ParseResult): Par
     productQuery: pick(ai.productQuery, fallback.productQuery),
     quantity: pick(ai.quantity, fallback.quantity),
     unitCode: pick(ai.unitCode, fallback.unitCode) ?? 'pcs',
-    totalNpr: pick(ai.totalNpr, fallback.totalNpr),
-    paidNpr: pick(ai.paidNpr, fallback.paidNpr),
-    amountNpr: pick(ai.amountNpr, fallback.amountNpr),
+    totalNpr: guardedTotal ?? (sameIntent ? fallback.totalNpr : undefined),
+    paidNpr: guardedPaid ?? (sameIntent ? fallback.paidNpr : undefined),
+    amountNpr: guardedAmount ?? (sameIntent ? fallback.amountNpr : undefined),
     direction: pick(ai.direction, fallback.direction),
     confidence: { intent: ai.confidence },
     warnings,
@@ -316,6 +341,10 @@ export function aiToParseResult(ai: AiUnderstanding, fallback: ParseResult): Par
     if (!result.productQuery) warnings.push('Product not heard.');
     if (!result.partyName) warnings.push('Party name not heard — a new party can be created on confirm.');
     if (result.totalNpr === undefined) warnings.push('Total amount not heard; catalog price will be used.');
+    if (result.quantity && result.quantity > 1 && result.totalNpr !== undefined) {
+      warnings.push(`Rs. ${result.totalNpr.toLocaleString('en-IN')} treated as the total for ${result.quantity} `
+        + `(Rs. ${Math.round((result.totalNpr / result.quantity) * 100) / 100} each) — edit the card if that was per piece.`);
+    }
   }
   if (result.intent === 'record_payment') {
     if (!result.amountNpr) warnings.push('Amount not heard. How much?');

@@ -134,6 +134,68 @@ describe('AssistantChat (chatbot + voice surface)', () => {
     expect(calls.filter((c) => c.url.endsWith('/parse'))[1].body.selectedProductId).toBe('new-sofa-id');
   });
 
+  it('Devanagari purchase recovery: purchase price, Did-you-mean, no stale 65000', async () => {
+    mockFetch((url) => {
+      const b = base(url); if (b) return b;
+      if (url.endsWith('/parse')) return {
+        intent: 'record_purchase', warnings: [],
+        reply: 'Did you mean "Sofa"? Tap it, or create "safa" as a new product — nothing is posted yet.',
+        needsProduct: { name: 'safa', intent: 'record_purchase', partyName: 'भैरव सपना',
+          quantity: 10, unitCode: 'pcs', totalNpr: 50000, unitPriceNpr: 5000,
+          priceKind: 'purchase',
+          suggestions: [{ id: 'p1', label: 'Sofa', score: 0.9 }],
+          catalog: [{ id: 'p1', name: 'Sofa' }] } };
+      return {};
+    });
+    render(<AssistantChat accessToken="token" />);
+    fireEvent.change(screen.getByLabelText('Message the assistant'),
+      { target: { value: 'hello मलाई भैरव सपनाबाट १० वटा सफा ५० हजार पर्ने किन्नुपर्ने थियो।' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+    expect(await screen.findByText(/Did you mean "Sofa"/)).toBeTruthy();
+    expect(screen.getByText(/भैरव सपना · 10 pcs · total Rs\. 50,000/)).toBeTruthy();
+    const price = screen.getByLabelText('Purchase price in NPR') as HTMLInputElement;
+    expect(price.value).toBe('5000');
+    expect(price.placeholder).not.toBe('65000');
+    expect(screen.queryByLabelText('Sale price in NPR')).toBeNull();
+  });
+
+  it('quantity follow-up resumes pending command; stock unknown has no stale price', async () => {
+    let parseCount = 0;
+    const calls = mockFetch((url) => {
+      const b = base(url); if (b) return b;
+      if (url.endsWith('/parse')) {
+        parseCount += 1;
+        if (parseCount === 1) return { intent: 'record_sale', warnings: [],
+          reply: 'Sofa kati ota? Quantity bhannus — jastai "दुईवटा" wa "2 ota".',
+          pendingCommand: 'Ram lai sofa', suggestions: ['2 ota', '5 ota', '10 ota'] };
+        if (parseCount === 2) return { intent: 'record_sale', draft, warnings: [] };
+        return { intent: 'check_stock_price', warnings: [], answer: null,
+          reply: '"chair" catalog ma chhaina — stock herna mildaina.',
+          needsProduct: { name: 'chair', intent: 'check_stock_price',
+            priceKind: 'catalog', catalog: [{ id: 'p1', name: 'Sofa' }] } };
+      }
+      return {};
+    });
+    render(<AssistantChat accessToken="token" />);
+    fireEvent.change(screen.getByLabelText('Message the assistant'),
+      { target: { value: 'Ram lai sofa' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+    expect(await screen.findByText(/kati ota/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Message the assistant'),
+      { target: { value: 'दुईवटा' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+    await waitFor(() => expect(screen.getByText(/Draft ready/)).toBeTruthy());
+    const parses = calls.filter((c) => c.url.endsWith('/parse'));
+    expect(parses[1].body.pendingCommand).toBe('Ram lai sofa');
+    fireEvent.change(screen.getByLabelText('Message the assistant'),
+      { target: { value: 'Chair kati chha?' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+    expect(await screen.findByText(/catalog ma chhaina/)).toBeTruthy();
+    const price = screen.getByLabelText('Sale price in NPR') as HTMLInputElement;
+    expect(price.value).toBe('');
+    expect(price.placeholder).not.toContain('65000');
+  });
+
   it('agent greeting and clarification render tappable suggestions', async () => {
     mockFetch((url, init) => {
       const b = base(url); if (b) return b;

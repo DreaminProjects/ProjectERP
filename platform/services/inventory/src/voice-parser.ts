@@ -43,6 +43,13 @@ export const PRODUCT_ALIASES: Record<string, string[]> = {
   pipe: ['pipe'], paint: ['paint'], rang: ['paint'], plywood: ['plywood'],
   kath: ['wood', 'timber'], screw: ['screw'], kila: ['nail'], kabja: ['hinge'],
 };
+// Speech-recognition near misses (सफा heard for सोफा/sofa): suggest the
+// catalog product, never silently auto-select or create a duplicate.
+export const NEAR_MISS_ALIASES: Record<string, string[]> = {
+  safa: ['sofa'], sopha: ['sofa'], sofar: ['sofa'], 'सफा': ['sofa'],
+  kursi2: ['chair'], cheyar: ['chair'], tebal: ['table'], siment: ['cement'],
+};
+export const isNearMissQuery = (q: string) => Boolean(NEAR_MISS_ALIASES[q.toLowerCase().trim()]);
 const UNITS: Record<string, string> = {
   ota: 'pcs', wata: 'pcs', piece: 'pcs', pieces: 'pcs', pcs: 'pcs', pc: 'pcs',
   set: 'set', box: 'box', bora: 'bag', bag: 'bag', kg: 'kg', kilo: 'kg',
@@ -91,13 +98,50 @@ export const DEVANAGARI_WORDS: Record<string, string> = {
   'पसल': 'pasal', 'बिक्री': 'bikri', 'खरिद': 'kharid', 'भुक्तानी': 'payment',
   'को': 'ko', 'मा': 'ma', 'छैन': 'chhaina', 'भयो': 'bhayo', 'राम': 'ram',
   'श्याम': 'shyam', 'सीता': 'sita', 'हरि': 'hari', 'देखाऊ': 'dekha', 'देखाउ': 'dekha',
+  'मलाई': 'malai', 'हामीलाई': 'hamilai', 'किन्नुपर्ने': 'kinnuparne',
+  'किन्नुपर्छ': 'kinnuparne', 'किन्नु': 'kinnu', 'किनेँ': 'kine', 'किनेका': 'kineko',
+  'पर्ने': 'parne', 'चाहियो': 'chahiyo', 'चाहिएको': 'chahiyo', 'ल्याउनु': 'lyaye',
+  'बेच्नु': 'beche', 'सफा': 'safa', 'गोटा': 'ota', 'प्रति': 'prati',
+  'रुपैयाँ': 'rupaiya', 'रुपियाँ': 'rupaiya', 'करोड': 'karod',
+  'दस': 'das', 'एघार': 'eghara', 'बाह्र': 'bahra', 'तेह्र': 'tehra', 'चौध': 'chaudha',
+  'पन्ध्र': 'pandhra', 'सोह्र': 'sohra', 'सत्र': 'satra', 'अठार': 'athara',
+  'उन्नाइस': 'unnais', 'पच्चीस': 'pachis', 'तीस': 'tis', 'चालीस': 'chalis',
+  'पचास': 'pachas', 'साठी': 'sathi', 'सत्तरी': 'sattari', 'असी': 'asi', 'नब्बे': 'nabbe',
 };
 export function hasDevanagari(text: string): boolean {
   return /[\u0900-\u097F]/.test(text);
 }
+export function normalizeDevanagariDigits(text: string): string {
+  return text.replace(/[०-९]/g, (d) => String('०१२३४५६७८९'.indexOf(d)));
+}
 export function tokenize(text: string): string[] {
-  return text.toLowerCase().replace(/[.,!?;:'"()।]/g, ' ').split(/\s+/).filter(Boolean)
-    .map((token) => DEVANAGARI_WORDS[token] ?? token);
+  const raw = normalizeDevanagariDigits(text).toLowerCase()
+    .replace(/[.,!?;:'"()।]/g, ' ').split(/\s+/).filter(Boolean);
+  const out: string[] = [];
+  for (const token of raw) {
+    if (DEVANAGARI_WORDS[token]) { out.push(DEVANAGARI_WORDS[token]); continue; }
+    // Attached postpositions: सपनाबाट = सपना + बाट, रामलाई = राम + लाई.
+    const suffix = ['वटा', 'ओटा', 'गोटा', 'बाट', 'लाई', 'ले', 'को', 'मा'].find(
+      (suf) => token.endsWith(suf)
+        && token.length > suf.length + (['वटा', 'ओटा', 'गोटा'].includes(suf) ? 0 : 1));
+    if (suffix) {
+      const stem = token.slice(0, -suffix.length);
+      out.push(DEVANAGARI_WORDS[stem] ?? stem,
+        DEVANAGARI_WORDS[suffix] ?? (['वटा', 'ओटा', 'गोटा'].includes(suffix) ? 'ota' : suffix));
+    } else out.push(token);
+  }
+  return out;
+}
+/** Quantity-only follow-up answer: "दुईवटा", "2 ota", "dui ota", "दुई". */
+export function parseQuantityOnly(text: string): number | undefined {
+  const tokens = tokenize(text).filter((t) => !['ota', 'wata', 'piece', 'pieces', 'pcs', 'pc'].includes(t));
+  if (tokens.length !== 1) return undefined;
+  const value = numericToken(tokens[0]);
+  return value !== undefined && value > 0 && value < 100000 ? value : undefined;
+}
+/** All money amounts stated in this message only (never prior context). */
+export function messageAmounts(text: string): number[] {
+  return extractAmounts(tokenize(text));
 }
 
 export function parseTranscript(raw: string): ParseResult {
@@ -154,7 +198,8 @@ export function parseTranscript(raw: string): ParseResult {
     && /(kinyo|kineko|kincha|kinya)/.test(joined)
     && !joined.includes(' bata ');
   const isPurchase = !buyerSubject
-    && /(kine|kinyo|kinera|bought|purchase|supplier|lyaye|lyayeko)/.test(joined);
+    && /(kine|kinyo|kinera|kinnu|kinnuparne|chahiyo|bought|purchase|supplier|lyaye|lyayeko|kharid)/.test(joined)
+    || (!buyerSubject && joined.includes(' bata ') && /(malai|maile|hamilai|kinnu|chahiyo)/.test(joined));
   const intent: VoiceIntent = isPurchase ? 'record_purchase' : 'record_sale';
   let quantity = extractQuantity(tokens);
   const unitCode = tokens.map((t) => UNITS[t]).find(Boolean) ?? 'pcs';
@@ -176,6 +221,10 @@ export function parseTranscript(raw: string): ParseResult {
   if (partyName) confidence.party = 0.75; else warnings.push('Party name not heard — a new party can be created on confirm.');
   if (totalNpr !== undefined) confidence.total = 0.9; else warnings.push('Total amount not heard; catalog price will be used.');
   if (paidNpr !== undefined) confidence.paid = 0.9;
+  if (quantity !== undefined && quantity > 1 && totalNpr !== undefined) {
+    warnings.push(`Rs. ${totalNpr.toLocaleString('en-IN')} treated as the total for ${quantity} `
+      + `(Rs. ${Math.round((totalNpr / quantity) * 100) / 100} each) — edit the card if that was per piece.`);
+  }
   return { intent, language, partyName, productQuery, quantity, unitCode,
     totalNpr, paidNpr, confidence: { intent: 0.85, ...confidence }, warnings };
 }
@@ -223,9 +272,10 @@ const STOP = new Set(['lai', 'ma', 'becheko', 'beche', 'bechyo', 'sold', 'kineko
   'bought', 'advance', 'udharo', 'hajar', 'lakh', 'ota', 'wata', 'kati', 'chha', 'cha', 'stock',
   'price', 'mulya', 'rate', 'to', 'for', 'from', 'payment', 'paisa', 'payo', 'diye', 'tireko',
   'aja', 'hisab', 'baki', 'balance', 'ko', 'ho', 'rs', 'rupees', 'rupaiya', 'piece', 'pieces', 'pcs',
-  'le', 'kinyo', 'kineko', 'kincha', 'kinya']);
+  'le', 'kinyo', 'kineko', 'kincha', 'kinya', 'hello', 'hi', 'malai', 'hamilai',
+  'maile', 'kinnu', 'kinnuparne', 'parne', 'chahiyo', 'bata', 'prati', 'kharid']);
 function extractProductQuery(tokens: string[]): string | undefined {
-  const alias = tokens.find((t) => PRODUCT_ALIASES[t]);
+  const alias = tokens.find((t) => PRODUCT_ALIASES[t] || NEAR_MISS_ALIASES[t]);
   if (alias) return alias;
   const qtyIndex = tokens.findIndex((t, i) => numericToken(t) !== undefined && !MULTIPLIERS[tokens[i + 1] ?? '']);
   if (qtyIndex >= 0) {
@@ -237,6 +287,7 @@ function extractProductQuery(tokens: string[]): string | undefined {
   return words.length > 1 ? words[1] : undefined;
 }
 function extractPartyName(tokens: string[]): string | undefined {
+  tokens = tokens.filter((t) => !['hello', 'hi', 'hey', 'namaste', 'malai', 'hamilai'].includes(t));
   const le = tokens.indexOf('le');
   if (le > 0 && !['maile', 'hami', 'tapai', 'ma'].includes(tokens[le - 1])) {
     return capitalize(tokens.slice(0, le).join(' '));
@@ -262,12 +313,16 @@ export function matchCandidates<T extends { id: string; name: string }>(
   query: string, items: T[], extraTerms: (item: T) => string[] = () => [],
 ): Candidate[] {
   const q = query.toLowerCase().trim();
-  const terms = [q, ...(PRODUCT_ALIASES[q] ?? [])];
+  const terms = [q, ...(PRODUCT_ALIASES[q] ?? []), ...(NEAR_MISS_ALIASES[q] ?? [])];
   return items.map((item) => {
-    const haystacks = [item.name.toLowerCase(), ...extraTerms(item).map((s) => s.toLowerCase())];
+    // Empty terms (e.g. missing SKU) must never match: ''.includes x is
+    // true for every query and made "chair" match Sofa at its price.
+    const haystacks = [item.name.toLowerCase(), tokenize(item.name).join(' '),
+      ...extraTerms(item).map((s) => s.toLowerCase())].filter((h) => h.trim().length > 1);
     let score = 0;
     for (const [termIndex, term] of terms.entries()) {
-      const aliasFactor = termIndex === 0 ? 1 : 0.97;
+      const aliasFactor = termIndex === 0 ? 1
+        : NEAR_MISS_ALIASES[q]?.includes(term) ? 0.9 : 0.97;
       for (const hay of haystacks) {
         if (hay === term) score = Math.max(score, aliasFactor);
         else if (hay.split(/\s+/).includes(term)) score = Math.max(score, 0.95);
