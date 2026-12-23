@@ -106,11 +106,11 @@ password ≥12 chars with upper/lower/number/symbol). Same pattern with
 
 ## Step 4 — Vercel frontend (5 min)
 
-1. First point the frontend at your backend: edit
-   `platform/apps/web/vercel.json` and replace
-   `REPLACE-WITH-RENDER-SERVICE.onrender.com` with your real Render host
-   (e.g. `projecterp-api.onrender.com`). Commit + push — or tell Muse the
-   Render URL and it will do this commit for you. The rewrite keeps the
+1. The frontend already points at the live backend:
+   `platform/apps/web/vercel.json` rewrites `/api/*` to
+   `https://projecterp-api.onrender.com/api/*` (set 2026-12-23 after the
+   Render service went live). If the Render service is ever renamed, update
+   that host and push. The rewrite keeps the
    browser same-origin (`/api/...`), so no CORS config and the refresh
    cookie (SameSite=Strict) works.
 2. Vercel → **Add New → Project** → import `DreaminProjects/ProjectERP`.
@@ -186,8 +186,8 @@ password ≥12 chars with upper/lower/number/symbol). Same pattern with
 - **Migration failure on boot**: logs show `[<service>-migrate]`. Usually
   wrong DB name/password or pooler host. Fix env in Render → Manual Deploy.
   Migrations are idempotent and advisory-locked; re-running is safe.
-- **Frontend loads but API calls 404**: the `vercel.json` rewrite still has
-  the placeholder host, or Root Directory is `platform` instead of
+- **Frontend loads but API calls 404**: the `vercel.json` rewrite host doesn't match the live Render
+  service (`projecterp-api.onrender.com`), or Root Directory is `platform` instead of
   `platform/apps/web`. Fix, push, redeploy.
 - **Microphone blocked**: must be the HTTPS Vercel URL (not a LAN/IP
   address), and allow mic permission in the browser site settings.
