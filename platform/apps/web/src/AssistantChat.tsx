@@ -47,7 +47,11 @@ function loadHistory(): ChatMessage[] {
   } catch { return []; }
 }
 
-export function AssistantChat({ accessToken }: { accessToken: string }) {
+export function AssistantChat({ accessToken, embedded = false, onAiStatus }: {
+  accessToken: string;
+  embedded?: boolean;
+  onAiStatus?: (available: boolean | null) => void;
+}) {
   const [messages, setMessages] = useState<ChatMessage[]>(loadHistory);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -83,8 +87,14 @@ export function AssistantChat({ accessToken }: { accessToken: string }) {
   useEffect(() => {
     let cancelled = false;
     fetch('/api/v1/inventory/draft-actions/chat-status', { headers })
-      .then(async (res) => { if (!cancelled && res.ok) setAiAvailable(Boolean((await res.json()).available)); })
-      .catch(() => { if (!cancelled) setAiAvailable(false); });
+      .then(async (res) => {
+        if (!cancelled && res.ok) {
+          const available = Boolean((await res.json()).available);
+          setAiAvailable(available);
+          onAiStatus?.(available);
+        }
+      })
+      .catch(() => { if (!cancelled) { setAiAvailable(false); onAiStatus?.(false); } });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accessToken]);
@@ -205,17 +215,24 @@ export function AssistantChat({ accessToken }: { accessToken: string }) {
   }
 
   return (
-    <section className="assistant-chat" aria-label="Business assistant chat and voice">
+    <section className={`assistant-chat ${embedded ? 'assistant-chat-embedded' : ''}`} aria-label="Business assistant chat and voice">
       <div className="assistant-chat-head">
-        <div>
-          <h2>Assistant — chat &amp; voice</h2>
-          <p>Type or speak in Nepali, English or mixed. Sales, purchases and payments become a
-            draft card first — nothing posts until you Confirm.</p>
-          {aiAvailable !== null && <p className="assistant-ai-status">
-            {aiAvailable
-              ? 'AI understanding: on — free-form phrasing works; figures still come from your data.'
-              : 'AI understanding: off — standard commands still work.'}</p>}
-        </div>
+        {!embedded && (
+          <div>
+            <h2>Assistant — chat &amp; voice</h2>
+            <p>Type or speak in Nepali, English or mixed. Sales, purchases and payments become a
+              draft card first — nothing posts until you Confirm.</p>
+            {aiAvailable !== null && <p className="assistant-ai-status">
+              {aiAvailable
+                ? 'AI understanding: on — free-form phrasing works; figures still come from your data.'
+                : 'AI understanding: off — standard commands still work.'}</p>}
+          </div>
+        )}
+        {embedded && (
+          <p className="assistant-embedded-intro">
+            Type or speak in Nepali, English or mixed. Nothing posts until you Confirm.
+          </p>
+        )}
         <div className="assistant-chat-tools">
           <div className="assistant-lang">
             <span id="assistant-lang-label">Voice language</span>
