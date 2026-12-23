@@ -14,6 +14,11 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import {
+  AuthDefenceService,
+  clientIpFromRequest,
+  rethrowDefenceError,
+} from './auth-defence.service';
 import { AuthRateLimitGuard } from './auth-rate-limit.guard';
 import { AuthRateLimitService } from './auth-rate-limit.service';
 import {
@@ -37,6 +42,7 @@ export class BillingController {
   constructor(
     private readonly billing: BillingService,
     private readonly rateLimits: AuthRateLimitService,
+    private readonly defence: AuthDefenceService,
   ) {}
 
   @Get('plans')
@@ -95,13 +101,38 @@ export class BillingController {
   @UseGuards(AuthRateLimitGuard)
   async loginAdmin(
     @Body() input: PlatformAdminLoginDto,
+    @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<{
     accessToken: string;
     expiresIn: number;
     admin: { id: string; email: string; displayName: string };
   }> {
-    const session = await this.billing.loginPlatformAdmin(input.email, input.password);
+    let session: Awaited<ReturnType<BillingService['loginPlatformAdmin']>>;
+    try {
+      session = await this.defence.defence.attemptLogin(
+        {
+          scope: 'admin-login',
+          identifier: input.email.trim().toLowerCase(),
+          email: input.email,
+          ip: clientIpFromRequest(request),
+          captchaToken: input.turnstileToken,
+        },
+        async () => {
+          try {
+            const value = await this.billing.loginPlatformAdmin(input.email, input.password);
+            return { ok: true as const, value };
+          } catch (error) {
+            if (error instanceof HttpException && error.getStatus() === HttpStatus.UNAUTHORIZED) {
+              return { ok: false as const };
+            }
+            throw error;
+          }
+        },
+      );
+    } catch (error) {
+      rethrowDefenceError(error, response);
+    }
     setAdminRefreshCookie(response, session.refreshToken);
     return {
       accessToken: session.accessToken,

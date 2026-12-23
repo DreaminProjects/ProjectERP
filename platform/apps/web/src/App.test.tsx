@@ -199,4 +199,34 @@ describe('industry dashboard review', () => {
     expect(screen.queryByText('Dashboard concept preview')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Submit a bank or wallet payment' })).toBeInTheDocument();
   });
+
+  it('shows the generic error and no captcha widget while Turnstile is dormant', async () => {
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Welcome back' });
+    fireEvent.change(screen.getByLabelText('Business workspace'), { target: { value: 'sample-store' } });
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'owner@example.test' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'not-a-real-password' } });
+    vi.mocked(fetch).mockResolvedValueOnce(response({
+      statusCode: 401, message: 'Invalid credentials', code: 'invalid_credentials',
+      captchaRequired: true, retryAfterSeconds: 4,
+    }, 401));
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+    expect(await screen.findByText('The business workspace, email, or password is not correct.')).toBeInTheDocument();
+    // No VITE_TURNSTILE_SITE_KEY in tests: widget stays dormant.
+    expect(screen.queryByText(/complete this verification/i)).not.toBeInTheDocument();
+  });
+
+  it('tells the user exactly how long to wait when sign-in is throttled', async () => {
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Welcome back' });
+    fireEvent.change(screen.getByLabelText('Business workspace'), { target: { value: 'sample-store' } });
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'owner@example.test' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'not-a-real-password' } });
+    vi.mocked(fetch).mockResolvedValueOnce(response({
+      statusCode: 429, message: 'Too many sign-in attempts. Please wait before trying again.',
+      code: 'too_many_attempts', captchaRequired: false, retryAfterSeconds: 42,
+    }, 429));
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+    expect(await screen.findByText('Too many sign-in attempts. Please wait 42 seconds before trying again.')).toBeInTheDocument();
+  });
 });

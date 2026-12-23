@@ -63,6 +63,13 @@ export class PlatformAdminLoginDto {
   @MinLength(1)
   @MaxLength(256)
   password!: string;
+
+  // Cloudflare Turnstile token, required only after repeated failures and
+  // only when Turnstile is configured. See docs/AUTH-DEFENCE.md.
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  turnstileToken?: string;
 }
 
 export class ActivateOwnerDto {
