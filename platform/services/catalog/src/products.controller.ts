@@ -17,7 +17,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import { Pool } from 'pg';
+import { createPool } from './database';
 import { ProductImageStorage } from './product-image-storage';
 
 interface ProductInput {
@@ -34,7 +34,7 @@ interface ProductInput {
 
 @Injectable()
 export class ProductsControllerDatabase {
-  private readonly pool = new Pool();
+  private readonly pool = createPool('smart-business-catalog');
 
   query(text: string, values: unknown[] = []) {
     return this.pool.query(text, values);

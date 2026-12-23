@@ -1,9 +1,9 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { Pool } from 'pg';
+import { createPool } from './database';
 
 async function migrate(): Promise<void> {
-  const pool = new Pool();
+  const pool = createPool('smart-business-catalog-migrate');
   const directory = process.env.MIGRATIONS_DIR ?? resolve(__dirname, '../migrations');
   try {
     await pool.query(`

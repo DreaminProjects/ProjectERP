@@ -1,9 +1,9 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { createPublicKey, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { importPKCS8, importSPKI, jwtVerify, SignJWT } from 'jose';
 import type { BusinessType, TenantRole } from './permissions';
 import { ROLE_PERMISSIONS } from './permissions';
+import { readJwtKey } from './jwt-key';
 
 export interface AuthenticatedUser {
   id: string;
@@ -27,12 +27,7 @@ export class TokenService implements OnModuleInit {
   private readonly verificationKey: ReturnType<typeof importSPKI>;
 
   constructor() {
-    const keyPath = process.env.AUTH_JWT_PRIVATE_KEY_PATH;
-    if (!keyPath) {
-      throw new Error('AUTH_JWT_PRIVATE_KEY_PATH is required');
-    }
-
-    const privateKey = readFileSync(keyPath, 'utf8');
+    const privateKey = readJwtKey('AUTH_JWT_PRIVATE_KEY', 'AUTH_JWT_PRIVATE_KEY_PATH');
     const publicKey = createPublicKey(privateKey).export({ type: 'spki', format: 'pem' }).toString();
     this.signingKey = importPKCS8(privateKey, 'RS256');
     this.verificationKey = importSPKI(publicKey, 'RS256');

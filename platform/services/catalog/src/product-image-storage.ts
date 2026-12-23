@@ -21,6 +21,16 @@ export class ProductImageStorage {
   private readonly logger = new Logger(ProductImageStorage.name);
   private internalClient: S3Client | undefined;
   private publicClient: S3Client | undefined;
+  private warnedUnconfigured = false;
+
+  isConfigured(): boolean {
+    return Boolean(
+      process.env.PRODUCT_IMAGE_S3_BUCKET &&
+      process.env.PRODUCT_IMAGE_S3_ENDPOINT &&
+      process.env.PRODUCT_IMAGE_S3_ACCESS_KEY &&
+      process.env.PRODUCT_IMAGE_S3_SECRET_KEY,
+    );
+  }
 
   async put(tenantId: string, productId: string, file: ProductImageFile): Promise<string> {
     if (file.size > MAX_IMAGE_BYTES || file.buffer.length > MAX_IMAGE_BYTES) {
@@ -50,7 +60,15 @@ export class ProductImageStorage {
     }
   }
 
-  async signedUrl(key: string): Promise<string> {
+  /** Null when storage is not configured: product lists keep working without images. */
+  async signedUrl(key: string): Promise<string | null> {
+    if (!this.isConfigured()) {
+      if (!this.warnedUnconfigured) {
+        this.warnedUnconfigured = true;
+        this.logger.warn('Product image storage not configured; images hidden. Set PRODUCT_IMAGE_S3_* to enable.');
+      }
+      return null;
+    }
     try {
       return await getSignedUrl(
         this.getPublicClient(),
@@ -80,7 +98,7 @@ export class ProductImageStorage {
 
   private bucket(): string {
     const bucket = process.env.PRODUCT_IMAGE_S3_BUCKET;
-    if (!bucket) throw new ServiceUnavailableException('Product image storage is not configured.');
+    if (!bucket) throw new ServiceUnavailableException('Product image storage is not configured. Set PRODUCT_IMAGE_S3_* (Cloudflare R2) to enable uploads.');
     return bucket;
   }
 
@@ -109,7 +127,8 @@ export class ProductImageStorage {
     return new S3Client({
       endpoint,
       region: process.env.PRODUCT_IMAGE_S3_REGION ?? 'us-east-1',
-      forcePathStyle: true,
+      // MinIO needs path style; Cloudflare R2 accepts it too. Override if your provider differs.
+      forcePathStyle: process.env.PRODUCT_IMAGE_S3_FORCE_PATH_STYLE !== 'false',
       credentials: { accessKeyId, secretAccessKey },
     });
   }

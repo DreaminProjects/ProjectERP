@@ -16,7 +16,7 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import { Pool } from 'pg';
+import { createPool } from './database';
 
 type MovementType = 'opening' | 'adjustment_in' | 'adjustment_out';
 
@@ -63,7 +63,7 @@ interface ResolvedLine extends TransactionLineInput {
 
 @Injectable()
 export class InventoryDatabase {
-  private readonly pool = new Pool();
+  private readonly pool = createPool('smart-business-inventory');
 
   query(text: string, values: unknown[] = []) {
     return this.pool.query(text, values);

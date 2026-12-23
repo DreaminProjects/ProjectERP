@@ -2,19 +2,15 @@ import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { createProxyMiddleware } from 'http-proxy-middleware';
 import { importSPKI, jwtVerify } from 'jose';
-import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module';
 import { getAccessFailure, getRequiredFeatures, getSeatLimitFailure, type SubscriptionStatus } from './access-policy';
 import { rewriteServicePath } from './proxy-path';
+import { readJwtKey } from './jwt-key';
 
 async function bootstrap(): Promise<void> {
-  const publicKeyPath = process.env.GATEWAY_JWT_PUBLIC_KEY_PATH;
-  if (!publicKeyPath) {
-    throw new Error('GATEWAY_JWT_PUBLIC_KEY_PATH is required');
-  }
-  const verificationKey = await importSPKI(readFileSync(publicKeyPath, 'utf8'), 'RS256');
+  const verificationKey = await importSPKI(readJwtKey('GATEWAY_JWT_PUBLIC_KEY', 'GATEWAY_JWT_PUBLIC_KEY_PATH'), 'RS256');
   const app = await NestFactory.create(AppModule, { bodyParser: false });
   const server = app.getHttpAdapter().getInstance();
   server.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS ?? 0));

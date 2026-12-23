@@ -1,6 +1,6 @@
 import { Controller, Get, Injectable, Logger, Module, ServiceUnavailableException } from '@nestjs/common';
 import type { Pool } from 'pg';
-import { Pool as PostgresPool } from 'pg';
+import { createPool } from './database';
 
 @Injectable()
 class DatabaseHealthService {
@@ -8,7 +8,7 @@ class DatabaseHealthService {
   private readonly logger = new Logger(DatabaseHealthService.name);
 
   constructor() {
-    this.pool = new PostgresPool();
+    this.pool = createPool('smart-business-sales');
   }
 
   async check(): Promise<void> {
