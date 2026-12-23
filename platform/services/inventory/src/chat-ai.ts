@@ -106,6 +106,9 @@ const SYSTEM_PROMPT = [
   'direction (received or paid, payments only), confidence (0 to 1), reply (general_question only).',
   'Amounts are NPR numbers: "15 hajar" = 15000, "1 lakh 50 hajar" = 150000.',
   'totalNpr is the full sale/purchase amount; paidNpr is advance/paid part; amountNpr is a payment amount.',
+  'Buyer-subject Nepali "Ram le 65000 ko sofa kinyo" means Ram bought FROM the shop: record_sale,',
+  'partyName Ram, productQuery sofa, totalNpr 65000, quantity 1 if not spoken.',
+  '"Supplier bata kinyo" or "maile kinyo" means the shop bought: record_purchase.',
   'Extract only what the message actually says. Never invent products, parties, quantities, or amounts.',
   'Omit fields you are unsure about. For general_question, reply briefly and do not state any',
   'business figures, stock, or balances — you have no access to the shop data.',
@@ -297,6 +300,11 @@ export function aiToParseResult(ai: AiUnderstanding, fallback: ParseResult): Par
     warnings,
   };
   if ((result.intent === 'record_sale' || result.intent === 'record_purchase')) {
+    if (!result.quantity && result.productQuery && result.totalNpr !== undefined) {
+      result.quantity = 1;
+      result.confidence.quantity = 0.5;
+      warnings.push('Quantity not spoken — assumed 1. Check the card before confirming.');
+    }
     if (!result.quantity) warnings.push('Quantity not heard.');
     if (!result.productQuery) warnings.push('Product not heard.');
     if (!result.partyName) warnings.push('Party name not heard — a new party can be created on confirm.');

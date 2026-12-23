@@ -119,9 +119,18 @@ export function parseTranscript(raw: string): ParseResult {
       direction, confidence: { intent: 0.85, ...confidence }, warnings };
   }
 
-  const isPurchase = /(kine|kinyo|kinera|bought|purchase|supplier|lyaye|lyayeko)/.test(joined);
+  // Buyer-subject Nepali: "Ram le 65000 ko sofa kinyo" = Ram bought FROM
+  // the shop -> sale. Shop-buying is "Supplier bata kinyo" (bata = from)
+  // or "maile kinyo" (I bought) -> purchase.
+  const leIndex = tokens.indexOf('le');
+  const buyerSubject = leIndex > 0
+    && !['maile', 'hami', 'tapai', 'ma'].includes(tokens[leIndex - 1])
+    && /(kinyo|kineko|kincha|kinya)/.test(joined)
+    && !joined.includes(' bata ');
+  const isPurchase = !buyerSubject
+    && /(kine|kinyo|kinera|bought|purchase|supplier|lyaye|lyayeko)/.test(joined);
   const intent: VoiceIntent = isPurchase ? 'record_purchase' : 'record_sale';
-  const quantity = extractQuantity(tokens);
+  let quantity = extractQuantity(tokens);
   const unitCode = tokens.map((t) => UNITS[t]).find(Boolean) ?? 'pcs';
   const productQuery = extractProductQuery(tokens);
   const partyName = extractPartyName(tokens);
@@ -129,7 +138,14 @@ export function parseTranscript(raw: string): ParseResult {
   const totalNpr = amounts[0];
   const paidNpr = paidMatch && amounts.length > 1 ? amounts[1]
     : paidMatch && amounts.length === 1 && quantity !== undefined ? undefined : undefined;
-  if (quantity !== undefined) confidence.quantity = 0.9; else warnings.push('Quantity not heard.');
+  // Amount-only phrasing ("65000 ko sofa"): quantity defaults to 1, shown
+  // editable on the draft card — never silently hidden.
+  if (quantity === undefined && productQuery && totalNpr !== undefined) {
+    quantity = 1;
+    confidence.quantity = 0.5;
+    warnings.push('Quantity not spoken — assumed 1. Check the card before confirming.');
+  } else if (quantity !== undefined) confidence.quantity = 0.9;
+  else warnings.push('Quantity not heard.');
   if (productQuery) confidence.product = 0.8; else warnings.push('Product not heard.');
   if (partyName) confidence.party = 0.75; else warnings.push('Party name not heard — a new party can be created on confirm.');
   if (totalNpr !== undefined) confidence.total = 0.9; else warnings.push('Total amount not heard; catalog price will be used.');
@@ -180,7 +196,8 @@ function extractQuantity(tokens: string[]): number | undefined {
 const STOP = new Set(['lai', 'ma', 'becheko', 'beche', 'bechyo', 'sold', 'kineko', 'kine', 'kinyo',
   'bought', 'advance', 'udharo', 'hajar', 'lakh', 'ota', 'wata', 'kati', 'chha', 'cha', 'stock',
   'price', 'mulya', 'rate', 'to', 'for', 'from', 'payment', 'paisa', 'payo', 'diye', 'tireko',
-  'aja', 'hisab', 'baki', 'balance', 'ko', 'ho', 'rs', 'rupees', 'rupaiya', 'piece', 'pieces', 'pcs']);
+  'aja', 'hisab', 'baki', 'balance', 'ko', 'ho', 'rs', 'rupees', 'rupaiya', 'piece', 'pieces', 'pcs',
+  'le', 'kinyo', 'kineko', 'kincha', 'kinya']);
 function extractProductQuery(tokens: string[]): string | undefined {
   const alias = tokens.find((t) => PRODUCT_ALIASES[t]);
   if (alias) return alias;
@@ -194,6 +211,10 @@ function extractProductQuery(tokens: string[]): string | undefined {
   return words.length > 1 ? words[1] : undefined;
 }
 function extractPartyName(tokens: string[]): string | undefined {
+  const le = tokens.indexOf('le');
+  if (le > 0 && !['maile', 'hami', 'tapai', 'ma'].includes(tokens[le - 1])) {
+    return capitalize(tokens.slice(0, le).join(' '));
+  }
   const lai = tokens.indexOf('lai');
   if (lai > 0) return capitalize(tokens.slice(0, lai).join(' '));
   const from = tokens.indexOf('from');

@@ -80,3 +80,14 @@ Confirm — that check is the safety gate.
 
 Set `CHAT_ENABLED=false` (or remove the keys) and restart/redeploy. Chat and
 voice keep working with the built-in parser.
+
+## Acceptance example
+
+Typed or spoken: **"Ram le 65000 ko sofa kinyo"** (Ram bought a sofa for
+Rs. 65,000) creates a **sale draft card** — Ram, Sofa, quantity 1 (editable,
+since quantity was not spoken) × Rs. 65,000. Nothing is saved yet. Tapping
+**Confirm & post** saves it as a real sales record in the database through
+the normal posting pipeline (stock and balance effects included); Cancel
+saves nothing. This sentence works even with AI off. Adding fresh keys to
+the environment later needs **zero code change** — restart/redeploy and the
+Assistant header flips to "AI understanding: on" automatically.
