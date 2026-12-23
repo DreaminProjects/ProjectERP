@@ -7,7 +7,7 @@
 // the browser) only when basic parsing is uncertain. History is localStorage (this browser
 // only); drafts themselves live on the server and survive reloads.
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
-import { Bot, Mic, Send, Trash2, User } from 'lucide-react';
+import { Bot, Check, ChevronDown, Mic, PackagePlus, Pencil, Send, Trash2, User } from 'lucide-react';
 import { describeAnswer, listenOnce, parseVoiceEdit, speak, speechSupported, VoiceLang, whatsappShareUrl } from './voice';
 
 export interface DraftLine { productId: string; productName?: string; quantity: string; unitCode: string; unitPriceNpr: string }
@@ -21,6 +21,7 @@ interface Candidate { id: string; label: string; score: number }
 export interface ChatMessage {
   id: string; role: 'user' | 'assistant'; text: string; source?: 'text' | 'voice';
   draft?: Draft; choices?: { kind: string; candidates: Candidate[]; command: string };
+  needsProduct?: { name: string; catalog: { id: string; name: string }[]; command: string };
   summary?: boolean; understanding?: { mode: 'ai' | 'deterministic'; provider?: string };
 }
 const STORAGE_KEY = 'projecterp-assistant-chat-v1';
@@ -53,6 +54,7 @@ export function AssistantChat({ accessToken }: { accessToken: string }) {
   const [listening, setListening] = useState(false);
   const [interim, setInterim] = useState('');
   const [lang, setLang] = useState<VoiceLang>('ne-NP');
+  const [langOpen, setLangOpen] = useState(false);
   const [aiAvailable, setAiAvailable] = useState<boolean | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const headers = { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' };
@@ -113,6 +115,12 @@ export function AssistantChat({ accessToken }: { accessToken: string }) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         say(data.message ?? 'Could not understand that. Try one of the examples below.');
+        return;
+      }
+      if (data.needsProduct) {
+        say(`I could not match "${data.needsProduct.name || 'that product'}" to your catalog. Create it, pick an existing product, or edit the name — nothing is posted yet.`,
+          { understanding: data.understanding,
+            needsProduct: { ...data.needsProduct, command: text } });
         return;
       }
       if (data.needsChoice) {
@@ -209,12 +217,23 @@ export function AssistantChat({ accessToken }: { accessToken: string }) {
               : 'AI understanding: off — standard commands still work.'}</p>}
         </div>
         <div className="assistant-chat-tools">
-          <label>Voice language{' '}
-            <select aria-label="Voice language" value={lang} onChange={(e) => setLang(e.target.value as VoiceLang)}>
-              <option value="ne-NP">Nepali (mixed)</option>
-              <option value="en-US">English</option>
-            </select>
-          </label>
+          <div className="assistant-lang">
+            <span id="assistant-lang-label">Voice language</span>
+            <button type="button" className="assistant-lang-button" aria-haspopup="listbox" aria-expanded={langOpen}
+              aria-labelledby="assistant-lang-label" onClick={() => setLangOpen((open) => !open)}>
+              {lang === 'ne-NP' ? 'Nepali (mixed)' : 'English'} <ChevronDown size={15} />
+            </button>
+            {langOpen && (
+              <div className="assistant-lang-menu" role="listbox" aria-label="Voice language">
+                {([['ne-NP', 'Nepali (mixed)'], ['en-US', 'English']] as [VoiceLang, string][]).map(([value, label]) => (
+                  <button key={value} type="button" role="option" aria-selected={lang === value}
+                    onClick={() => { setLang(value); setLangOpen(false); }}>
+                    {label}{lang === value && <Check size={15} />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <button type="button" className="assistant-clear" aria-label="Clear chat history"
             onClick={() => { setMessages([]); try { localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ } }}>
             <Trash2 size={15} /> Clear
@@ -255,6 +274,11 @@ export function AssistantChat({ accessToken }: { accessToken: string }) {
                   ))}
                 </div>
               )}
+              {m.needsProduct && (
+                <ProductRecovery needsProduct={m.needsProduct} busy={busy} headers={headers}
+                  onPick={(id) => void send(m.needsProduct!.command, 'text', { selectedProductId: id })}
+                  onEditName={() => setInput(m.needsProduct!.command)} />
+              )}
               {m.draft && <DraftCard draft={m.draft} busy={busy}
                 onConfirm={() => void act(m.draft!, 'confirm')}
                 onReject={() => void act(m.draft!, 'reject')}
@@ -289,6 +313,69 @@ export function AssistantChat({ accessToken }: { accessToken: string }) {
     </section>
   );
 }
+
+function ProductRecovery({ needsProduct, busy, headers, onPick, onEditName }: {
+  needsProduct: { name: string; catalog: { id: string; name: string }[]; command: string };
+  busy: boolean; headers: Record<string, string>;
+  onPick: (productId: string) => void; onEditName: () => void;
+}) {
+  const [name, setName] = useState(needsProduct.name);
+  const [unit, setUnit] = useState('pcs');
+  const [price, setPrice] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState('');
+  async function create() {
+    if (!name.trim() || creating) return;
+    setCreating(true); setError('');
+    try {
+      const sku = name.trim().toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)
+        || `ITEM-${Date.now()}`;
+      const res = await fetch('/api/v1/catalog/products', {
+        method: 'POST', headers,
+        body: JSON.stringify({ sku, name: name.trim(), category: 'General', description: '',
+          baseUnitCode: unit.trim() || 'pcs', salePriceNpr: price || '0', expectedCostNpr: '0' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message ?? 'Product could not be created.');
+      onPick(data.id ?? data.product?.id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Product could not be created.');
+    } finally { setCreating(false); }
+  }
+  return (
+    <div className="assistant-recovery">
+      <div className="assistant-recovery-create">
+        <label>New product name
+          <input value={name} onChange={(e) => setName(e.target.value)} aria-label="New product name" />
+        </label>
+        <label>Unit
+          <input value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="Product unit" />
+        </label>
+        <label>Sale price (NPR)
+          <input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" aria-label="Sale price in NPR" placeholder="65000" />
+        </label>
+        <button type="button" className="assistant-confirm" disabled={busy || creating || !name.trim()} onClick={() => void create()}>
+          <PackagePlus size={15} /> {creating ? 'Creating…' : 'Create & continue'}
+        </button>
+      </div>
+      {error && <p role="alert" className="assistant-recovery-error">{error}</p>}
+      {needsProduct.catalog.length > 0 && (
+        <div className="assistant-recovery-pick">
+          <span>Or pick from your catalog:</span>
+          <div className="assistant-choices">
+            {needsProduct.catalog.slice(0, 12).map((item) => (
+              <button key={item.id} type="button" disabled={busy} onClick={() => onPick(item.id)}>{item.name}</button>
+            ))}
+          </div>
+        </div>
+      )}
+      <button type="button" className="assistant-recovery-edit" onClick={onEditName}>
+        <Pencil size={14} /> Edit the name and resend
+      </button>
+    </div>
+  );
+}
+
 
 function DraftCard({ draft, busy, onConfirm, onReject, onEditLine }: {
   draft: Draft; busy: boolean;

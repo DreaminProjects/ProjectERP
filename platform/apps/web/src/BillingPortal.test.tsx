@@ -67,3 +67,36 @@ describe('billing onboarding pages', () => {
     expect(screen.getByText('krishna-furnitures')).toBeInTheDocument();
   });
 });
+
+describe('platform admin dashboard', () => {
+  it('renders plan features as labelled checkbox rows grouped by category', async () => {
+    const { AdminPortal } = await import('./BillingPortal');
+    const dashboard = { totalClients: 1, pendingTrials: 0, activeTrials: 0, expiredTrials: 0, activeSubscriptions: 0, pendingPayments: 0 };
+    const plans = [{
+      code: 'starter', name: 'Starter', monthly_price_npr: '900.00', max_users: 1,
+      features: [
+        { code: 'inventory', name: 'Inventory & stock', category: 'Operations', enabled: true },
+        { code: 'ai_chatbot', name: 'AI business assistant', category: 'Intelligence', enabled: false },
+      ],
+    }];
+    const fetchMock = vi.fn((url: string) => {
+      if (url.endsWith('/admin/refresh')) return Promise.resolve(response({ accessToken: 'token', admin: { displayName: 'Krishna' } }));
+      if (url.endsWith('/admin/dashboard')) return Promise.resolve(response(dashboard));
+      if (url.endsWith('/admin/plans')) return Promise.resolve(response(plans));
+      return Promise.resolve(response([]));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<AdminPortal />);
+
+    const inventory = await screen.findByLabelText('Inventory & stock');
+    expect(inventory).toBeChecked();
+    expect(screen.getByLabelText('AI business assistant')).not.toBeChecked();
+    expect(screen.getByRole('heading', { name: 'Operations' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Intelligence' })).toBeInTheDocument();
+    expect(screen.getByText('1 of 2 features included')).toBeInTheDocument();
+    expect(screen.getByLabelText('Starter monthly price in NPR')).toHaveValue('900.00');
+    fireEvent.click(screen.getByLabelText('AI business assistant'));
+    expect(screen.getByLabelText('AI business assistant')).toBeChecked();
+    expect(screen.getByText('2 of 2 features included')).toBeInTheDocument();
+  });
+});

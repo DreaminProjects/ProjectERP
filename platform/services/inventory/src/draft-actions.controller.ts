@@ -186,7 +186,8 @@ export class DraftActionsController {
     }
 
     if (parsed.intent === 'check_stock_price') {
-      if (!product) return { intent: parsed.intent, language: parsed.language, understanding, answer: null, warnings };
+      if (!product) return { intent: parsed.intent, language: parsed.language, understanding, answer: null, warnings,
+        needsProduct: { name: parsed.productQuery ?? '', catalog: products.map((item) => ({ id: item.id, name: item.name })) } };
       const stock = await this.database.query(
         `SELECT warehouse_code, quantity::text FROM stock_balances
          WHERE tenant_id=$1 AND product_id=$2 ORDER BY warehouse_code`, [ctx.tenantId, product.id]);
@@ -227,7 +228,13 @@ export class DraftActionsController {
         amountNpr: String(parsed.amountNpr),
         paymentDate: new Date().toISOString().slice(0, 10), reference: source };
     } else {
-      if (!product) throw new BadRequestException('Product could not be matched to the catalog.');
+      if (!product) {
+        // Recoverable, not a dead end: the Assistant offers create-product,
+        // pick-from-catalog, or edit-name, then resends with selectedProductId.
+        return { intent: parsed.intent, language: parsed.language, understanding, warnings,
+          needsProduct: { name: parsed.productQuery ?? '',
+            catalog: products.map((item) => ({ id: item.id, name: item.name })) } };
+      }
       if (!parsed.quantity) throw new BadRequestException('Quantity was not heard.');
       const unitPrice = parsed.totalNpr
         ? Math.round((parsed.totalNpr / parsed.quantity) * 100) / 100

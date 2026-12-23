@@ -12,6 +12,7 @@ export interface AuthenticatedUser {
   displayName: string;
   role: TenantRole;
   businessType: BusinessType;
+  tenantName?: string;
   subscriptionStatus: 'trialing' | 'active' | 'expired' | 'suspended' | 'unconfigured';
   billingAccessUntil: number | null;
   entitlements: string[];

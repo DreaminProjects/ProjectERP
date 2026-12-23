@@ -102,7 +102,35 @@ describe('AssistantChat (chatbot + voice surface)', () => {
     mockFetch((url) => base(url) ?? {});
     render(<AssistantChat accessToken="token" />);
     expect(screen.getByRole('button', { name: /Push to talk/ })).toBeTruthy();
-    expect(screen.getByLabelText('Voice language')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Voice language/ })).toBeTruthy();
     expect(screen.getByLabelText('Message the assistant')).toBeTruthy();
+  });
+
+  it('unmatched product offers create/pick/edit instead of a dead end', async () => {
+    let parseCount = 0;
+    const calls = mockFetch((url) => {
+      if (url.endsWith('/catalog/products')) return { id: 'new-sofa-id', name: 'Sofa' };
+      const b = base(url); if (b) return b;
+      if (url.endsWith('/parse')) {
+        parseCount += 1;
+        return parseCount === 1
+          ? { intent: 'record_sale', warnings: [], needsProduct: { name: 'sofa', catalog: [{ id: 'p9', name: 'Wooden Chair' }] } }
+          : { intent: 'record_sale', draft, warnings: [] };
+      }
+      return {};
+    });
+    render(<AssistantChat accessToken="token" />);
+    fireEvent.change(screen.getByLabelText('Message the assistant'),
+      { target: { value: 'Ram le 65000 ko sofa kinyo' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+    expect(await screen.findByText(/could not match "sofa"/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Wooden Chair/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Edit the name/ })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Sale price in NPR'), { target: { value: '65000' } });
+    fireEvent.click(screen.getByRole('button', { name: /Create & continue/ }));
+    await waitFor(() => expect(screen.getByText(/Draft ready/)).toBeTruthy());
+    const create = calls.find((c) => c.url.endsWith('/catalog/products'));
+    expect(create?.body).toMatchObject({ name: 'sofa', salePriceNpr: '65000' });
+    expect(calls.filter((c) => c.url.endsWith('/parse'))[1].body.selectedProductId).toBe('new-sofa-id');
   });
 });

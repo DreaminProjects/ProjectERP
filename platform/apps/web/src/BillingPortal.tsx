@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, CheckCircle, LockKeyhole, ShieldCheck, Store } from 'lucide-react';
+import { ArrowLeft, BadgeCheck, Building2, CheckCircle, Clock3, CreditCard, Inbox, LockKeyhole, LogOut, ReceiptText, ShieldCheck, Store, TimerOff, Users } from 'lucide-react';
 import { TurnstileWidget, turnstileSiteKey } from './Turnstile';
 
 interface Plan {
@@ -494,25 +494,31 @@ export function AdminPortal() {
   return (
     <main className="admin-page">
       <header className="admin-header">
-        <div><span className="brand-mark">sb</span><div><strong>Platform control center</strong><small>Signed in as {adminName}</small></div></div>
-        <button className="portal-secondary" type="button" onClick={() => void logout()}>Sign out</button>
+        <div className="admin-header-brand"><span className="brand-mark">sb</span><div><strong>Platform control center</strong><small>Signed in as {adminName}</small></div></div>
+        <button className="portal-secondary" type="button" onClick={() => void logout()}><LogOut size={15} /> Sign out</button>
       </header>
       {error && <p className="portal-error admin-error" role="alert">{error}</p>}
       {activationUrl && <section className="admin-alert"><strong>Owner activation link created</strong><p>Workspace slug: <b>{activationSlug}</b>. Email delivery is not configured. Share this one-time link securely; it expires in 48 hours.</p><a href={activationUrl}>{activationUrl}</a><button type="button" onClick={() => setActivationUrl('')}>Dismiss</button></section>}
       {busy && !data ? <p className="portal-loading">Loading administrator data…</p> : data && <>
-        <section className="admin-metrics">
+        <section className="admin-metrics" aria-label="Platform summary">
           {[
-            ['Clients', data.dashboard.totalClients],
-            ['Trial requests', data.dashboard.pendingTrials],
-            ['Active trials', data.dashboard.activeTrials],
-            ['Expired trials', data.dashboard.expiredTrials],
-            ['Paid subscriptions', data.dashboard.activeSubscriptions],
-            ['Payments to verify', data.dashboard.pendingPayments],
-          ].map(([label, value]) => <article key={label}><span>{label}</span><strong>{value}</strong></article>)}
+            { label: 'Clients', value: data.dashboard.totalClients, Icon: Building2 },
+            { label: 'Trial requests', value: data.dashboard.pendingTrials, Icon: Inbox },
+            { label: 'Active trials', value: data.dashboard.activeTrials, Icon: Clock3 },
+            { label: 'Expired trials', value: data.dashboard.expiredTrials, Icon: TimerOff },
+            { label: 'Paid subscriptions', value: data.dashboard.activeSubscriptions, Icon: BadgeCheck },
+            { label: 'Payments to verify', value: data.dashboard.pendingPayments, Icon: ReceiptText },
+          ].map(({ label, value, Icon }) => (
+            <article key={label}>
+              <span className="admin-metric-icon"><Icon size={16} /></span>
+              <span className="admin-metric-label">{label}</span>
+              <strong>{value}</strong>
+            </article>
+          ))}
         </section>
         <section className="admin-section">
-          <h2>Trial requests</h2>
-          {data.trials.filter((trial) => trial.status === 'pending').length === 0 && <p className="portal-muted">No pending requests.</p>}
+          <div className="admin-section-head"><div><h2>Trial requests</h2><p>Approve a business to start its 15-day free trial.</p></div></div>
+          {data.trials.filter((trial) => trial.status === 'pending').length === 0 && <div className="admin-empty"><Inbox size={20} /><p>No pending requests.</p><small>New trial requests from the website will appear here.</small></div>}
           {data.trials.filter((trial) => trial.status === 'pending').map((trial) => (
             <article className="admin-row" key={trial.id}>
               <div><strong>{trial.company_name}</strong><p>{trial.business_type.replace('_', ' ')} · {trial.location} · {trial.owner_name} ({trial.owner_email})</p><small>{trial.plan_name} · NPR {formatMoney(trial.monthly_price_npr)}/month {trial.company_domain ? `· ${trial.company_domain}` : ''}</small></div>
@@ -521,19 +527,19 @@ export function AdminPortal() {
           ))}
         </section>
         <section className="admin-section">
-          <h2>Plan configuration</h2>
+          <div className="admin-section-head"><div><h2>Plan configuration</h2><p>Pricing, user limits and included features for each plan. Changes apply when you save a plan.</p></div></div>
           {data.plans.map((plan) => (
             <PlanEditor key={plan.code} plan={plan} onSave={() => void savePlan(plan)} onChange={(updated) => setData((current) => current ? { ...current, plans: current.plans.map((item) => item.code === plan.code ? updated : item) } : current)} />
           ))}
         </section>
         <section className="admin-section">
-          <h2>Clients and discounts</h2>
+          <div className="admin-section-head"><div><h2>Clients and discounts</h2><p>Workspaces on the platform, their plan and any discount.</p></div></div>
           {data.clients.map((client) => (
             <ClientRow key={client.id} client={client} onSaveDiscount={saveDiscount} onIssueInvite={issueOwnerInvite} />
           ))}
         </section>
         <section className="admin-section">
-          <h2>Manual payments</h2>
+          <div className="admin-section-head"><div><h2>Manual payments</h2><p>Verify payment proof submitted by workspace owners.</p></div></div>
           {data.payments.map((payment) => (
             <article className="admin-row" key={payment.id}>
               <div><strong>{payment.company_name} · NPR {formatMoney(payment.payable_amount_npr)}</strong><p>{payment.plan_code} · Transaction {payment.transaction_reference}</p><small>{payment.status} · {new Date(payment.submitted_at).toLocaleString()}</small></div>
@@ -546,7 +552,7 @@ export function AdminPortal() {
               </div>
             </article>
           ))}
-          {data.payments.length === 0 && <p className="portal-muted">No payment submissions yet. Free trials do not create payment records.</p>}
+          {data.payments.length === 0 && <div className="admin-empty"><CreditCard size={20} /><p>No payment submissions yet.</p><small>Free trials do not create payment records.</small></div>}
         </section>
       </>}
     </main>
@@ -660,19 +666,32 @@ export function OwnerBillingPage({ accessToken, displayName, onBack, onLogout }:
 }
 
 function PlanEditor({ plan, onSave, onChange }: { plan: Plan; onSave: () => void; onChange: (plan: Plan) => void }) {
+  const enabledCount = plan.features.filter((feature) => feature.enabled).length;
+  const categories = [...new Set(plan.features.map((feature) => feature.category ?? 'Features'))];
   return (
     <article className="admin-plan">
       <div className="admin-plan-head">
-        <strong>{plan.name}</strong>
-        <label>Monthly NPR<input value={plan.monthly_price_npr} inputMode="decimal" onChange={(event) => onChange({ ...plan, monthly_price_npr: event.target.value })} /></label>
-        <label>User limit<input type="number" min={1} max={500} value={plan.max_users} onChange={(event) => onChange({ ...plan, max_users: Number(event.target.value) })} /></label>
-        <button type="button" onClick={onSave}>Save plan</button>
+        <div className="admin-plan-title">
+          <strong>{plan.name}</strong>
+          <small>{enabledCount} of {plan.features.length} features included</small>
+        </div>
+        <label className="admin-field"><span>Monthly price (NPR)</span><input value={plan.monthly_price_npr} inputMode="decimal" aria-label={`${plan.name} monthly price in NPR`} onChange={(event) => onChange({ ...plan, monthly_price_npr: event.target.value })} /></label>
+        <label className="admin-field"><span>User limit</span><input type="number" min={1} max={500} value={plan.max_users} aria-label={`${plan.name} user limit`} onChange={(event) => onChange({ ...plan, max_users: Number(event.target.value) })} /></label>
+        <button className="admin-save-plan" type="button" onClick={onSave}>Save plan</button>
       </div>
-      <div className="admin-features">
-        {plan.features.map((feature) => (
-          <label key={feature.code}><input type="checkbox" checked={Boolean(feature.enabled)} onChange={(event) => onChange({ ...plan, features: plan.features.map((item) => item.code === feature.code ? { ...item, enabled: event.target.checked } : item) })} />{feature.name}</label>
-        ))}
-      </div>
+      {categories.map((category) => (
+        <div className="admin-feature-group" key={category}>
+          <h3>{category}</h3>
+          <div className="admin-features">
+            {plan.features.filter((feature) => (feature.category ?? 'Features') === category).map((feature) => (
+              <label className={`admin-feature ${feature.enabled ? 'enabled' : ''}`} key={feature.code}>
+                <input type="checkbox" checked={Boolean(feature.enabled)} onChange={(event) => onChange({ ...plan, features: plan.features.map((item) => item.code === feature.code ? { ...item, enabled: event.target.checked } : item) })} />
+                <span>{feature.name}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      ))}
     </article>
   );
 }
