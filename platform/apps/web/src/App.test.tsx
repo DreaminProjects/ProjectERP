@@ -135,8 +135,6 @@ describe('industry dashboard review', () => {
       ['Employees & attendance', 'Employees & attendance'],
       ['Payees & partial pay', 'Payees & partial pay'],
       ['Accounting & cashbook', 'Accounting & cashbook'],
-      ['Supplier bill scanner', 'Supplier bill scanner'],
-      ['Business insights', 'Business insights'],
       ['Reports & insights', 'Reports & insights'],
       ['IRD & sync center', 'IRD & sync center'],
       ['Settings', 'Workspace settings'],
@@ -151,10 +149,17 @@ describe('industry dashboard review', () => {
       if (navigationLabel === 'Reports & insights') {
         expect(await screen.findByRole('heading', { name: 'Current operational summary' })).toBeInTheDocument();
       }
-      if (navigationLabel === 'Business insights') {
-        expect(screen.getByText('This module is not active yet')).toBeInTheDocument();
-      }
     }
+
+    // INTELLIGENCE section removed from sidebar; chatbot is the floating widget.
+    expect(within(navigation).queryByText('INTELLIGENCE')).not.toBeInTheDocument();
+    expect(within(navigation).queryByRole('button', { name: 'Supplier bill scanner' })).not.toBeInTheDocument();
+    expect(within(navigation).queryByRole('button', { name: 'Business insights' })).not.toBeInTheDocument();
+    expect(within(navigation).queryByRole('button', { name: 'Assistant' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open business assistant' }));
+    expect(await screen.findByRole('dialog', { name: /assistant/i })).toBeInTheDocument();
+    expect(screen.getByLabelText('Message the assistant')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close assistant' }));
 
     fireEvent.click(within(navigation).getByRole('button', { name: /Feature review/ }));
     expect(await screen.findByRole('heading', { name: 'Which features should we build?' })).toBeInTheDocument();

@@ -13,12 +13,10 @@ import {
   LockKeyhole,
   LogOut,
   Menu,
-  PackageSearch,
   ReceiptText,
   RotateCw,
   Search,
   ShieldCheck,
-  Sparkles,
   Store,
   Clock3,
   Users,
@@ -38,7 +36,7 @@ import {
 import { getPageTitle, PagePreview, type PreviewPageId } from './PagePreview';
 import { OverviewDashboard } from './OverviewDashboard';
 import { ErpDocumentsPage } from './ErpDocumentsPage';
-import { DraftActionsPage } from './DraftActionsPage';
+import { FloatingAssistant } from './FloatingAssistant';
 import { TurnstileWidget, turnstileSiteKey } from './Turnstile';
 
 const MarketingSite = lazy(() => import('./MarketingSite').then((module) => ({ default: module.MarketingSite })));
@@ -69,7 +67,7 @@ const reviewChoices: { value: ReviewChoice; label: string }[] = [
   { value: 'remove', label: 'Remove' },
 ];
 
-type PageId = 'overview' | 'orders' | 'review' | 'voice-drafts' | PreviewPageId;
+type PageId = 'overview' | 'orders' | 'review' | PreviewPageId;
 
 const navigationGroups: {
   label: string;
@@ -94,14 +92,6 @@ const navigationGroups: {
       { id: 'employees', label: 'Employees & attendance', icon: Clock3 },
       { id: 'payroll', label: 'Payees & partial pay', icon: Wallet },
       { id: 'accounting', label: 'Accounting & cashbook', icon: CreditCard },
-    ],
-  },
-  {
-    label: 'INTELLIGENCE',
-    items: [
-      { id: 'scanner', label: 'Supplier bill scanner', icon: PackageSearch },
-      { id: 'copilot', label: 'Business insights', icon: Sparkles },
-      { id: 'voice-drafts', label: 'Assistant', icon: Sparkles },
     ],
   },
   {
@@ -191,9 +181,7 @@ export function App() {
       ? 'Orders & quotes'
       : activePage === 'review'
         ? 'Feature review'
-        : activePage === 'voice-drafts'
-          ? 'Assistant'
-          : getPageTitle(activePage, previewType);
+        : getPageTitle(activePage, previewType);
   const reviewFeatures = useMemo(() => getReviewFeatures(previewType), [previewType]);
   const groupedFeatures = useMemo(
     () => groupReviewFeatures(reviewFeatures),
@@ -516,7 +504,6 @@ export function App() {
             </div>
           </section>}
 
-          {activePage === 'voice-drafts' && <DraftActionsPage accessToken={accessToken} />}
           {activePage === 'orders' && (
             <ErpDocumentsPage accessToken={accessToken} businessLabel={currentDashboard.label} />
           )}
@@ -526,7 +513,7 @@ export function App() {
           {activePage === 'employees' && <PeoplePage key="employees" accessToken={accessToken} mode="employees" />}
           {activePage === 'payroll' && <PeoplePage key="payroll" accessToken={accessToken} mode="payroll" />}
 
-          {activePage !== 'overview' && activePage !== 'orders' && activePage !== 'review' && activePage !== 'voice-drafts' && !isTransactionPage(activePage) && !isPeoplePage(activePage) && (
+          {activePage !== 'overview' && activePage !== 'orders' && activePage !== 'review' && !isTransactionPage(activePage) && !isPeoplePage(activePage) && (
             <PagePreview
               key={`${activePage}-${previewType}`}
               page={activePage}
@@ -541,6 +528,12 @@ export function App() {
           </footer>
         </div>
       </main>
+
+      <FloatingAssistant
+        accessToken={accessToken}
+        businessName={user.tenantName || user.displayName}
+        onOpenTool={(page) => navigateTo(page)}
+      />
 
       {commandOpen && (
         <div
@@ -595,7 +588,7 @@ export function App() {
 function isLiveBusinessPage(page: PageId): boolean {
   return page === 'inventory' || page === 'orders' || page === 'sales' || page === 'customers' ||
     page === 'suppliers' || page === 'employees' || page === 'payroll' ||
-    page === 'workflow' || page === 'adjustments' || page === 'voice-drafts';
+    page === 'workflow' || page === 'adjustments';
 }
 
 function isTransactionPage(page: PageId): boolean {
