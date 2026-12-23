@@ -22,7 +22,8 @@ function mockFetch(handler: (url: string, init?: any) => any) {
   }));
   return calls;
 }
-const base = (url: string) => url.endsWith('/draft-actions') ? { drafts: [] } : null;
+const base = (url: string) => url.endsWith('/draft-actions') ? { drafts: [] }
+  : url.endsWith('/chat-status') ? { available: false } : null;
 
 beforeEach(() => { localStorage.clear(); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -82,6 +83,19 @@ describe('AssistantChat (chatbot + voice surface)', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Wooden Chair/ }));
     await waitFor(() => expect(screen.getByText(/Draft ready/)).toBeTruthy());
     expect(calls.filter((c) => c.url.endsWith('/parse'))[1].body.selectedProductId).toBe('p1');
+  });
+
+  it('AI-understood draft is labelled and AI status shown honestly', async () => {
+    mockFetch((url) => url.endsWith('/chat-status') ? { available: true }
+      : base(url) ?? { intent: 'record_sale', draft, warnings: [],
+          understanding: { mode: 'ai', provider: 'groq' } });
+    render(<AssistantChat accessToken="token" />);
+    expect(await screen.findByText(/AI understanding: on/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Message the assistant'),
+      { target: { value: 'Aaja Ram le 2 ota kursi lagyo' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+    expect(await screen.findByText(/AI understood \(groq\)/)).toBeTruthy();
+    expect(screen.getByText(/Nothing is posted yet/)).toBeTruthy();
   });
 
   it('voice assistant stays present beside chat (push-to-talk + language)', () => {

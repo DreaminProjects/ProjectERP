@@ -3,7 +3,8 @@
 // money/stock commands become a DraftAction confirm/edit card inline, and
 // nothing posts until the owner taps Confirm. Read-only questions (stock,
 // price, party balance, "aja ko hisab") answer from real data. Deterministic
-// parser, no LLM, no API keys — $0. History is localStorage (this browser
+// parser first; optional server-side AI understanding (env keys never reach
+// the browser) only when basic parsing is uncertain. History is localStorage (this browser
 // only); drafts themselves live on the server and survive reloads.
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Bot, Mic, Send, Trash2, User } from 'lucide-react';
@@ -20,7 +21,7 @@ interface Candidate { id: string; label: string; score: number }
 export interface ChatMessage {
   id: string; role: 'user' | 'assistant'; text: string; source?: 'text' | 'voice';
   draft?: Draft; choices?: { kind: string; candidates: Candidate[]; command: string };
-  summary?: boolean;
+  summary?: boolean; understanding?: { mode: 'ai' | 'deterministic'; provider?: string };
 }
 const STORAGE_KEY = 'projecterp-assistant-chat-v1';
 const money = (n: number) => `Rs. ${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
@@ -52,6 +53,7 @@ export function AssistantChat({ accessToken }: { accessToken: string }) {
   const [listening, setListening] = useState(false);
   const [interim, setInterim] = useState('');
   const [lang, setLang] = useState<VoiceLang>('ne-NP');
+  const [aiAvailable, setAiAvailable] = useState<boolean | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const headers = { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' };
 
@@ -74,6 +76,16 @@ export function AssistantChat({ accessToken }: { accessToken: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accessToken]);
   useEffect(() => { void refreshDrafts(); }, [refreshDrafts]);
+
+  // Honest AI labelling: server reports booleans only, never keys.
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/v1/inventory/draft-actions/chat-status', { headers })
+      .then(async (res) => { if (!cancelled && res.ok) setAiAvailable(Boolean((await res.json()).available)); })
+      .catch(() => { if (!cancelled) setAiAvailable(false); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accessToken]);
 
   const say = (text: string, extra: Partial<ChatMessage> = {}) =>
     setMessages((prev) => [...prev, { id: uid(), role: 'assistant', text, ...extra }]);
@@ -105,20 +117,22 @@ export function AssistantChat({ accessToken }: { accessToken: string }) {
       }
       if (data.needsChoice) {
         say(`Which ${data.needsChoice} did you mean? Tap one — I will not guess.`,
-          { choices: { kind: data.needsChoice, candidates: data.candidates ?? [], command: text } });
+          { understanding: data.understanding,
+            choices: { kind: data.needsChoice, candidates: data.candidates ?? [], command: text } });
         return;
       }
       if (data.answer) {
         const answer = describeAnswer(data.intent, data.answer);
-        say(answer, { summary: data.intent === 'daily_summary' });
+        say(answer, { summary: data.intent === 'daily_summary', understanding: data.understanding });
         if (source === 'voice') speak(answer, lang);
       } else if (data.intent && !data.draft) {
-        say((data.warnings ?? []).join(' ') || 'I could not find that in your data yet.');
+        say(data.reply || (data.warnings ?? []).join(' ') || 'I could not find that in your data yet.',
+          { understanding: data.understanding });
       }
       if (data.draft) {
         const warnings = (data.warnings ?? []).join(' ');
         say(`Draft ready — check the card and Confirm to post. Nothing is posted yet.${warnings ? ` ${warnings}` : ''}`,
-          { draft: data.draft });
+          { draft: data.draft, understanding: data.understanding });
         if (source === 'voice') speak('Draft ready. Check the card, then confirm.', lang);
       }
     } catch {
@@ -189,6 +203,10 @@ export function AssistantChat({ accessToken }: { accessToken: string }) {
           <h2>Assistant — chat &amp; voice</h2>
           <p>Type or speak in Nepali, English or mixed. Sales, purchases and payments become a
             draft card first — nothing posts until you Confirm.</p>
+          {aiAvailable !== null && <p className="assistant-ai-status">
+            {aiAvailable
+              ? 'AI understanding: on — free-form phrasing works; figures still come from your data.'
+              : 'AI understanding: off — standard commands still work.'}</p>}
         </div>
         <div className="assistant-chat-tools">
           <label>Voice language{' '}
@@ -217,6 +235,11 @@ export function AssistantChat({ accessToken }: { accessToken: string }) {
             {m.role === 'assistant' ? <Bot size={16} aria-hidden /> : <User size={16} aria-hidden />}
             <div className="assistant-msg-body">
               <p>{m.text}{m.source === 'voice' && m.role === 'user' ? ' (voice)' : ''}</p>
+              {m.role === 'assistant' && m.understanding && (
+                <p className="assistant-understanding">
+                  {m.understanding.mode === 'ai'
+                    ? `AI understood${m.understanding.provider ? ` (${m.understanding.provider})` : ''} — check before confirming`
+                    : 'Basic parser'}</p>)}
               {m.summary && (
                 <p><a href={whatsappShareUrl(m.text)} target="_blank" rel="noreferrer">
                   Share daily summary on WhatsApp</a> (you choose the recipient — nothing sends automatically)</p>
