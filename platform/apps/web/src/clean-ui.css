@@ -1042,6 +1042,16 @@ body {
 
 .assistant-ai-status { font-size: 13px; opacity: .8; margin-top: 4px; }
 .assistant-understanding { font-size: 12px; opacity: .65; }
+/* Agent answers: structured rows + tappable clarification options */
+.assistant-answer-list { list-style: none; margin: 8px 0 4px; padding: 0; display: grid; gap: 4px; }
+.assistant-answer-list li {
+  display: flex; justify-content: space-between; gap: 16px; align-items: baseline;
+  padding: 6px 10px; border: 1px solid var(--border, #e2e2e2); border-radius: 10px;
+  background: var(--surface, #fff); min-width: 0;
+}
+.assistant-answer-list span { overflow-wrap: anywhere; }
+.assistant-answer-list strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.assistant-suggestions button { text-align: left; }
 
 /* ============================================================
    Platform admin + portal polish (2026-12-23)

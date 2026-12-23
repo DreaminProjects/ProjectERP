@@ -44,7 +44,9 @@ test('chat balance answer comes from party data; unknown party warns, invents no
   const miss = await controller.parse(
     { transcript: 'Hari ko baki kati chha?', source: 'text' }, tenant, user, perms);
   assert.equal(miss.answer, null);
-  assert.match(miss.warnings.join(' '), /No customer or supplier matches/);
+  // No dead end: unknown party returns a create/pick/edit recovery card.
+  assert.equal(miss.needsParty.name, 'Hari');
+  assert.match(miss.reply, /Hari/);
 });
 
 test('invalid chat source is rejected', async () => {

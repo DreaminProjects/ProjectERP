@@ -38,7 +38,7 @@ describe('AssistantChat (chatbot + voice surface)', () => {
     fireEvent.change(screen.getByLabelText('Message the assistant'),
       { target: { value: 'Ram lai 20 ota chair, 15 hajar ma, 5 hajar advance' } });
     fireEvent.click(screen.getByRole('button', { name: /Send/ }));
-    expect(await screen.findByText(/Nothing is posted yet/)).toBeTruthy();
+    expect(await screen.findByText(/kei post bhayeko chhaina/)).toBeTruthy();
     expect(screen.getByText(/Total Rs\. 15,000/)).toBeTruthy();
     // Zero unconfirmed postings: only parse was called, no confirm yet.
     expect(calls.some((c) => c.url.endsWith('/confirm'))).toBe(false);
@@ -95,7 +95,7 @@ describe('AssistantChat (chatbot + voice surface)', () => {
       { target: { value: 'Aaja Ram le 2 ota kursi lagyo' } });
     fireEvent.click(screen.getByRole('button', { name: /Send/ }));
     expect(await screen.findByText(/AI understood \(groq\)/)).toBeTruthy();
-    expect(screen.getByText(/Nothing is posted yet/)).toBeTruthy();
+    expect(screen.getByText(/kei post bhayeko chhaina/)).toBeTruthy();
   });
 
   it('voice assistant stays present beside chat (push-to-talk + language)', () => {
@@ -132,5 +132,64 @@ describe('AssistantChat (chatbot + voice surface)', () => {
     const create = calls.find((c) => c.url.endsWith('/catalog/products'));
     expect(create?.body).toMatchObject({ name: 'sofa', salePriceNpr: '65000' });
     expect(calls.filter((c) => c.url.endsWith('/parse'))[1].body.selectedProductId).toBe('new-sofa-id');
+  });
+
+  it('agent greeting and clarification render tappable suggestions', async () => {
+    mockFetch((url, init) => {
+      const b = base(url); if (b) return b;
+      const body = JSON.parse(init.body);
+      return body.transcript === 'के छ खबर'
+        ? { intent: 'greeting', reply: 'Namaste! Ke garne?', suggestions: ['Aja ko hisab'] }
+        : { intent: 'clarify', reply: 'Tyo bujhna sakina.', suggestions: ['Aja ko hisab', 'Chair kati chha?'] };
+    });
+    render(<AssistantChat accessToken="token" />);
+    fireEvent.change(screen.getByLabelText('Message the assistant'), { target: { value: 'के छ खबर' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+    expect(await screen.findByText(/Namaste! Ke garne/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Confirm & post/ })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Message the assistant'), { target: { value: 'asdf qwer' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+    expect(await screen.findByText(/Tyo bujhna sakina/)).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Aja ko hisab' }).length).toBeGreaterThan(0);
+  });
+
+  it('confirm by chat text sends pendingDraftId and posts via server', async () => {
+    let parses = 0;
+    const calls = mockFetch((url) => {
+      const b = base(url); if (b) return b;
+      if (url.endsWith('/parse')) {
+        parses += 1;
+        return parses === 1
+          ? { intent: 'record_sale', draft, warnings: [] }
+          : { intent: 'confirm_draft', reply: 'Huncha — posted. Reference TXN-9.',
+              draft: { ...draft, status: 'posted', posted_ref: 'TXN-9' } };
+      }
+      return {};
+    });
+    render(<AssistantChat accessToken="token" />);
+    fireEvent.change(screen.getByLabelText('Message the assistant'),
+      { target: { value: 'Ram lai 20 ota chair, 15 hajar ma, 5 hajar advance' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+    expect(await screen.findByText(/Total Rs\. 15,000/)).toBeTruthy();
+    expect(screen.getByText(/Balance \(udharo\) Rs\. 10,000/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Message the assistant'), { target: { value: 'confirm gara' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+    expect(await screen.findByText(/Huncha — posted/)).toBeTruthy();
+    expect(calls.filter((c) => c.url.endsWith('/parse'))[1].body.pendingDraftId).toBe(draft.id);
+  });
+
+  it('unknown customer offers create/pick/edit recovery', async () => {
+    mockFetch((url) => base(url) ?? { intent: 'check_party_balance', answer: null,
+      reply: '"Hari" list ma chhaina.',
+      needsParty: { name: 'Hari', partyType: 'customer',
+        parties: [{ id: 'p1', name: 'Ram', partyType: 'customer' }] } });
+    render(<AssistantChat accessToken="token" />);
+    fireEvent.change(screen.getByLabelText('Message the assistant'),
+      { target: { value: 'Hari ko baki kati chha?' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+    expect(await screen.findByText(/list ma chhaina/)).toBeTruthy();
+    expect(screen.getByLabelText('New party name')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Ram \(customer\)/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Create & continue/ })).toBeTruthy();
   });
 });

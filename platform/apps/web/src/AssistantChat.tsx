@@ -8,7 +8,7 @@
 // only); drafts themselves live on the server and survive reloads.
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Bot, Check, ChevronDown, Mic, PackagePlus, Pencil, Send, Trash2, User } from 'lucide-react';
-import { describeAnswer, listenOnce, parseVoiceEdit, speak, speechSupported, VoiceLang, whatsappShareUrl } from './voice';
+import { describeAnswer, listenOnce, speak, speechSupported, VoiceLang, whatsappShareUrl } from './voice';
 
 export interface DraftLine { productId: string; productName?: string; quantity: string; unitCode: string; unitPriceNpr: string }
 export interface Draft {
@@ -22,6 +22,10 @@ export interface ChatMessage {
   id: string; role: 'user' | 'assistant'; text: string; source?: 'text' | 'voice';
   draft?: Draft; choices?: { kind: string; candidates: Candidate[]; command: string };
   needsProduct?: { name: string; catalog: { id: string; name: string }[]; command: string };
+  needsParty?: { name: string; partyType: string;
+    parties: { id: string; name: string; partyType: string }[]; command: string };
+  suggestions?: string[];
+  items?: { label: string; value: string }[];
   summary?: boolean; understanding?: { mode: 'ai' | 'deterministic'; provider?: string };
 }
 const STORAGE_KEY = 'projecterp-assistant-chat-v1';
@@ -113,14 +117,13 @@ export function AssistantChat({ accessToken, embedded = false, onAiStatus }: {
     }
     setBusy(true);
     try {
-      // A spoken/typed correction applies to the newest open draft card.
+      // Multi-turn context: the newest open draft travels with the message
+      // so "tyo 2 ota gar" / "confirm gara" act on it server-side.
       const open = [...messages].reverse().find((m) => m.draft && editable(m.draft))?.draft;
-      const edit = !selected && open ? parseVoiceEdit(text) : null;
-      if (edit && open) { await applyEdit(open, edit.field, edit.value); return; }
-
       const res = await fetch('/api/v1/inventory/draft-actions/parse', {
         method: 'POST', headers,
-        body: JSON.stringify({ transcript: text, source, idempotencyKey: uid(), ...selected }),
+        body: JSON.stringify({ transcript: text, source, idempotencyKey: uid(),
+          ...(open && !selected ? { pendingDraftId: open.id } : {}), ...selected }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -133,41 +136,44 @@ export function AssistantChat({ accessToken, embedded = false, onAiStatus }: {
             needsProduct: { ...data.needsProduct, command: text } });
         return;
       }
+      if (data.needsParty) {
+        say(data.reply || 'Customer/supplier match bhayena — naya banaune, chhanne, wa naam sachyaune?',
+          { understanding: data.understanding,
+            needsParty: { ...data.needsParty, command: text } });
+        return;
+      }
       if (data.needsChoice) {
         say(`Which ${data.needsChoice} did you mean? Tap one — I will not guess.`,
           { understanding: data.understanding,
             choices: { kind: data.needsChoice, candidates: data.candidates ?? [], command: text } });
         return;
       }
+      if (data.draft && ['confirm_draft', 'cancel_draft', 'edit_draft'].includes(data.intent)) {
+        replaceDraft(data.draft);
+        say(data.reply || 'Huncha.', { understanding: data.understanding,
+          suggestions: data.suggestions });
+        if (source === 'voice') speak(data.reply || 'Huncha.', lang);
+        return;
+      }
       if (data.answer) {
-        const answer = describeAnswer(data.intent, data.answer);
-        say(answer, { summary: data.intent === 'daily_summary', understanding: data.understanding });
+        const answer = data.reply || describeAnswer(data.intent, data.answer);
+        say(answer, { summary: data.intent === 'daily_summary', understanding: data.understanding,
+          items: answerItems(data.intent, data.answer), suggestions: data.suggestions });
         if (source === 'voice') speak(answer, lang);
       } else if (data.intent && !data.draft) {
-        say(data.reply || (data.warnings ?? []).join(' ') || 'I could not find that in your data yet.',
-          { understanding: data.understanding });
+        say(data.reply || (data.warnings ?? []).join(' ') || 'Tyo data ma bhettiyena.',
+          { understanding: data.understanding, suggestions: data.suggestions });
+        if (source === 'voice' && data.reply) speak(data.reply, lang);
       }
       if (data.draft) {
         const warnings = (data.warnings ?? []).join(' ');
-        say(`Draft ready — check the card and Confirm to post. Nothing is posted yet.${warnings ? ` ${warnings}` : ''}`,
+        say(`Draft ready — card check garera Confirm garnus, wa "confirm gara" bhannus. Ahile kei post bhayeko chhaina.${warnings ? ` ${warnings}` : ''}`,
           { draft: data.draft, understanding: data.understanding });
         if (source === 'voice') speak('Draft ready. Check the card, then confirm.', lang);
       }
     } catch {
       say('Network error — nothing was posted. Check the connection and send again.');
     } finally { setBusy(false); }
-  }
-
-  async function applyEdit(draft: Draft, field: 'quantity' | 'unitPriceNpr' | 'paidNpr', value: string) {
-    const payload = field === 'paidNpr'
-      ? { ...draft.payload, paidNpr: value }
-      : { ...draft.payload, lines: (draft.payload.lines ?? []).map((l, i) => (i === 0 ? { ...l, [field]: value } : l)) };
-    const res = await fetch(`/api/v1/inventory/draft-actions/${draft.id}`, {
-      method: 'PATCH', headers, body: JSON.stringify({ payload }) });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) { say(data.message ?? 'Edit was not saved. Check the numbers.'); return; }
-    replaceDraft(data.draft);
-    say(`Updated ${field === 'paidNpr' ? 'paid amount' : field} to ${value}. Check the card, then Confirm.`);
   }
 
   async function editLine(draft: Draft, index: number, field: 'quantity' | 'unitPriceNpr', value: string) {
@@ -291,6 +297,27 @@ export function AssistantChat({ accessToken, embedded = false, onAiStatus }: {
                   ))}
                 </div>
               )}
+              {m.items && m.items.length > 0 && (
+                <ul className="assistant-answer-list">
+                  {m.items.map((item, i) => (
+                    <li key={i}><span>{item.label}</span><strong>{item.value}</strong></li>
+                  ))}
+                </ul>
+              )}
+              {m.suggestions && m.suggestions.length > 0 && (
+                <div className="assistant-choices assistant-suggestions">
+                  {m.suggestions.map((suggestion) => (
+                    <button key={suggestion} type="button" disabled={busy}
+                      onClick={() => void send(suggestion, 'text')}>{suggestion}</button>
+                  ))}
+                </div>
+              )}
+              {m.needsParty && (
+                <PartyRecovery needsParty={m.needsParty} busy={busy} headers={headers}
+                  onPick={(id) => void send(m.needsParty!.command, 'text', { selectedPartyId: id })}
+                  onCreated={(name) => say(`"${name}" ${m.needsParty!.partyType} banayo. Aba feri bhannus — jastai "${name} ko baki kati chha?"`)}
+                  onEditName={() => setInput(m.needsParty!.command)} />
+              )}
               {m.needsProduct && (
                 <ProductRecovery needsProduct={m.needsProduct} busy={busy} headers={headers}
                   onPick={(id) => void send(m.needsProduct!.command, 'text', { selectedProductId: id })}
@@ -329,6 +356,29 @@ export function AssistantChat({ accessToken, embedded = false, onAiStatus }: {
         Voice input is not available in this browser — typing works fully. Chrome/Edge support push-to-talk.</p>}
     </section>
   );
+}
+
+// Structured list rendering for agent read-only answers (low stock,
+// top udharo, recent records, daily summary) inside the panel.
+function answerItems(intent: string, answer: any): { label: string; value: string }[] | undefined {
+  if (!answer) return undefined;
+  if (intent === 'daily_summary') return [
+    { label: 'Sales today', value: money(Number(answer.sales_today_npr ?? 0)) },
+    { label: 'Purchases today', value: money(Number(answer.purchases_today_npr ?? 0)) },
+    { label: 'Cash in', value: money(Number(answer.cash_in_today_npr ?? 0)) },
+    { label: 'Cash out', value: money(Number(answer.cash_out_today_npr ?? 0)) },
+    { label: 'Customer udharo', value: money(Number(answer.customer_credit_npr ?? 0)) },
+    { label: 'Low stock products', value: String(answer.low_stock_products ?? 0) },
+  ];
+  if (Array.isArray(answer.items)) return answer.items.map((item: any) => ({
+    label: item.productName ?? item.name ?? item.partyName ?? 'Item',
+    value: item.quantity !== undefined ? `${item.quantity} ${item.unitCode ?? ''}`.trim()
+      : item.balanceNpr !== undefined && intent === 'top_udharo' ? money(Number(item.balanceNpr))
+      : item.totalNpr !== undefined
+        ? `${item.transactionType === 'sale' ? 'Bikri' : 'Kharid'} ${money(Number(item.totalNpr))}`
+        : '',
+  }));
+  return undefined;
 }
 
 function ProductRecovery({ needsProduct, busy, headers, onPick, onEditName }: {
@@ -393,6 +443,65 @@ function ProductRecovery({ needsProduct, busy, headers, onPick, onEditName }: {
   );
 }
 
+
+function PartyRecovery({ needsParty, busy, headers, onPick, onCreated, onEditName }: {
+  needsParty: { name: string; partyType: string;
+    parties: { id: string; name: string; partyType: string }[]; command: string };
+  busy: boolean; headers: Record<string, string>;
+  onPick: (partyId: string) => void; onCreated: (name: string) => void; onEditName: () => void;
+}) {
+  const [name, setName] = useState(needsParty.name);
+  const [phone, setPhone] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState('');
+  async function create() {
+    if (!name.trim() || creating) return;
+    setCreating(true); setError('');
+    try {
+      const res = await fetch('/api/v1/inventory/parties', {
+        method: 'POST', headers,
+        body: JSON.stringify({ type: needsParty.partyType, name: name.trim(), phone: phone.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message ?? 'Party could not be created.');
+      onCreated(name.trim());
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Party could not be created.');
+    } finally { setCreating(false); }
+  }
+  return (
+    <div className="assistant-recovery">
+      <div className="assistant-recovery-create">
+        <label>{needsParty.partyType === 'supplier' ? 'New supplier name' : 'New customer name'}
+          <input value={name} onChange={(e) => setName(e.target.value)} aria-label="New party name" />
+        </label>
+        <label>Phone (optional)
+          <input value={phone} onChange={(e) => setPhone(e.target.value)} aria-label="Party phone" inputMode="tel" />
+        </label>
+        <button type="button" className="assistant-confirm" disabled={busy || creating || !name.trim()}
+          onClick={() => void create()}>
+          <PackagePlus size={15} /> {creating ? 'Creating…' : 'Create & continue'}
+        </button>
+      </div>
+      {error && <p role="alert" className="assistant-recovery-error">{error}</p>}
+      {needsParty.parties.length > 0 && (
+        <div className="assistant-recovery-pick">
+          <span>Or pick from your list:</span>
+          <div className="assistant-choices">
+            {needsParty.parties.slice(0, 12).map((item) => (
+              <button key={item.id} type="button" disabled={busy} onClick={() => onPick(item.id)}>
+                {item.name} ({item.partyType})
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <button type="button" className="assistant-recovery-edit" onClick={onEditName}>
+        <Pencil size={14} /> Edit the name and resend
+      </button>
+    </div>
+  );
+}
 
 function DraftCard({ draft, busy, onConfirm, onReject, onEditLine }: {
   draft: Draft; busy: boolean;

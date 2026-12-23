@@ -5,13 +5,45 @@ commands use the built-in deterministic parser. The optional AI layer only
 helps understand free-form phrasing the parser is unsure about, e.g.
 "Aaja Ram le 2 ota kursi lagyo, 15 hajar pachhi dinchha re."
 
+## Agent behaviour (supervised, not autonomous)
+
+Every message is auto-classified and answered accordingly:
+
+- **Conversation**: greetings/smalltalk in English, roman Nepali and
+  Devanagari ("namaste", "ke chha khabar", "के छ खबर") get a friendly
+  reply with tappable suggestions — never a transaction.
+- **Read-only questions** answer immediately from real database data:
+  stock/price, party balance, "aja ko hisab", low stock ("kun stock
+  sakina lagyo?"), top udharo, recent sales/purchases. Figures are
+  computed server-side, never invented; missing data is said plainly.
+- **Write actions** (sale, purchase, payment) become a DraftAction
+  confirm/edit card. Nothing posts without Confirm — the card button or
+  typing/saying "confirm gara" / "ho". "cancel gara" / "haina" cancels.
+- **Multi-turn edits**: with a draft open, "tyo 2 ota gar", "price 60000
+  gar", "advance 5 hajar gar", "Ram hoina Shyam" edit that draft.
+- **Create requests**: "naya customer Hari add gara" / "naya product
+  wardrobe add gara" open create/pick/edit recovery cards. Unmatched
+  product/customer in any command does the same — no dead ends.
+- **Unclear messages** (including unclear Devanagari) get a clarifying
+  question with tappable options, never a bare error or a guessed draft.
+- Replies follow the user's language mix (roman Nepali / English),
+  short and shopkeeper-friendly, NPR formatted.
+
+Honest limits: this is a **supervised agent** — it detects intent and
+proposes complete actions, but a human confirms every money/stock post.
+It does not plan multi-step work autonomously. AI understanding stays
+off until fresh provider keys are set in server env (below); the
+deterministic agent above works fully without them. Supplier bill
+scanner and Business insights remain placeholder modules.
+
 ## Safety rules (built in)
 
 - Provider keys live in **server environment variables only**. They are never
   sent to the browser, stored in the repo, or shown in status responses
   (the Assistant header only shows AI on/off).
 - The AI only extracts intent (sale / purchase / payment / stock / balance /
-  daily summary / general question). It cannot post anything: money and
+  daily summary / greeting / help / low stock / top udharo / recent /
+  create product/party / confirm / cancel / general question). It cannot post anything: money and
   stock actions still become a DraftAction card that a person must Confirm.
 - Only the user's own message is sent to the provider. Catalog, party lists,
   balances and other shop data are **not** sent; read-only answers are
