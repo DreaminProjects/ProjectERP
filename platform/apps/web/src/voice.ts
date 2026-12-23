@@ -93,6 +93,10 @@ export function describeAnswer(intent: string, answer: any): string {
     const stock = (answer.stock ?? []).map((s: any) => `${s.warehouse_code} ${s.quantity}`).join(', ') || 'no stock';
     return `${answer.productName}: stock ${stock} ${answer.unitCode ?? ''}, price Rs. ${answer.salePriceNpr ?? 'not set'}.`;
   }
+  if (intent === 'check_party_balance') {
+    const who = answer.partyType === 'supplier' ? 'Supplier' : 'Customer';
+    return `${who} ${answer.partyName}: baki (balance) Rs. ${answer.balanceNpr}.`;
+  }
   return JSON.stringify(answer);
 }
 

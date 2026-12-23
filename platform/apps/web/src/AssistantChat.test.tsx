@@ -1,0 +1,94 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AssistantChat } from './AssistantChat';
+
+const draft = {
+  id: '11111111-1111-4111-8111-111111111111', intent: 'record_sale', status: 'proposed',
+  transcript: 'Ram lai 20 ota chair, 15 hajar ma, 5 hajar advance', language: 'mixed', source: 'text',
+  confidence: { intent: 0.85, quantity: 0.9 },
+  payload: { partyName: 'Ram', paidNpr: '5000', lines: [
+    { productId: '22222222-2222-4222-8222-222222222222', productName: 'Chair', quantity: '20', unitCode: 'pcs', unitPriceNpr: '750' }] },
+  created_at: '2026-12-23T00:00:00Z',
+};
+
+function mockFetch(handler: (url: string, init?: any) => any) {
+  const calls: { url: string; body?: any }[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: any) => {
+    const body = init?.body ? JSON.parse(init.body) : undefined;
+    calls.push({ url, body });
+    const data = handler(url, init);
+    return { ok: data.__status ? data.__status < 400 : true, status: data.__status ?? 200,
+      json: async () => data };
+  }));
+  return calls;
+}
+const base = (url: string) => url.endsWith('/draft-actions') ? { drafts: [] } : null;
+
+beforeEach(() => { localStorage.clear(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+describe('AssistantChat (chatbot + voice surface)', () => {
+  it('typed sale becomes an inline confirm card; nothing posts until Confirm', async () => {
+    const calls = mockFetch((url) => base(url)
+      ?? (url.endsWith('/parse') ? { intent: 'record_sale', draft, warnings: [] }
+        : url.endsWith('/confirm') ? { draft: { ...draft, status: 'posted', posted_ref: 'TXN-1' } }
+        : {}));
+    render(<AssistantChat accessToken="token" />);
+    fireEvent.change(screen.getByLabelText('Message the assistant'),
+      { target: { value: 'Ram lai 20 ota chair, 15 hajar ma, 5 hajar advance' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+    expect(await screen.findByText(/Nothing is posted yet/)).toBeTruthy();
+    expect(screen.getByText(/Total Rs\. 15,000/)).toBeTruthy();
+    // Zero unconfirmed postings: only parse was called, no confirm yet.
+    expect(calls.some((c) => c.url.endsWith('/confirm'))).toBe(false);
+    expect(calls.find((c) => c.url.endsWith('/parse'))?.body.source).toBe('text');
+    fireEvent.click(screen.getByRole('button', { name: /Confirm & post/ }));
+    expect((await screen.findAllByText(/Posted\. Reference TXN-1/)).length).toBeGreaterThan(0);
+  });
+
+  it('cancel draft posts nothing', async () => {
+    const calls = mockFetch((url) => base(url)
+      ?? (url.endsWith('/parse') ? { intent: 'record_sale', draft, warnings: [] }
+        : url.endsWith('/reject') ? { draft: { ...draft, status: 'rejected' } } : {}));
+    render(<AssistantChat accessToken="token" />);
+    fireEvent.click(screen.getByRole('button', { name: /Ram lai 20 ota chair/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Cancel draft/ }));
+    expect(await screen.findByText(/Draft cancelled\. Nothing was posted/)).toBeTruthy();
+    expect(calls.some((c) => c.url.endsWith('/confirm'))).toBe(false);
+  });
+
+  it('read-only balance question answers from data, no draft created', async () => {
+    mockFetch((url) => base(url) ?? { intent: 'check_party_balance', warnings: [],
+      answer: { partyName: 'Ram', partyType: 'customer', balanceNpr: '10000' } });
+    render(<AssistantChat accessToken="token" />);
+    fireEvent.click(screen.getByRole('button', { name: /Ram ko baki kati chha/ }));
+    expect(await screen.findByText(/Customer Ram: baki \(balance\) Rs\. 10000/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Confirm & post/ })).toBeNull();
+  });
+
+  it('ambiguous product returns choices and resubmits the selection', async () => {
+    let parses = 0;
+    const calls = mockFetch((url) => {
+      if (base(url)) return base(url);
+      parses += 1;
+      return parses === 1
+        ? { intent: 'record_sale', needsChoice: 'product', warnings: [],
+            candidates: [{ id: 'p1', label: 'Wooden Chair', score: 0.9 }, { id: 'p2', label: 'Plastic Chair', score: 0.88 }] }
+        : { intent: 'record_sale', draft, warnings: [] };
+    });
+    render(<AssistantChat accessToken="token" />);
+    fireEvent.change(screen.getByLabelText('Message the assistant'), { target: { value: 'Ram lai 2 ota kursi' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Wooden Chair/ }));
+    await waitFor(() => expect(screen.getByText(/Draft ready/)).toBeTruthy());
+    expect(calls.filter((c) => c.url.endsWith('/parse'))[1].body.selectedProductId).toBe('p1');
+  });
+
+  it('voice assistant stays present beside chat (push-to-talk + language)', () => {
+    mockFetch((url) => base(url) ?? {});
+    render(<AssistantChat accessToken="token" />);
+    expect(screen.getByRole('button', { name: /Push to talk/ })).toBeTruthy();
+    expect(screen.getByLabelText('Voice language')).toBeTruthy();
+    expect(screen.getByLabelText('Message the assistant')).toBeTruthy();
+  });
+});

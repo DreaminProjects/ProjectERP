@@ -99,7 +99,7 @@ const navigationGroups: {
     items: [
       { id: 'scanner', label: 'Supplier bill scanner', icon: PackageSearch },
       { id: 'copilot', label: 'Business insights', icon: Sparkles },
-      { id: 'voice-drafts', label: 'Voice drafts', icon: Sparkles },
+      { id: 'voice-drafts', label: 'Assistant (chat + voice)', icon: Sparkles },
     ],
   },
   {

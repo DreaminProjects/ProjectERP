@@ -55,6 +55,12 @@ export class DraftActionsController {
     const ctx = getContext(t, u, p);
     const input = asObject(body);
     const transcript = readText(input.transcript, 'Transcript', 2000);
+    // Chatbot (text) and voice assistant share this pipeline; source only
+    // records which surface the command came from.
+    const source = input.source === undefined ? 'voice' : input.source;
+    if (source !== 'voice' && source !== 'text') {
+      throw new BadRequestException('Invalid command source.');
+    }
     const parsed = parseTranscript(transcript);
     const warnings = [...parsed.warnings];
     const confidence = { ...parsed.confidence };
@@ -79,6 +85,36 @@ export class DraftActionsController {
         customer_credit_npr: balances.rows.find((r: any) => r.party_type === 'customer')?.balance ?? '0',
         supplier_credit_npr: balances.rows.find((r: any) => r.party_type === 'supplier')?.balance ?? '0',
         low_stock_products: low.rows[0].low_stock }, warnings };
+    }
+
+    if (parsed.intent === 'check_party_balance') {
+      const parties = (await this.database.query(
+        `SELECT id, name, party_type AS "partyType", balance_npr::text AS "balanceNpr"
+         FROM account_parties WHERE tenant_id=$1 AND active ORDER BY lower(name)`,
+        [ctx.tenantId])).rows;
+      const selected = typeof input.selectedPartyId === 'string'
+        ? parties.find((item: any) => item.id === input.selectedPartyId) : undefined;
+      if (selected) {
+        return { intent: parsed.intent, language: parsed.language, warnings, answer: {
+          partyId: selected.id, partyName: selected.name,
+          partyType: selected.partyType, balanceNpr: selected.balanceNpr } };
+      }
+      if (!parsed.partyName) {
+        return { intent: parsed.intent, language: parsed.language, answer: null, warnings };
+      }
+      const candidates = matchCandidates(parsed.partyName, parties);
+      if (!candidates.length) {
+        warnings.push(`No customer or supplier matches "${parsed.partyName}".`);
+        return { intent: parsed.intent, language: parsed.language, answer: null, warnings };
+      }
+      if (isAmbiguous(candidates)) {
+        return { intent: parsed.intent, language: parsed.language, needsChoice: 'party',
+          candidates, parsed, warnings };
+      }
+      const party = parties.find((item: any) => item.id === candidates[0].id);
+      return { intent: parsed.intent, language: parsed.language, warnings, answer: {
+        partyId: party.id, partyName: party.name,
+        partyType: party.partyType, balanceNpr: party.balanceNpr } };
     }
 
     const products = await this.catalogProducts(ctx);
@@ -147,7 +183,7 @@ export class DraftActionsController {
       if (!open.rowCount) throw new BadRequestException('No open balance found for this party.');
       payload = { partyType, transactionId: open.rows[0].id, partyName: party.name,
         amountNpr: String(parsed.amountNpr),
-        paymentDate: new Date().toISOString().slice(0, 10), reference: 'voice' };
+        paymentDate: new Date().toISOString().slice(0, 10), reference: source };
     } else {
       if (!product) throw new BadRequestException('Product could not be matched to the catalog.');
       if (!parsed.quantity) throw new BadRequestException('Quantity was not heard.');
@@ -159,14 +195,14 @@ export class DraftActionsController {
       payload = {
         ...(party ? { partyId: party.id } : { newParty: { name: parsed.partyName ?? 'Walk-in' } }),
         partyName: party?.name ?? parsed.partyName ?? 'Walk-in',
-        reference: 'voice', warehouseCode: 'MAIN',
+        reference: source, warehouseCode: 'MAIN',
         paidNpr: String(parsed.paidNpr ?? 0),
         lines: [{ productId: product.id, productName: product.name,
           quantity: String(parsed.quantity), unitCode: parsed.unitCode ?? product.baseUnitCode,
           unitPriceNpr: String(unitPrice) }],
       };
     }
-    const created = await this.create({ intent: parsed.intent, source: 'voice',
+    const created = await this.create({ intent: parsed.intent, source,
       transcript, language: parsed.language, confidence, warnings,
       idempotencyKey: input.idempotencyKey, payload }, t, u, p);
     return { intent: parsed.intent, language: parsed.language, warnings, ...created };
