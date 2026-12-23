@@ -23,17 +23,12 @@ export class AuthRateLimitGuard implements CanActivate {
       throw new HttpException('Too many authentication requests', HttpStatus.TOO_MANY_REQUESTS);
     }
 
-    if (request.path.endsWith('/login')) {
-      const email = request.body?.email;
-      const tenantSlug = request.body?.tenantSlug;
-      const accountKey = `${String(tenantSlug ?? '').trim().toLowerCase()}:${String(email ?? '').trim().toLowerCase()}`;
-      const accountLimit = await this.limits.consume('auth-account', accountKey, 900, 10);
-      if (!accountLimit.allowed) {
-        response.setHeader('retry-after', String(accountLimit.retryAfterSeconds));
-        throw new HttpException('Too many authentication requests', HttpStatus.TOO_MANY_REQUESTS);
-      }
-    }
-
+    // Per-account login throttling (token bucket + exponential backoff +
+    // Turnstile step-up) lives in AuthDefence and subsumes the old fixed
+    // 10-per-15-minutes account window, which could hard-block a legitimate
+    // user who had just solved the captcha. This guard keeps the outer
+    // per-IP fixed window for every auth route (login, refresh, logout,
+    // activation, admin login). See docs/AUTH-DEFENCE.md.
     return true;
   }
 }

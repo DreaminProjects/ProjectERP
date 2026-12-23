@@ -1,4 +1,4 @@
-import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 
 export class LoginDto {
   @IsEmail()
@@ -14,4 +14,11 @@ export class LoginDto {
   @MinLength(3)
   @MaxLength(64)
   tenantSlug!: string;
+
+  // Cloudflare Turnstile token, required only after repeated failures and
+  // only when Turnstile is configured. See docs/AUTH-DEFENCE.md.
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  turnstileToken?: string;
 }

@@ -39,6 +39,7 @@ import { getPageTitle, PagePreview, type PreviewPageId } from './PagePreview';
 import { OverviewDashboard } from './OverviewDashboard';
 import { ErpDocumentsPage } from './ErpDocumentsPage';
 import { DraftActionsPage } from './DraftActionsPage';
+import { TurnstileWidget, turnstileSiteKey } from './Turnstile';
 
 const MarketingSite = lazy(() => import('./MarketingSite').then((module) => ({ default: module.MarketingSite })));
 
@@ -118,6 +119,9 @@ export function App() {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState('');
+  const [captchaRequired, setCaptchaRequired] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState('');
+  const [captchaReset, setCaptchaReset] = useState(0);
   const [previewType, setPreviewType] = useState<BusinessType>('furniture');
   const [activePage, setActivePage] = useState<PageId>('overview');
   const [review, setReview] = useState<Record<string, ReviewChoice>>({});
@@ -222,6 +226,7 @@ export function App() {
       tenantSlug: String(formData.get('tenantSlug') ?? '').trim(),
       email: String(formData.get('email') ?? '').trim(),
       password: String(formData.get('password') ?? ''),
+      ...(captchaToken ? { turnstileToken: captchaToken } : {}),
     };
 
     try {
@@ -238,7 +243,12 @@ export function App() {
       setUser(result.user);
       setAccessToken(result.accessToken);
       setPreviewType(result.user.businessType);
+      setCaptchaRequired(false);
+      setCaptchaToken('');
     } catch (error) {
+      if (error instanceof LoginError && error.captchaRequired) setCaptchaRequired(true);
+      setCaptchaToken('');
+      setCaptchaReset((value) => value + 1);
       setAuthError(error instanceof Error ? error.message : 'Sign-in failed. Please try again.');
     }
   }
@@ -298,6 +308,9 @@ export function App() {
     return (
       <LoginScreen
         error={authError}
+        captchaRequired={captchaRequired}
+        captchaReset={captchaReset}
+        onCaptchaToken={setCaptchaToken}
         onSubmit={handleLogin}
         onClearError={() => setAuthError('')}
       />
@@ -594,10 +607,16 @@ function isPeoplePage(page: PageId): boolean {
 
 function LoginScreen({
   error,
+  captchaRequired,
+  captchaReset,
+  onCaptchaToken,
   onSubmit,
   onClearError,
 }: {
   error: string;
+  captchaRequired: boolean;
+  captchaReset: number;
+  onCaptchaToken: (token: string) => void;
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => Promise<void>;
   onClearError: () => void;
 }) {
@@ -641,6 +660,9 @@ function LoginScreen({
           <div className="password-label"><label htmlFor="password">Password</label><span><LockKeyhole size={13} /> Protected sign-in</span></div>
           <div className="input-wrap"><LockKeyhole size={17} /><input id="password" name="password" type="password" autoComplete="current-password" placeholder="Enter your password" required minLength={1} maxLength={256} /></div>
           {error && <div className="login-error" role="alert"><span>{error}</span><button type="button" onClick={onClearError} aria-label="Dismiss error"><X size={15} /></button></div>}
+          {captchaRequired && turnstileSiteKey && (
+            <TurnstileWidget onToken={onCaptchaToken} resetSignal={captchaReset} />
+          )}
           <button className="sign-in-button" type="submit" disabled={submitting}>
             {submitting ? 'Signing in…' : 'Sign in'} {!submitting && <ArrowRight size={17} />}
           </button>
@@ -703,11 +725,45 @@ function groupReviewFeatures(features: ReviewFeature[]): [ReviewFeature['group']
     .filter(([, groupFeatures]) => groupFeatures.length > 0);
 }
 
+class LoginError extends Error {
+  readonly captchaRequired: boolean;
+
+  constructor(message: string, captchaRequired = false) {
+    super(message);
+    this.name = 'LoginError';
+    this.captchaRequired = captchaRequired;
+  }
+}
+
 async function readResponse(response: Response): Promise<AuthResponse> {
-  const body: unknown = await response.json();
+  const body: unknown = await response.json().catch(() => undefined);
   if (!response.ok) {
-    if (response.status === 401) throw new Error('The business workspace, email, or password is not correct.');
-    if (response.status === 429) throw new Error('Too many sign-in attempts. Please wait before trying again.');
+    const detail = (typeof body === 'object' && body !== null ? body : {}) as {
+      code?: unknown;
+      captchaRequired?: unknown;
+      retryAfterSeconds?: unknown;
+    };
+    const captchaRequired = detail.captchaRequired === true;
+    const retryAfter = typeof detail.retryAfterSeconds === 'number'
+      ? Math.max(1, Math.ceil(detail.retryAfterSeconds))
+      : undefined;
+    if (detail.code === 'captcha_required' || detail.code === 'captcha_failed') {
+      throw new LoginError('Please complete the verification below, then sign in again.', true);
+    }
+    if (response.status === 429) {
+      throw new LoginError(
+        retryAfter
+          ? `Too many sign-in attempts. Please wait ${retryAfter} second${retryAfter === 1 ? '' : 's'} before trying again.`
+          : 'Too many sign-in attempts. Please wait before trying again.',
+        captchaRequired,
+      );
+    }
+    if (response.status === 401) {
+      throw new LoginError(
+        'The business workspace, email, or password is not correct.',
+        captchaRequired,
+      );
+    }
     throw new Error('Sign-in is temporarily unavailable. Please try again later.');
   }
   if (!isAuthResponse(body)) throw new Error('The sign-in service returned an invalid response.');

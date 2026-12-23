@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, CheckCircle, LockKeyhole, ShieldCheck, Store } from 'lucide-react';
+import { TurnstileWidget, turnstileSiteKey } from './Turnstile';
 
 interface Plan {
   code: string;
@@ -249,6 +250,9 @@ export function AdminPortal() {
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [captchaRequired, setCaptchaRequired] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState('');
+  const [captchaReset, setCaptchaReset] = useState(0);
   const [data, setData] = useState<{
     dashboard: AdminDashboard;
     plans: Plan[];
@@ -302,17 +306,45 @@ export function AdminPortal() {
     setBusy(true);
     const form = new FormData(event.currentTarget);
     try {
-      const result = await readJson<{ accessToken: string; admin: { displayName: string } }>(
-        await fetch('/api/v1/auth/billing/admin/login', {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ email: form.get('email'), password: form.get('password') }),
+      const response = await fetch('/api/v1/auth/billing/admin/login', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          email: form.get('email'),
+          password: form.get('password'),
+          ...(captchaToken ? { turnstileToken: captchaToken } : {}),
         }),
-      );
+      });
+      const body: unknown = await response.json().catch(() => undefined);
+      if (!response.ok) {
+        const detail = (typeof body === 'object' && body !== null ? body : {}) as {
+          code?: unknown;
+          captchaRequired?: unknown;
+          retryAfterSeconds?: unknown;
+        };
+        if (detail.captchaRequired === true) setCaptchaRequired(true);
+        if (detail.code === 'captcha_required' || detail.code === 'captcha_failed') {
+          throw new Error('Please complete the verification below, then sign in again.');
+        }
+        if (response.status === 429) {
+          const retryAfter = typeof detail.retryAfterSeconds === 'number'
+            ? Math.max(1, Math.ceil(detail.retryAfterSeconds))
+            : undefined;
+          throw new Error(retryAfter
+            ? `Too many sign-in attempts. Please wait ${retryAfter} second${retryAfter === 1 ? '' : 's'} before trying again.`
+            : 'Too many sign-in attempts. Please wait before trying again.');
+        }
+        throw new Error(extractMessage(body) || `Request failed (${response.status}).`);
+      }
+      const result = body as { accessToken: string; admin: { displayName: string } };
       setAdminName(result.admin.displayName);
       setAccessToken(result.accessToken);
+      setCaptchaRequired(false);
+      setCaptchaToken('');
     } catch (cause) {
+      setCaptchaToken('');
+      setCaptchaReset((value) => value + 1);
       setError(errorMessage(cause));
     } finally {
       setBusy(false);
@@ -450,6 +482,9 @@ export function AdminPortal() {
           <label>Email address<input name="email" type="email" autoComplete="username" required maxLength={254} /></label>
           <label>Password<input name="password" type="password" autoComplete="current-password" required maxLength={256} /></label>
           {error && <p className="portal-error" role="alert">{error}</p>}
+          {captchaRequired && turnstileSiteKey && (
+            <TurnstileWidget onToken={setCaptchaToken} resetSignal={captchaReset} />
+          )}
           <button className="portal-primary" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in as administrator'}</button>
         </form>
       </PortalShell>

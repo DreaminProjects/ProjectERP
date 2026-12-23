@@ -1707,3 +1707,5 @@ h1, h2, h3, p { margin-top: 0; }
   background: var(--accent);
   color: #fff;
 }
+.turnstile-step-up { display: grid; gap: 6px; font-size: 10px; color: #59657a; }
+.turnstile-step-up p { margin: 0; }

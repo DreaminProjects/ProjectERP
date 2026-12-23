@@ -9,7 +9,9 @@ import type { PoolClient } from 'pg';
 
 const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
 const REFRESH_TOKEN_TTL_MILLISECONDS = 7 * 24 * 60 * 60 * 1000;
-const LOCKOUT_THRESHOLD = 5;
+// No hard account lockout: repeated failures are handled by bounded
+// exponential backoff + token buckets + Turnstile step-up in AuthDefence
+// (docs/AUTH-DEFENCE.md). failed_login_attempts below is informational only.
 const logger = new Logger('AuthService');
 
 interface LoginRecord {
@@ -22,8 +24,6 @@ interface LoginRecord {
   password_hash: string;
   role: TenantRole;
   user_status: string;
-  failed_login_attempts: number;
-  locked_until: Date | null;
   subscription_status: AuthenticatedUser['subscriptionStatus'];
   subscription_access_until: Date | null;
   feature_codes: string[];
@@ -77,7 +77,6 @@ export class AuthService {
       `SELECT u.id, u.tenant_id, t.status AS tenant_status, t.business_type,
               u.email, u.display_name,
               u.password_hash, u.role, u.status AS user_status,
-              u.failed_login_attempts, u.locked_until,
               COALESCE(
                 CASE
                   WHEN s.status = 'trialing' AND s.trial_ends_at <= now() THEN 'expired'
@@ -109,24 +108,21 @@ export class AuthService {
       [tenantSlug.trim().toLowerCase(), normalizedEmail],
     );
     const account = result.rows[0];
+    // Enumeration resistance: unknown accounts verify against a dummy hash
+    // so response body and timing match the wrong-password case.
     const passwordHash = account?.password_hash ?? (await this.dummyPasswordHash);
     const passwordIsValid = await argon2.verify(passwordHash, password);
-    const isLocked = account?.locked_until !== null &&
-      account?.locked_until !== undefined &&
-      account.locked_until.getTime() > Date.now();
 
     if (
       !account ||
       account.tenant_status !== 'active' ||
       account.user_status !== 'active' ||
-      !passwordIsValid ||
-      isLocked
+      !passwordIsValid
     ) {
       if (
         account &&
         account.user_status === 'active' &&
         account.tenant_status === 'active' &&
-        !isLocked &&
         !passwordIsValid
       ) {
         await this.recordFailedLogin(account.id);
@@ -318,27 +314,21 @@ export class AuthService {
   }
 
   private async recordFailedLogin(userId: string): Promise<void> {
-    const result = await this.database.pool.query<{ tenant_id: string; failed_login_attempts: number }>(
+    // Informational counter only (column is capped at 5 by its CHECK);
+    // throttling/backoff state lives in auth_defence_buckets.
+    const result = await this.database.pool.query<{ tenant_id: string }>(
       `UPDATE users
-       SET failed_login_attempts = LEAST(failed_login_attempts + 1, $2),
-           locked_until = CASE
-             WHEN failed_login_attempts + 1 >= $2 THEN now() + interval '30 minutes'
-             ELSE locked_until
-           END
+       SET failed_login_attempts = LEAST(failed_login_attempts + 1, 5)
        WHERE id = $1
-       RETURNING tenant_id, failed_login_attempts`,
-      [userId, LOCKOUT_THRESHOLD],
+       RETURNING tenant_id`,
+      [userId],
     );
     const user = result.rows[0];
     if (user) {
       await this.database.pool.query(
         `INSERT INTO security_events (tenant_id, user_id, event_type)
-         VALUES ($1, $2, $3)`,
-        [
-          user.tenant_id,
-          userId,
-          user.failed_login_attempts >= LOCKOUT_THRESHOLD ? 'login_locked' : 'login_failed',
-        ],
+         VALUES ($1, $2, 'login_failed')`,
+        [user.tenant_id, userId],
       );
     }
   }

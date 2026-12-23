@@ -9,6 +9,11 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import {
+  AuthDefenceService,
+  clientIpFromRequest,
+  rethrowDefenceError,
+} from './auth-defence.service';
 import { AuthRateLimitGuard } from './auth-rate-limit.guard';
 import { LoginDto } from './auth.dto';
 import { AuthService } from './auth.service';
@@ -19,13 +24,17 @@ const REFRESH_TTL_MILLISECONDS = 7 * 24 * 60 * 60 * 1000;
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly defence: AuthDefenceService,
+  ) {}
 
   @Post('login')
   @HttpCode(200)
   @UseGuards(AuthRateLimitGuard)
   async login(
     @Body() input: LoginDto,
+    @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<{
     accessToken: string;
@@ -40,7 +49,29 @@ export class AuthController {
       businessType: string;
     };
   }> {
-    const result = await this.authService.login(input.tenantSlug, input.email, input.password);
+    let result: Awaited<ReturnType<AuthService['login']>>;
+    try {
+      result = await this.defence.defence.attemptLogin(
+        {
+          scope: 'login',
+          identifier: `${input.tenantSlug.trim().toLowerCase()}:${input.email.trim().toLowerCase()}`,
+          email: input.email,
+          ip: clientIpFromRequest(request),
+          captchaToken: input.turnstileToken,
+        },
+        async () => {
+          try {
+            const value = await this.authService.login(input.tenantSlug, input.email, input.password);
+            return { ok: true as const, value };
+          } catch (error) {
+            if (error instanceof UnauthorizedException) return { ok: false as const };
+            throw error;
+          }
+        },
+      );
+    } catch (error) {
+      rethrowDefenceError(error, response);
+    }
     setRefreshCookie(response, result.refreshToken);
     return {
       accessToken: result.accessToken,

@@ -39,6 +39,9 @@ services:
       build:
         context: .
         dockerfile: apps/web/Dockerfile
+        args:
+          # Public Turnstile site key (build-time). Blank = captcha dormant.
+          VITE_TURNSTILE_SITE_KEY: ${VITE_TURNSTILE_SITE_KEY:-}
       ports:
         - "${WEB_PORT:-8080}:8080"
       networks:
@@ -84,6 +87,9 @@ services:
       PGUSER: auth_service
       PGPASSWORD: ${AUTH_SERVICE_DB_PASSWORD:?Set AUTH_SERVICE_DB_PASSWORD in .env}
       AUTH_JWT_PRIVATE_KEY_PATH: /run/secrets/auth_jwt_private_key
+      # Turnstile secret (server-only). Blank = captcha step-up dormant;
+      # backoff + token buckets still apply. See docs/AUTH-DEFENCE.md.
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
     secrets:
       - auth_jwt_private_key
     networks:

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AuthController } from './auth.controller';
+import { AuthDefenceService } from './auth-defence.service';
 import { AuthRateLimitGuard } from './auth-rate-limit.guard';
 import { AuthRateLimitService } from './auth-rate-limit.service';
 import { AuthService } from './auth.service';
@@ -12,6 +13,7 @@ import { TokenService } from './token.service';
 @Module({
   controllers: [AuthController, BillingController, HealthController],
   providers: [
+    AuthDefenceService,
     AuthService,
     AuthRateLimitGuard,
     AuthRateLimitService,

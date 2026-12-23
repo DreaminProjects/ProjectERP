@@ -8,6 +8,8 @@ COPY services/catalog/package.json services/catalog/package.json
 COPY services/inventory/package.json services/inventory/package.json
 COPY services/sales/package.json services/sales/package.json
 RUN npm ci
+ARG VITE_TURNSTILE_SITE_KEY=
+ENV VITE_TURNSTILE_SITE_KEY=$VITE_TURNSTILE_SITE_KEY
 COPY tsconfig.base.json ./
 COPY apps/web apps/web
 RUN npm run build --workspace @smart-business/web
