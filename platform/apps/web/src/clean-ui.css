@@ -1001,3 +1001,41 @@ body {
     flex-direction: column;
   }
 }
+
+/* Assistant chatbot + voice (feature/chatbot-assistant) */
+.assistant-chat { display: flex; flex-direction: column; gap: 12px; max-width: 880px; margin: 0 auto; width: 100%; }
+.assistant-chat-head { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+.assistant-chat-head h2 { margin: 0 0 4px; }
+.assistant-chat-head p { margin: 0; max-width: 560px; }
+.assistant-chat-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.assistant-clear { display: inline-flex; gap: 6px; align-items: center; }
+.assistant-messages { display: flex; flex-direction: column; gap: 10px; overflow-y: auto;
+  max-height: min(62vh, 640px); min-height: 240px; padding: 14px; border: 1px solid var(--border, #ddd);
+  border-radius: 16px; background: var(--surface, #fff); }
+.assistant-msg { display: flex; gap: 8px; align-items: flex-start; max-width: 92%; }
+.assistant-msg.user { align-self: flex-end; flex-direction: row-reverse; }
+.assistant-msg-body { border: 1px solid var(--border, #e2e2e2); border-radius: 14px; padding: 10px 12px; min-width: 0; }
+.assistant-msg.user .assistant-msg-body { background: var(--accent-soft, #eef4ff); }
+.assistant-msg-body p { margin: 0 0 6px; overflow-wrap: anywhere; }
+.assistant-msg-body p:last-child { margin-bottom: 0; }
+.assistant-interim { opacity: .7; font-style: italic; margin: 0; }
+.assistant-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.assistant-chips button, .assistant-choices button { border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+.assistant-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.assistant-input { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.assistant-input-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.assistant-input input { flex: 1 1 260px; min-height: 44px; padding: 10px 12px; border-radius: 12px; }
+.assistant-mic, .assistant-send { display: inline-flex; gap: 6px; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 12px; cursor: pointer; }
+.assistant-note { margin: 0; opacity: .75; }
+.assistant-draft { border: 1px solid var(--border, #ccc); border-radius: 12px; padding: 12px; margin-top: 8px; }
+.assistant-draft header { display: flex; justify-content: space-between; text-transform: capitalize; }
+.assistant-draft-warn { background: #fff3cd; color: #664d03; padding: 8px; border-radius: 8px; }
+.assistant-draft-party { font-size: 18px; font-weight: 600; }
+.assistant-draft-line { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.assistant-draft-line input { width: 76px; padding: 6px; border-radius: 8px; }
+.assistant-draft-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+.assistant-confirm { font-weight: 700; }
+@media (max-width: 620px) {
+  .assistant-msg { max-width: 100%; }
+  .assistant-mic, .assistant-send { flex: 1 1 auto; justify-content: center; }
+}

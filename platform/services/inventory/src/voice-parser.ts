@@ -3,7 +3,7 @@
 // DraftActions for human confirmation; read-only intents answer directly.
 
 export type VoiceIntent = 'record_sale' | 'record_purchase' | 'record_payment'
-  | 'check_stock_price' | 'daily_summary';
+  | 'check_stock_price' | 'daily_summary' | 'check_party_balance';
 export interface PartyRef { id: string; name: string; partyType: 'customer' | 'supplier' }
 export interface ProductRef {
   id: string; name: string; sku?: string; baseUnitCode: string;
@@ -85,6 +85,16 @@ export function parseTranscript(raw: string): ParseResult {
   if (/(aja|today).*(hisab|summary|report)|daily summary|hisab (dekha|bhan|sunau)/.test(joined)) {
     return { intent: 'daily_summary', language, confidence: { intent: 0.95 }, warnings };
   }
+  // Read-only party balance: "Ram ko baki kati chha?", "Sita balance?"
+  if (/(ko baki|balance|udharo kati|kati tirna|baki kati)/.test(joined)
+    && !PRODUCT_ALIASES[tokens[0] ?? '']
+    && !/(payo|paisakyo|tireko|diye|received|beche|bechyo|sold|kine|kinyo|bought)/.test(joined)) {
+    const partyName = extractPartyName(tokens.filter((t) =>
+      !['baki','balance','udharo','kati','chha','cha','ko','ho','tirna'].includes(t)));
+    if (partyName) confidence.party = 0.8; else warnings.push('Whose balance? Say the customer or supplier name.');
+    return { intent: 'check_party_balance', language, partyName,
+      confidence: { intent: 0.9, ...confidence }, warnings };
+  }
   const isStockQuery = /(kati|how (much|many)|stock|price|mulya|rate).*(chha|cha|ho|available|stock|price|mulya|rate|\?)/.test(joined)
     && !/(beche|bechyo|sold|kine|kinyo|bought)/.test(joined);
   if (isStockQuery) {
@@ -130,7 +140,7 @@ export function parseTranscript(raw: string): ParseResult {
 
 function detectLanguage(tokens: string[]): 'ne' | 'en' | 'mixed' {
   const ne = tokens.filter((t) => ['lai', 'ota', 'hajar', 'lakh', 'becheko', 'beche', 'kineko',
-    'aja', 'hisab', 'baki', 'ko', 'ho', 'udharo', 'advance', 'ma', 'chha', 'hoina'].includes(t)).length;
+    'aja', 'hisab', 'baki', 'balance', 'ko', 'ho', 'udharo', 'advance', 'ma', 'chha', 'hoina'].includes(t)).length;
   const en = tokens.filter((t) => ['sold', 'bought', 'to', 'for', 'the', 'how', 'much', 'today'].includes(t)).length;
   if (ne && en) return 'mixed';
   return ne ? 'ne' : en ? 'en' : 'mixed';
@@ -170,7 +180,7 @@ function extractQuantity(tokens: string[]): number | undefined {
 const STOP = new Set(['lai', 'ma', 'becheko', 'beche', 'bechyo', 'sold', 'kineko', 'kine', 'kinyo',
   'bought', 'advance', 'udharo', 'hajar', 'lakh', 'ota', 'wata', 'kati', 'chha', 'cha', 'stock',
   'price', 'mulya', 'rate', 'to', 'for', 'from', 'payment', 'paisa', 'payo', 'diye', 'tireko',
-  'aja', 'hisab', 'baki', 'ko', 'ho', 'rs', 'rupees', 'rupaiya', 'piece', 'pieces', 'pcs']);
+  'aja', 'hisab', 'baki', 'balance', 'ko', 'ho', 'rs', 'rupees', 'rupaiya', 'piece', 'pieces', 'pcs']);
 function extractProductQuery(tokens: string[]): string | undefined {
   const alias = tokens.find((t) => PRODUCT_ALIASES[t]);
   if (alias) return alias;

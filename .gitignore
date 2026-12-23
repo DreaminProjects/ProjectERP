@@ -17,3 +17,7 @@
 # Local development tooling
 /.notebook/
 /.github/modernize/.runtime/
+**/uploads/
+*.log
+**/*.key
+credentials*.json
