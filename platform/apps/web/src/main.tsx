@@ -7,6 +7,7 @@ installAuthRefresh();
 import './styles.css';
 import './clean-ui.css';
 import './marketing-site.css';
+import './professional.css';
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

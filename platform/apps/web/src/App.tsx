@@ -38,6 +38,7 @@ import { OverviewDashboard } from './OverviewDashboard';
 import { ErpDocumentsPage } from './ErpDocumentsPage';
 import { FloatingAssistant } from './FloatingAssistant';
 import { TurnstileWidget, turnstileSiteKey } from './Turnstile';
+import { FieldError } from './ui-states';
 
 const MarketingSite = lazy(() => import('./MarketingSite').then((module) => ({ default: module.MarketingSite })));
 
@@ -535,7 +536,7 @@ export function App() {
 
           <footer className="page-footer">
             <span>Smart Business Nepal <span className="footer-dot">·</span> {isLiveBusinessPage(activePage) ? 'Live ERP workspace' : 'ERP workspace'}</span>
-            <span>Built for Nepal's growing businesses <span className="footer-spark">✦</span></span>
+            <span>Built for Nepal's growing businesses</span>
           </footer>
         </div>
       </main>
@@ -626,8 +627,29 @@ function LoginScreen({
   onClearError: () => void;
 }) {
   const [submitting, setSubmitting] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  // Inline validation (Postel): say what is wrong beside the field, in plain
+  // words, instead of a native browser bubble. Forgiving input: trim spaces,
+  // accept the slug exactly as the owner typed it otherwise.
+  function validate(form: HTMLFormElement): boolean {
+    const data = new FormData(form);
+    const slug = String(data.get('tenantSlug') ?? '').trim();
+    const email = String(data.get('email') ?? '').trim();
+    const password = String(data.get('password') ?? '');
+    const errors: Record<string, string> = {};
+    if (slug.length < 3) errors.tenantSlug = 'Enter your business workspace name (at least 3 characters).';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = 'Enter a valid email address, like name@business.com.';
+    if (!password) errors.password = 'Enter your password.';
+    setFieldErrors(errors);
+    const firstInvalid = ['tenantSlug', 'email', 'password'].find((name) => errors[name]);
+    if (firstInvalid) form.querySelector<HTMLInputElement>(`#${firstInvalid}`)?.focus();
+    return !firstInvalid;
+  }
 
   async function submit(event: React.FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (!validate(event.currentTarget)) return;
     setSubmitting(true);
     try {
       await onSubmit(event);
@@ -644,26 +666,22 @@ function LoginScreen({
           <span className="brand-mark">sb</span>
           <span><strong>smartbusiness</strong><small>NEPAL</small></span>
         </a>
-        <div className="login-art" aria-hidden="true">
-          <div className="login-art-orbit orbit-one" />
-          <div className="login-art-orbit orbit-two" />
-          <div className="login-art-center"><Store size={28} /></div>
-          <span className="art-dot art-dot-one"><Boxes size={16} /></span>
-          <span className="art-dot art-dot-two"><ReceiptText size={16} /></span>
-          <span className="art-dot art-dot-three"><Users size={16} /></span>
-        </div>
         <div className="login-heading">
-          <span className="eyebrow"><span className="eyebrow-line" /> YOUR BUSINESS WORKSPACE</span>
           <h1>Welcome back</h1>
           <p>Sign in to continue to your Smart Business Nepal workspace.</p>
         </div>
-        <form className="login-form" onSubmit={(event) => void submit(event)}>
+        <form className="login-form" noValidate onSubmit={(event) => void submit(event)}>
           <label htmlFor="tenantSlug">Business workspace</label>
-          <div className="input-wrap"><Store size={17} /><input id="tenantSlug" name="tenantSlug" autoComplete="organization" placeholder="Your business slug" required minLength={3} maxLength={64} /></div>
+          <div className="input-wrap"><Store size={17} /><input id="tenantSlug" name="tenantSlug" autoComplete="organization" placeholder="e.g. kalika-furniture" maxLength={64} aria-invalid={fieldErrors.tenantSlug ? true : undefined} aria-describedby={fieldErrors.tenantSlug ? 'tenantSlug-error' : 'tenantSlug-hint'} onChange={() => setFieldErrors((e) => ({ ...e, tenantSlug: '' }))} /></div>
+          {fieldErrors.tenantSlug
+            ? <FieldError id="tenantSlug-error">{fieldErrors.tenantSlug}</FieldError>
+            : <p className="field-hint" id="tenantSlug-hint">The short name given when your workspace was set up.</p>}
           <label htmlFor="email">Email address</label>
-          <div className="input-wrap"><Users size={17} /><input id="email" name="email" type="email" autoComplete="username" placeholder="name@business.com" required maxLength={254} /></div>
+          <div className="input-wrap"><Users size={17} /><input id="email" name="email" type="email" autoComplete="username" placeholder="name@business.com" maxLength={254} aria-invalid={fieldErrors.email ? true : undefined} aria-describedby={fieldErrors.email ? 'email-error' : undefined} onChange={() => setFieldErrors((e) => ({ ...e, email: '' }))} /></div>
+          <FieldError id="email-error">{fieldErrors.email}</FieldError>
           <div className="password-label"><label htmlFor="password">Password</label><span><LockKeyhole size={13} /> Protected sign-in</span></div>
-          <div className="input-wrap"><LockKeyhole size={17} /><input id="password" name="password" type="password" autoComplete="current-password" placeholder="Enter your password" required minLength={1} maxLength={256} /></div>
+          <div className="input-wrap"><LockKeyhole size={17} /><input id="password" name="password" type="password" autoComplete="current-password" placeholder="Enter your password" maxLength={256} aria-invalid={fieldErrors.password ? true : undefined} aria-describedby={fieldErrors.password ? 'password-error' : undefined} onChange={() => setFieldErrors((e) => ({ ...e, password: '' }))} /></div>
+          <FieldError id="password-error">{fieldErrors.password}</FieldError>
           {error && <div className="login-error" role="alert"><span>{error}</span><button type="button" onClick={onClearError} aria-label="Dismiss error"><X size={15} /></button></div>}
           {captchaRequired && turnstileSiteKey && (
             <TurnstileWidget onToken={onCaptchaToken} resetSignal={captchaReset} />

@@ -220,9 +220,8 @@ export function OverviewDashboard({
     <div className="overview-stack">
       <section className="welcome-row" id="overview">
         <div>
-          <div className="eyebrow"><span className="eyebrow-line" /> YOUR BUSINESS, AT A GLANCE</div>
-          <h1>Good to see you, {firstName} <span className="wave">✦</span></h1>
-          <p className="welcome-subtitle">{profile.description}</p>
+          <h1>Overview</h1>
+          <p className="welcome-subtitle">Welcome, {firstName}. {profile.description}</p>
         </div>
         <div className="overview-header-actions">
           <button
@@ -274,8 +273,11 @@ export function OverviewDashboard({
           <span className="notice-icon"><Activity size={16} /></span>
           <p>
             <strong>Operational summary unavailable</strong>
-            <span> Some KPI totals require reports access on your current plan. Live sales, inventory, and party records remain available below.</span>
+            <span> The totals could not be loaded just now. Your sales, inventory, and party records below are unaffected.</span>
           </p>
+          <button type="button" className="secondary-action" onClick={() => void loadOverview(true)} disabled={refreshing}>
+            {refreshing ? 'Retrying…' : 'Try again'}
+          </button>
         </section>
       )}
 
@@ -283,10 +285,9 @@ export function OverviewDashboard({
         <article className="metric-card kpi-card-accent">
           <div className="metric-top">
             <span className="metric-icon metric-icon-sales"><TrendingUp size={16} /></span>
-            <span className="metric-index">MTD</span>
           </div>
           <p className="metric-label">Sales this month</p>
-          <strong className="metric-value">{loading ? '—' : formatNpr(summary.sales_month_npr)}</strong>
+          <strong className="metric-value">{loading ? <span className="ui-skeleton-line metric-skeleton" role="status" aria-label="Loading" /> : formatNpr(summary.sales_month_npr)}</strong>
           <button type="button" className="metric-link" onClick={() => onNavigate('sales')}>
             View sales <ArrowRight size={12} />
           </button>
@@ -295,10 +296,9 @@ export function OverviewDashboard({
         <article className="metric-card">
           <div className="metric-top">
             <span className="metric-icon metric-icon-work"><BriefcaseBusiness size={16} /></span>
-            <span className="metric-index">MTD</span>
           </div>
           <p className="metric-label">Purchases this month</p>
-          <strong className="metric-value">{loading ? '—' : formatNpr(summary.purchases_month_npr)}</strong>
+          <strong className="metric-value">{loading ? <span className="ui-skeleton-line metric-skeleton" role="status" aria-label="Loading" /> : formatNpr(summary.purchases_month_npr)}</strong>
           <button type="button" className="metric-link" onClick={() => onNavigate('suppliers')}>
             View purchases <ArrowRight size={12} />
           </button>
@@ -307,20 +307,18 @@ export function OverviewDashboard({
         <article className="metric-card">
           <div className="metric-top">
             <span className="metric-icon metric-icon-stock"><Package size={16} /></span>
-            <span className="metric-index">LIVE</span>
           </div>
           <p className="metric-label">Stocked products</p>
-          <strong className="metric-value">{loading ? '—' : summary.stocked_products}</strong>
-          <span className="metric-note">Value: {loading ? '—' : formatNpr(summary.inventory_value_npr)}</span>
+          <strong className="metric-value">{loading ? <span className="ui-skeleton-line metric-skeleton" role="status" aria-label="Loading" /> : summary.stocked_products}</strong>
+          <span className="metric-note">Value: {loading ? <span className="ui-skeleton-line metric-skeleton" role="status" aria-label="Loading" /> : formatNpr(summary.inventory_value_npr)}</span>
         </article>
 
         <article className="metric-card">
           <div className="metric-top">
             <span className="metric-icon metric-icon-credit"><Users size={16} /></span>
-            <span className="metric-index">AR</span>
           </div>
           <p className="metric-label">Customer credit due</p>
-          <strong className="metric-value">{loading ? '—' : formatNpr(summary.customer_credit_npr)}</strong>
+          <strong className="metric-value">{loading ? <span className="ui-skeleton-line metric-skeleton" role="status" aria-label="Loading" /> : formatNpr(summary.customer_credit_npr)}</strong>
           <button type="button" className="metric-link" onClick={() => onNavigate('customers')}>
             Collect payments <ArrowRight size={12} />
           </button>
@@ -329,10 +327,9 @@ export function OverviewDashboard({
         <article className="metric-card">
           <div className="metric-top">
             <span className="metric-icon metric-icon-payable"><Wallet size={16} /></span>
-            <span className="metric-index">AP</span>
           </div>
           <p className="metric-label">Supplier payable due</p>
-          <strong className="metric-value">{loading ? '—' : formatNpr(summary.supplier_credit_npr)}</strong>
+          <strong className="metric-value">{loading ? <span className="ui-skeleton-line metric-skeleton" role="status" aria-label="Loading" /> : formatNpr(summary.supplier_credit_npr)}</strong>
           <button type="button" className="metric-link" onClick={() => onNavigate('suppliers')}>
             Settle suppliers <ArrowRight size={12} />
           </button>
@@ -341,7 +338,6 @@ export function OverviewDashboard({
         <article className="metric-card">
           <div className="metric-top">
             <span className="metric-icon metric-icon-sales"><Hammer size={16} /></span>
-            <span className="metric-index">OPS</span>
           </div>
           <p className="metric-label">Active custom orders</p>
           <strong className="metric-value">{openOrdersCount === null ? '—' : openOrdersCount}</strong>
@@ -358,7 +354,6 @@ export function OverviewDashboard({
               <h3>Cashflow & credit balance</h3>
               <p>Live comparison from your tenant transactions and party ledgers</p>
             </div>
-            <span className="panel-badge">LIVE DB</span>
           </div>
 
           <div className="ratio-bars">
