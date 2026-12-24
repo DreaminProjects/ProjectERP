@@ -81,6 +81,81 @@ export class PeopleController {
     return { date: attendanceDate, attendance: result.rows };
   }
 
+  @Get('people/attendance/range')
+  async attendanceRange(
+    @Query('from') from: string | undefined,
+    @Query('to') to: string | undefined,
+    @Headers('x-tenant-id') tenant: string | undefined,
+    @Headers('x-user-id') user: string | undefined,
+    @Headers('x-user-permissions') permissions: string | undefined,
+  ) {
+    const context = getContext(tenant, user, permissions, 'people:read');
+    const end = to ? readDate(to, 'Attendance end date') : new Date().toISOString().slice(0, 10);
+    const start = from ? readDate(from, 'Attendance start date') : end;
+    if (end < start) throw new BadRequestException('Attendance end date must not be before start date.');
+    const spanDays = (Date.parse(end) - Date.parse(start)) / 86400000;
+    if (spanDays > 62) throw new BadRequestException('Attendance range is limited to 62 days.');
+    const employees = await this.database.query(
+      `SELECT id AS person_id, name, employment_type FROM people_records
+       WHERE tenant_id = $1 AND record_type = 'employee' AND active = true
+       ORDER BY lower(name)`,
+      [context.tenantId],
+    );
+    const entries = await this.database.query(
+      `SELECT a.person_id, a.attendance_date::text AS date, a.status,
+              a.hours_worked::text AS hours_worked, COALESCE(a.note, '') AS note
+       FROM attendance_entries a
+       JOIN people_records p ON p.tenant_id = a.tenant_id AND p.id = a.person_id
+       WHERE a.tenant_id = $1 AND p.record_type = 'employee' AND p.active = true
+         AND a.attendance_date BETWEEN $2::date AND $3::date
+       ORDER BY a.attendance_date, lower(p.name)`,
+      [context.tenantId, start, end],
+    );
+    return { from: start, to: end, employees: employees.rows, entries: entries.rows };
+  }
+
+  @Get('people/payments-due')
+  async paymentsDue(
+    @Headers('x-tenant-id') tenant: string | undefined,
+    @Headers('x-user-id') user: string | undefined,
+    @Headers('x-user-permissions') permissions: string | undefined,
+  ) {
+    const context = getContext(tenant, user, permissions, 'payroll:read');
+    // Salary dues live on employees (legacy 'payee' obligations remain payable
+    // and are labelled as legacy so no live data is hidden or deleted).
+    const salary = await this.database.query(
+      `SELECT o.id, o.person_id, p.name, p.record_type, o.period_start::text, o.period_end::text,
+              o.amount_due_npr::text, o.amount_paid_npr::text,
+              (o.amount_due_npr - o.amount_paid_npr)::text AS balance_npr
+       FROM payroll_obligations o
+       JOIN people_records p ON p.tenant_id = o.tenant_id AND p.id = o.person_id
+       WHERE o.tenant_id = $1 ORDER BY o.period_end DESC, lower(p.name)`,
+      [context.tenantId],
+    );
+    const payments = await this.database.query(
+      `SELECT pp.id, pp.obligation_id, p.name, pp.amount_npr::text, pp.payment_date::text,
+              pp.reference
+       FROM payroll_payments pp
+       JOIN payroll_obligations o ON o.tenant_id = pp.tenant_id AND o.id = pp.obligation_id
+       JOIN people_records p ON p.tenant_id = o.tenant_id AND p.id = o.person_id
+       WHERE pp.tenant_id = $1 ORDER BY pp.payment_date DESC, pp.created_at DESC LIMIT 250`,
+      [context.tenantId],
+    );
+    // Supplier dues come from open purchase transactions — suppliers are
+    // already recorded as account parties, never duplicated as "payees".
+    const supplierDues = await this.database.query(
+      `SELECT t.id AS transaction_id, t.reference, t.party_id, p.name AS supplier_name,
+              t.total_npr::text, t.paid_npr::text, t.balance_npr::text, t.created_at
+       FROM inventory_transactions t
+       JOIN account_parties p ON p.tenant_id = t.tenant_id AND p.id = t.party_id
+       WHERE t.tenant_id = $1 AND t.transaction_type = 'purchase'
+         AND p.party_type = 'supplier' AND t.balance_npr > 0
+       ORDER BY t.created_at DESC LIMIT 250`,
+      [context.tenantId],
+    );
+    return { salaryDues: salary.rows, payments: payments.rows, supplierDues: supplierDues.rows };
+  }
+
   @Post('people/attendance')
   async markAttendance(
     @Body() body: unknown,

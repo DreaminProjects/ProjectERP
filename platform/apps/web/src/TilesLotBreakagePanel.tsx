@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, Layers, Plus } from 'lucide-react';
+import { CustomSelect } from './controls';
 
 interface MaterialLot {
   id: string;
@@ -184,11 +185,11 @@ export function TilesLotBreakagePanel({ accessToken }: { accessToken: string }) 
           </div>
           <div className="live-form-grid">
             <label>Lot type
-              <select value={lotType} onChange={(e) => setLotType(e.target.value as MaterialLot['lot_type'])}>
+              <CustomSelect value={lotType} onChange={(e) => setLotType(e.target.value as MaterialLot['lot_type'])}>
                 <option value="tile_shade">Tile shade / batch</option>
                 <option value="marble_slab">Marble / granite slab</option>
                 <option value="sanitary_batch">Sanitaryware batch</option>
-              </select>
+              </CustomSelect>
             </label>
             <label>Product / design name
               <input value={productName} onChange={(e) => setProductName(e.target.value)} placeholder="e.g. Statuario Gloss 600x1200" required />
@@ -227,14 +228,14 @@ export function TilesLotBreakagePanel({ accessToken }: { accessToken: string }) 
           </div>
           <div className="live-form-grid">
             <label>Deduct from lot (optional)
-              <select value={breakLotId} onChange={(e) => setBreakLotId(e.target.value)}>
+              <CustomSelect value={breakLotId} onChange={(e) => setBreakLotId(e.target.value)}>
                 <option value="">Standalone log</option>
                 {lots.map((l) => (
                   <option key={l.id} value={l.id}>
                     {l.product_name} {l.shade_code ? `[${l.shade_code}]` : ''} ({l.quantity_available} {l.unit_code})
                   </option>
                 ))}
-              </select>
+              </CustomSelect>
             </label>
             {!breakLotId && (
               <label>Product / item name
@@ -250,14 +251,14 @@ export function TilesLotBreakagePanel({ accessToken }: { accessToken: string }) 
               </label>
             )}
             <label>Reason
-              <select value={breakReason} onChange={(e) => setBreakReason(e.target.value)}>
+              <CustomSelect value={breakReason} onChange={(e) => setBreakReason(e.target.value)}>
                 <option value="unloading">Unloading</option>
                 <option value="transit">Transit</option>
                 <option value="cutting">Cutting / sizing</option>
                 <option value="showroom">Showroom handling</option>
                 <option value="installation">Site installation</option>
                 <option value="other">Other</option>
-              </select>
+              </CustomSelect>
             </label>
             <label>Estimated loss (NPR)
               <input type="number" min="0" step="0.01" value={breakLoss} onChange={(e) => setBreakLoss(e.target.value)} />

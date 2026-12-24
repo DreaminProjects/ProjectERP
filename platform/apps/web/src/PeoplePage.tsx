@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { addDaysIso, CustomSelect, DateField, formatDateLabel, todayIso } from './controls';
 
 type Mode = 'employees' | 'payroll';
 type Person = {
@@ -11,150 +12,158 @@ type Person = {
   pay_basis: 'monthly' | 'hourly' | 'daily' | 'manual';
   base_rate_npr: string;
 };
-type Attendance = {
-  person_id: string;
-  name: string;
-  employment_type: string;
-  id: string | null;
-  status: 'present' | 'absent' | 'leave' | null;
-  hours_worked: string;
-  note: string;
-};
+type Employee = { person_id: string; name: string; employment_type: string | null };
+type Entry = { person_id: string; date: string; status: 'present' | 'absent' | 'leave'; hours_worked: string; note: string };
 type Obligation = {
-  id: string;
-  person_id: string;
-  name: string;
-  record_type: string;
-  period_start: string;
-  period_end: string;
-  amount_due_npr: string;
-  amount_paid_npr: string;
-  balance_npr: string;
+  id: string; person_id: string; name: string; record_type: string;
+  period_start: string; period_end: string;
+  amount_due_npr: string; amount_paid_npr: string; balance_npr: string;
 };
-type Payment = {
-  id: string;
-  obligation_id: string;
-  name: string;
-  amount_npr: string;
-  payment_date: string;
-  reference: string;
+type Payment = { id: string; obligation_id: string; name: string; amount_npr: string; payment_date: string; reference: string };
+type SupplierDue = {
+  transaction_id: string; reference: string; party_id: string; supplier_name: string;
+  total_npr: string; paid_npr: string; balance_npr: string; created_at: string;
 };
+
+const cellKey = (personId: string, date: string) => `${personId}|${date}`;
 
 export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: Mode }) {
   const [records, setRecords] = useState<Person[]>([]);
-  const [attendance, setAttendance] = useState<Attendance[]>([]);
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [entries, setEntries] = useState<Record<string, Entry>>({});
   const [obligations, setObligations] = useState<Obligation[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
+  const [supplierDues, setSupplierDues] = useState<SupplierDue[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const today = new Date().toISOString().slice(0, 10);
-  const [attendanceDate, setAttendanceDate] = useState(today);
+  const [cellState, setCellState] = useState<Record<string, 'saving' | 'saved'>>({});
+  const today = todayIso();
+  const [windowEnd, setWindowEnd] = useState(today);
+  const days = useMemo(() => [4, 3, 2, 1, 0].map((back) => addDaysIso(windowEnd, -back)), [windowEnd]);
 
   async function load(): Promise<void> {
     setError('');
     try {
-      const responses = await Promise.all([
-        fetch('/api/v1/inventory/people/records', { headers: authHeaders(accessToken) }),
-        ...(mode === 'employees'
-          ? [fetch(`/api/v1/inventory/people/attendance?date=${attendanceDate}`, { headers: authHeaders(accessToken) })]
-          : [fetch('/api/v1/inventory/people/payroll', { headers: authHeaders(accessToken) })]),
-      ]);
-      const payloads = await Promise.all(responses.map((response) => response.json() as Promise<Record<string, unknown>>));
-      responses.forEach((response, index) => {
-        if (!response.ok) throw new Error(readError(payloads[index]));
-      });
+      const paths = mode === 'employees'
+        ? ['/api/v1/inventory/people/records', `/api/v1/inventory/people/attendance/range?from=${days[0]}&to=${windowEnd}`]
+        : ['/api/v1/inventory/people/records', '/api/v1/inventory/people/payments-due'];
+      const responses = await Promise.all(paths.map((path) => fetch(path, { headers: authHeaders(accessToken) })));
+      const payloads = await Promise.all(responses.map((r) => r.json() as Promise<Record<string, unknown>>));
+      responses.forEach((r, i) => { if (!r.ok) throw new Error(readError(payloads[i])); });
       setRecords(Array.isArray(payloads[0].records) ? payloads[0].records as Person[] : []);
       if (mode === 'employees') {
-        setAttendance(Array.isArray(payloads[1].attendance) ? payloads[1].attendance as Attendance[] : []);
+        setEmployees(Array.isArray(payloads[1].employees) ? payloads[1].employees as Employee[] : []);
+        const list = Array.isArray(payloads[1].entries) ? payloads[1].entries as Entry[] : [];
+        setEntries(Object.fromEntries(list.map((entry) => [cellKey(entry.person_id, entry.date), entry])));
       } else {
-        setObligations(Array.isArray(payloads[1].obligations) ? payloads[1].obligations as Obligation[] : []);
+        setObligations(Array.isArray(payloads[1].salaryDues) ? payloads[1].salaryDues as Obligation[] : []);
         setPayments(Array.isArray(payloads[1].payments) ? payloads[1].payments as Payment[] : []);
+        setSupplierDues(Array.isArray(payloads[1].supplierDues) ? payloads[1].supplierDues as SupplierDue[] : []);
       }
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'People records could not be loaded.');
     }
   }
 
-  useEffect(() => { void load(); }, [accessToken, attendanceDate]);
+  useEffect(() => { void load(); }, [accessToken, mode, windowEnd]);
 
-  async function save(path: string, body: unknown, message: string): Promise<void> {
-    setBusy(true);
-    setError('');
-    setNotice('');
+  async function post(path: string, body: unknown): Promise<void> {
+    const response = await fetch(path, {
+      method: 'POST',
+      headers: { ...authHeaders(accessToken), 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const result: unknown = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(readError(result));
+  }
+
+  async function saveForm(path: string, body: unknown, message: string): Promise<void> {
+    setBusy(true); setError(''); setNotice('');
     try {
-      const response = await fetch(`/api/v1/inventory/people/${path}`, {
-        method: 'POST',
-        headers: { ...authHeaders(accessToken), 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      const result: unknown = await response.json();
-      if (!response.ok) throw new Error(readError(result));
+      await post(path, body);
       setNotice(message);
       await load();
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : 'The record could not be saved.');
-    } finally {
-      setBusy(false);
+    } finally { setBusy(false); }
+  }
+
+  async function saveAttendance(employee: Employee, date: string, status: Entry['status'], hours: string): Promise<void> {
+    const key = cellKey(employee.person_id, date);
+    const previous = entries[key];
+    const optimistic: Entry = { person_id: employee.person_id, date, status, hours_worked: status === 'present' ? hours : '0', note: previous?.note ?? '' };
+    setEntries((current) => ({ ...current, [key]: optimistic }));
+    setCellState((current) => ({ ...current, [key]: 'saving' }));
+    setError('');
+    try {
+      await post('/api/v1/inventory/people/attendance', {
+        personId: employee.person_id, date, status,
+        hoursWorked: status === 'present' ? hours : '0', note: previous?.note ?? '',
+      });
+      setCellState((current) => ({ ...current, [key]: 'saved' }));
+      window.setTimeout(() => setCellState((current) => {
+        const next = { ...current }; delete next[key]; return next;
+      }), 2500);
+    } catch (saveError) {
+      setEntries((current) => {
+        const next = { ...current };
+        if (previous) next[key] = previous; else delete next[key];
+        return next;
+      });
+      setCellState((current) => { const next = { ...current }; delete next[key]; return next; });
+      setError(saveError instanceof Error ? saveError.message : 'Attendance could not be saved.');
     }
   }
 
-  const visibleRecords = records.filter((record) =>
-    mode === 'employees' ? record.record_type === 'employee' : true,
-  );
+  const employeeRecords = records.filter((record) => record.record_type === 'employee');
+  const salaryDueTotal = obligations.reduce((sum, item) => sum + Number(item.balance_npr || 0), 0);
+  const supplierDueTotal = supplierDues.reduce((sum, item) => sum + Number(item.balance_npr || 0), 0);
+
   const employeeForm = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    void save('records', {
-      type: 'employee',
-      name: form.get('name'),
-      phone: form.get('phone'),
-      email: form.get('email'),
-      employmentType: form.get('employmentType'),
-      payBasis: form.get('payBasis'),
-      baseRateNpr: form.get('baseRateNpr'),
+    void saveForm('/api/v1/inventory/people/records', {
+      type: 'employee', name: form.get('name'), phone: form.get('phone'), email: form.get('email'),
+      employmentType: form.get('employmentType'), payBasis: form.get('payBasis'), baseRateNpr: form.get('baseRateNpr'),
     }, 'Employee saved.');
-    event.currentTarget.reset();
-  };
-  const payeeForm = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    void save('records', {
-      type: 'payee',
-      name: form.get('name'),
-      phone: form.get('phone'),
-      email: form.get('email'),
-      baseRateNpr: '0',
-    }, 'Payee saved.');
     event.currentTarget.reset();
   };
   const obligationForm = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    void save('payroll', {
-      personId: form.get('personId'),
-      periodStart: form.get('periodStart'),
-      periodEnd: form.get('periodEnd'),
-      amountDueNpr: form.get('amountDueNpr'),
-    }, 'Pay period saved.');
+    void saveForm('/api/v1/inventory/people/payroll', {
+      personId: form.get('personId'), periodStart: form.get('periodStart'),
+      periodEnd: form.get('periodEnd'), amountDueNpr: form.get('amountDueNpr'),
+    }, 'Salary due saved for the employee.');
   };
   const paymentForm = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    void save('payments', {
-      obligationId: form.get('obligationId'),
-      amountNpr: form.get('amountNpr'),
-      paymentDate: form.get('paymentDate'),
-      reference: form.get('reference'),
+    void saveForm('/api/v1/inventory/people/payments', {
+      obligationId: form.get('obligationId'), amountNpr: form.get('amountNpr'),
+      paymentDate: form.get('paymentDate'), reference: form.get('reference'),
       idempotencyKey: crypto.randomUUID(),
-    }, 'Payment recorded.');
+    }, 'Salary payment recorded.');
+    event.currentTarget.reset();
+  };
+  const supplierPaymentForm = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    void saveForm('/api/v1/inventory/settlements/supplier', {
+      transactionId: form.get('transactionId'), amountNpr: form.get('amountNpr'),
+      paymentDate: form.get('paymentDate'), reference: form.get('reference'),
+      idempotencyKey: crypto.randomUUID(),
+    }, 'Supplier payment recorded.');
     event.currentTarget.reset();
   };
 
-  return <section className="live-inventory-page" aria-label={mode === 'employees' ? 'Employee attendance' : 'Payees and payroll'}>
+  return <section className="live-inventory-page" aria-label={mode === 'employees' ? 'Employee attendance' : 'Payments due'}>
     <header className="page-title-row"><div><div className="eyebrow"><span className="eyebrow-line" /> LIVE PEOPLE RECORDS</div>
-      <h1>{mode === 'employees' ? 'Employees & attendance' : 'Payees & partial pay'}</h1>
-      <p>{mode === 'employees' ? 'Create employee records and record attendance by date.' : 'Create payees, set amounts due for a pay period, and record one or more partial payments.'}</p>
+      <h1>{mode === 'employees' ? 'Employees & attendance' : 'Payments due'}</h1>
+      <p>{mode === 'employees'
+        ? 'Tick a day to mark attendance — it saves automatically. Full-time defaults to 8 hours, editable when needed.'
+        : 'Salary dues belong to employees and supplier dues come from purchases — no separate payee list to maintain.'}</p>
     </div><span className="live-record-pill">DATABASE-BACKED</span></header>
     {error && <div role="alert" className="live-form-message error">{error}</div>}
     {notice && <div role="status" className="live-form-message success">{notice}</div>}
@@ -164,66 +173,112 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
         <h2>Add employee</h2><div className="live-form-grid">
           <label>Name<input name="name" required maxLength={160} /></label>
           <label>Phone<input name="phone" maxLength={40} /></label><label>Email<input name="email" type="email" maxLength={254} /></label>
-          <label>Work type<select name="employmentType"><option value="full_time">Full-time</option><option value="part_time">Part-time</option><option value="daily_wage">Daily wage</option></select></label>
-          <label>Pay basis<select name="payBasis"><option value="monthly">Monthly</option><option value="hourly">Hourly</option><option value="daily">Daily</option></select></label>
+          <label>Work type<CustomSelect name="employmentType"><option value="full_time">Full-time</option><option value="part_time">Part-time</option><option value="daily_wage">Daily wage</option></CustomSelect></label>
+          <label>Pay basis<CustomSelect name="payBasis"><option value="monthly">Monthly</option><option value="hourly">Hourly</option><option value="daily">Daily</option></CustomSelect></label>
           <label>Base rate (NPR)<input name="baseRateNpr" required min="0.01" inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
         </div><button className="primary-action" disabled={busy}>Save employee</button>
       </form>
-      <section className="preview-table-panel panel"><h2>Attendance</h2><label>Attendance date<input type="date" value={attendanceDate} onChange={(event) => setAttendanceDate(event.target.value)} /></label>
-        <div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Employee</th><th>Work type</th><th>Status</th><th>Hours</th><th>Note</th><th></th></tr></thead><tbody>
-          {attendance.map((item) => <AttendanceRow key={`${attendanceDate}-${item.person_id}`} item={item} date={attendanceDate} busy={busy} onSave={(payload) => void save('attendance', payload, 'Attendance saved.')} />)}
-          {!attendance.length && <tr><td className="empty-table" colSpan={6}>No employees yet. Add an employee to start recording attendance.</td></tr>}
-        </tbody></table></div>
+      <section className="preview-table-panel panel">
+        <div className="page-title-row"><div><h2>Attendance — last 5 days</h2>
+          <p>{formatDateLabel(days[0])} to {formatDateLabel(windowEnd)}{windowEnd === today ? ' (today)' : ''}. Previous days stay editable; ticking saves instantly.</p></div>
+          <div>
+            <label>Show 5 days ending<DateField aria-label="Attendance window end" value={windowEnd} onChange={(event) => setWindowEnd(event.target.value || today)} /></label>
+            {windowEnd !== today && <button type="button" className="secondary-action" onClick={() => setWindowEnd(today)}>Back to today</button>}
+          </div>
+        </div>
+        <div className="attendance-grid-wrap"><table className="preview-table attendance-grid">
+          <thead><tr><th>Employee</th>{days.map((day) => (
+            <th key={day} className="attendance-day-head">{dayName(day)}<small>{formatDateLabel(day)}{day === today ? ' · Today' : ''}</small></th>
+          ))}</tr></thead>
+          <tbody>
+            {employees.map((employee) => <tr key={employee.person_id}>
+              <td><strong>{employee.name}</strong><br /><small>{(employee.employment_type ?? '').replace('_', ' ')}</small></td>
+              {days.map((day) => {
+                const key = cellKey(employee.person_id, day);
+                const entry = entries[key];
+                const present = entry?.status === 'present';
+                const defaultHours = employee.employment_type === 'full_time' ? fullTimeDefaultHours() : (entry?.hours_worked && entry.hours_worked !== '0' ? entry.hours_worked : '8');
+                return <td key={day} className="attendance-cell">
+                  <label className="attendance-check">
+                    <input
+                      type="checkbox"
+                      aria-label={`${employee.name} present on ${formatDateLabel(day)}`}
+                      checked={present}
+                      onChange={(event) => void saveAttendance(employee, day, event.target.checked ? 'present' : 'absent', defaultHours)}
+                    />
+                    <span>{present ? 'Present' : entry?.status === 'leave' ? 'Leave' : entry ? 'Absent' : 'Mark'}</span>
+                  </label>
+                  {present && <input
+                    className="attendance-hours"
+                    aria-label={`Hours for ${employee.name} on ${formatDateLabel(day)}`}
+                    type="number" min="0" max="24" step="0.25"
+                    key={`${key}-${entry.hours_worked}`}
+                    defaultValue={entry.hours_worked === '0' ? defaultHours : entry.hours_worked}
+                    onBlur={(event) => {
+                      const hours = event.target.value || defaultHours;
+                      if (hours !== entry.hours_worked) void saveAttendance(employee, day, 'present', hours);
+                    }}
+                    onKeyDown={(event) => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur(); }}
+                  />}
+                  {present && <small> hrs</small>}
+                  {!present && entry?.status !== 'leave' && (
+                    <button type="button" className="attendance-leave" onClick={() => void saveAttendance(employee, day, 'leave', '0')}>Leave</button>
+                  )}
+                  {cellState[key] === 'saving' && <div className="attendance-saving">Saving…</div>}
+                  {cellState[key] === 'saved' && <div className="attendance-saved">Saved ✓</div>}
+                </td>;
+              })}
+            </tr>)}
+            {!employees.length && <tr><td className="empty-table" colSpan={6}>No employees yet. Add an employee to start recording attendance.</td></tr>}
+          </tbody></table></div>
       </section>
     </> : <>
-      <form className="live-form-card panel" onSubmit={payeeForm}><h2>Add payee</h2><div className="live-form-grid">
-        <label>Name<input name="name" required maxLength={160} /></label><label>Phone<input name="phone" maxLength={40} /></label><label>Email<input name="email" type="email" maxLength={254} /></label>
-      </div><button className="primary-action" disabled={busy}>Save payee</button></form>
-      <form className="live-form-card panel" onSubmit={obligationForm}><h2>Create pay period obligation</h2><div className="live-form-grid">
-        <label>Employee / payee<select name="personId" required defaultValue=""><option value="" disabled>Select record</option>{records.map((person) => <option key={person.id} value={person.id}>{person.name} · {person.record_type}</option>)}</select></label>
-        <label>Period start<input type="date" name="periodStart" required /></label><label>Period end<input type="date" name="periodEnd" required /></label>
+      <div className="payments-due-cards">
+        <div className="reports-stat"><small>Salary due (employees)</small><strong>{formatNpr(salaryDueTotal)}</strong></div>
+        <div className="reports-stat"><small>Supplier dues (purchases)</small><strong>{formatNpr(supplierDueTotal)}</strong></div>
+      </div>
+      <form className="live-form-card panel" onSubmit={obligationForm}><h2>Create salary due</h2><div className="live-form-grid">
+        <label>Employee<CustomSelect name="personId" required defaultValue=""><option value="" disabled>Select employee</option>{employeeRecords.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</CustomSelect></label>
+        <label>Period start<DateField name="periodStart" required /></label><label>Period end<DateField name="periodEnd" required /></label>
         <label>Total due (NPR)<input name="amountDueNpr" required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
-      </div><button className="primary-action" disabled={busy || records.length === 0}>Save pay period</button></form>
-      <form className="live-form-card panel" onSubmit={paymentForm}><h2>Record payment (full or partial)</h2><div className="live-form-grid">
-        <label>Outstanding pay period<select name="obligationId" required defaultValue=""><option value="" disabled>Select obligation</option>{obligations.filter((item) => Number(item.balance_npr) > 0).map((item) => <option key={item.id} value={item.id}>{item.name} · Due NPR {item.balance_npr}</option>)}</select></label>
+      </div><button className="primary-action" disabled={busy || employeeRecords.length === 0}>Save salary due</button>
+      {employeeRecords.length === 0 && <p>Add employees first in Employees &amp; attendance — salary dues attach to them directly.</p>}</form>
+      <form className="live-form-card panel" onSubmit={paymentForm}><h2>Record salary payment (full or partial)</h2><div className="live-form-grid">
+        <label>Outstanding salary due<CustomSelect name="obligationId" required defaultValue=""><option value="" disabled>Select salary due</option>{obligations.filter((item) => Number(item.balance_npr) > 0).map((item) => <option key={item.id} value={item.id}>{item.name} · Due NPR {item.balance_npr}</option>)}</CustomSelect></label>
         <label>Amount paid (NPR)<input name="amountNpr" required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
-        <label>Payment date<input name="paymentDate" type="date" required defaultValue={today} /></label><label>Reference<input name="reference" maxLength={120} /></label>
-      </div><button className="primary-action" disabled={busy || !obligations.some((item) => Number(item.balance_npr) > 0)}>Record payment</button></form>
-      <section className="preview-table-panel panel"><h2>Pay periods & balances</h2><div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Payee</th><th>Period</th><th>Due</th><th>Paid</th><th>Outstanding</th></tr></thead><tbody>
-        {obligations.map((item) => <tr key={item.id}><td>{item.name}</td><td>{item.period_start} – {item.period_end}</td><td>NPR {item.amount_due_npr}</td><td>NPR {item.amount_paid_npr}</td><td>NPR {item.balance_npr}</td></tr>)}
-        {!obligations.length && <tr><td colSpan={5} className="empty-table">No pay periods have been recorded.</td></tr>}
+        <label>Payment date<DateField name="paymentDate" required defaultValue={today} /></label><label>Reference<input name="reference" maxLength={120} /></label>
+      </div><button className="primary-action" disabled={busy || !obligations.some((item) => Number(item.balance_npr) > 0)}>Record salary payment</button></form>
+      <section className="preview-table-panel panel"><h2>Salary dues & balances</h2><div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Employee</th><th>Period</th><th>Due</th><th>Paid</th><th>Outstanding</th></tr></thead><tbody>
+        {obligations.map((item) => <tr key={item.id}><td>{item.name}{item.record_type === 'payee' ? ' (legacy payee)' : ''}</td><td>{formatDateLabel(item.period_start)} – {formatDateLabel(item.period_end)}</td><td>{formatNpr(Number(item.amount_due_npr))}</td><td>{formatNpr(Number(item.amount_paid_npr))}</td><td>{formatNpr(Number(item.balance_npr))}</td></tr>)}
+        {!obligations.length && <tr><td colSpan={5} className="empty-table">No salary dues have been recorded.</td></tr>}
       </tbody></table></div></section>
-      <section className="preview-table-panel panel"><h2>Payment history</h2><div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Payee</th><th>Date</th><th>Amount</th><th>Reference</th></tr></thead><tbody>
-        {payments.map((item) => <tr key={item.id}><td>{item.name}</td><td>{item.payment_date}</td><td>NPR {item.amount_npr}</td><td>{item.reference || '—'}</td></tr>)}
-        {!payments.length && <tr><td colSpan={4} className="empty-table">No payments have been recorded.</td></tr>}
+      <form className="live-form-card panel" onSubmit={supplierPaymentForm}><h2>Record supplier payment (full or partial)</h2><div className="live-form-grid">
+        <label>Open supplier purchase<CustomSelect name="transactionId" required defaultValue=""><option value="" disabled>Select supplier due</option>{supplierDues.map((item) => <option key={item.transaction_id} value={item.transaction_id}>{item.supplier_name} · {item.reference || 'Purchase'} · Due NPR {item.balance_npr}</option>)}</CustomSelect></label>
+        <label>Amount paid (NPR)<input name="amountNpr" required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
+        <label>Payment date<DateField name="paymentDate" required defaultValue={today} /></label><label>Reference<input name="reference" maxLength={120} /></label>
+      </div><button className="primary-action" disabled={busy || supplierDues.length === 0}>Record supplier payment</button>
+      {supplierDues.length === 0 && <p>No open supplier dues — purchases with a balance appear here automatically.</p>}</form>
+      <section className="preview-table-panel panel"><h2>Supplier dues</h2><div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Supplier</th><th>Purchase</th><th>Total</th><th>Paid</th><th>Outstanding</th></tr></thead><tbody>
+        {supplierDues.map((item) => <tr key={item.transaction_id}><td>{item.supplier_name}</td><td>{item.reference || '—'}</td><td>{formatNpr(Number(item.total_npr))}</td><td>{formatNpr(Number(item.paid_npr))}</td><td>{formatNpr(Number(item.balance_npr))}</td></tr>)}
+        {!supplierDues.length && <tr><td colSpan={5} className="empty-table">No supplier dues outstanding.</td></tr>}
+      </tbody></table></div></section>
+      <section className="preview-table-panel panel"><h2>Salary payment history</h2><div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Employee</th><th>Date</th><th>Amount</th><th>Reference</th></tr></thead><tbody>
+        {payments.map((item) => <tr key={item.id}><td>{item.name}</td><td>{formatDateLabel(item.payment_date)}</td><td>{formatNpr(Number(item.amount_npr))}</td><td>{item.reference || '—'}</td></tr>)}
+        {!payments.length && <tr><td colSpan={4} className="empty-table">No salary payments have been recorded.</td></tr>}
       </tbody></table></div></section>
     </>}
-    {mode === 'payroll' && <section className="preview-table-panel panel"><h2>Saved people</h2><div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Name</th><th>Type</th><th>Phone</th><th>Email</th></tr></thead><tbody>
-      {visibleRecords.map((person) => <tr key={person.id}><td>{person.name}</td><td>{person.record_type}</td><td>{person.phone || '—'}</td><td>{person.email || '—'}</td></tr>)}
-      {!visibleRecords.length && <tr><td colSpan={4} className="empty-table">No employees or payees have been saved.</td></tr>}
-    </tbody></table></div></section>}
   </section>;
 }
 
-function AttendanceRow({ item, date, busy, onSave }: {
-  item: Attendance;
-  date: string;
-  busy: boolean;
-  onSave: (payload: unknown) => void;
-}) {
-  const [status, setStatus] = useState(item.status ?? 'present');
-  const [hours, setHours] = useState(item.hours_worked ?? '0');
-  const [note, setNote] = useState(item.note ?? '');
-  return <tr><td>{item.name}</td><td>{item.employment_type?.replace('_', ' ')}</td>
-    <td><select value={status} onChange={(event) => setStatus(event.target.value as typeof status)}><option value="present">Present</option><option value="absent">Absent</option><option value="leave">Leave</option></select></td>
-    <td><input aria-label={`Hours worked by ${item.name}`} type="number" min="0" max="24" step="0.25" value={hours} onChange={(event) => setHours(event.target.value)} disabled={status !== 'present'} /></td>
-    <td><input aria-label={`Attendance note for ${item.name}`} maxLength={240} value={note} onChange={(event) => setNote(event.target.value)} /></td>
-    <td><button type="button" className="secondary-action" disabled={busy} onClick={() => onSave({
-      personId: item.person_id, date, status, hoursWorked: status === 'present' ? hours : '0', note,
-    })}>{item.id ? 'Update' : 'Save'}</button></td>
-  </tr>;
+function fullTimeDefaultHours(): string {
+  try { return localStorage.getItem('projecterp.defaultFullTimeHours') || '8'; } catch { return '8'; }
 }
-
+function dayName(iso: string): string {
+  return new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
+}
+function formatNpr(value: number): string {
+  return `NPR ${value.toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
 function authHeaders(token: string): HeadersInit { return { authorization: `Bearer ${token}` }; }
 function readError(value: unknown): string {
   if (typeof value === 'object' && value !== null && 'message' in value && typeof value.message === 'string') return value.message;

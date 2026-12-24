@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CustomSelect, DateField, todayIso } from './controls';
 
 type Page = 'accounting' | 'reports';
 type CashEntry = {
@@ -88,21 +89,22 @@ export function FinancePage({ accessToken, page }: { accessToken: string; page: 
     </div><span className="live-record-pill">DATABASE-BACKED</span></header>
     {error && <div role="alert" className="live-form-message error">{error}</div>}
     {message && <div role="status" className="live-form-message success">{message}</div>}
-    {page === 'reports' && summary && <section className="preview-table-panel panel"><h2>Current operational summary</h2><table className="preview-table"><tbody>
-      <tr><th>Products with stock</th><td>{summary.stocked_products}</td></tr>
-      <tr><th>Inventory value (NPR)</th><td>{formatNpr(summary.inventory_value_npr)}</td></tr>
-      <tr><th>Sales this month (NPR)</th><td>{formatNpr(summary.sales_month_npr)}</td></tr>
-      <tr><th>Purchases this month (NPR)</th><td>{formatNpr(summary.purchases_month_npr)}</td></tr>
-      <tr><th>Customer balances (NPR)</th><td>{formatNpr(summary.customer_credit_npr)}</td></tr>
-      <tr><th>Supplier balances (NPR)</th><td>{formatNpr(summary.supplier_credit_npr)}</td></tr>
-    </tbody></table></section>}
+    {page === 'reports' && summary && <section className="preview-table-panel panel"><h2>Current operational summary</h2>
+      <div className="reports-stat-grid">
+        <div className="reports-stat"><small>Products with stock</small><strong>{Number(summary.stocked_products || 0).toLocaleString('en-NP')}</strong></div>
+        <div className="reports-stat"><small>Inventory value</small><strong>{formatNpr(summary.inventory_value_npr)}</strong></div>
+        <div className="reports-stat"><small>Sales this month</small><strong>{formatNpr(summary.sales_month_npr)}</strong></div>
+        <div className="reports-stat"><small>Purchases this month</small><strong>{formatNpr(summary.purchases_month_npr)}</strong></div>
+        <div className="reports-stat"><small>Customer balances (udharo)</small><strong>{formatNpr(summary.customer_credit_npr)}</strong></div>
+        <div className="reports-stat"><small>Supplier balances (due)</small><strong>{formatNpr(summary.supplier_credit_npr)}</strong></div>
+      </div></section>}
     {page === 'accounting' && <>
       <form className="live-form-card panel" onSubmit={(event) => void createEntry(event)}>
         <h2>Record cashbook income or expense</h2><div className="live-form-grid">
-          <label>Direction<select name="direction"><option value="in">Cash in</option><option value="out">Cash out</option></select></label>
+          <label>Direction<CustomSelect name="direction"><option value="in">Cash in</option><option value="out">Cash out</option></CustomSelect></label>
           <label>Category<input name="category" required maxLength={80} placeholder="e.g. delivery expense" /></label>
           <label>Amount (NPR)<input name="amountNpr" required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
-          <label>Date<input name="entryDate" type="date" required defaultValue={new Date().toISOString().slice(0, 10)} /></label>
+          <label>Date<DateField name="entryDate" required defaultValue={todayIso()} /></label>
           <label>Reference<input name="reference" maxLength={120} /></label>
         </div><button className="primary-action" disabled={saving}>{saving ? 'Saving…' : 'Save cashbook entry'}</button>
       </form>
@@ -119,9 +121,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isSummary(value: unknown): value is Summary {
-  return isRecord(value) &&
-    ['stocked_products', 'inventory_value_npr', 'sales_month_npr', 'purchases_month_npr', 'customer_credit_npr', 'supplier_credit_npr']
-      .every((key) => typeof value[key] === 'string');
+  if (!isRecord(value)) return false;
+  const keys = ['stocked_products', 'inventory_value_npr', 'sales_month_npr', 'purchases_month_npr', 'customer_credit_npr', 'supplier_credit_npr'];
+  if (!keys.every((key) => typeof value[key] === 'string' || typeof value[key] === 'number')) return false;
+  keys.forEach((key) => { value[key] = String(value[key] ?? '0'); });
+  return true;
 }
 
 function isCashEntry(value: unknown): value is CashEntry {

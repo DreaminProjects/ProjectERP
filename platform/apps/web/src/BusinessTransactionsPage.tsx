@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BriefcaseBusiness, Eye, Plus, ReceiptText, Trash2, X } from 'lucide-react';
 import { PartySelectorWithCreate, type InlineNewParty, type PartyOption } from './PartySelectorWithCreate';
+import { CustomSelect, DateField, todayIso } from './controls';
 
 type Mode = 'purchase' | 'sale' | 'supplier' | 'customer';
 
@@ -493,10 +494,10 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
                 <div className="transaction-line">
                   <label>Search products by name or SKU<input aria-label={`Search products for item ${index + 1}`} type="search" value={productSearch[index] ?? ''} onChange={(event) => setProductSearch((current) => ({ ...current, [index]: event.target.value }))} placeholder="Search SKU or name" /></label>
                   <div className="transaction-product-picker">
-                    <label>Product<select required value={line.productId} onChange={(event) => {
+                    <label>Product<CustomSelect required value={line.productId} onChange={(event) => {
                       updateLine(index, { productId: event.target.value });
                       setProductSearch((current) => ({ ...current, [index]: '' }));
-                    }}><option value="">Select product</option>{matchingProducts.map((item) => <option key={item.id} value={item.id}>{item.sku} · {item.name}{mode === 'sale' ? ` · Available ${availableStock(item.id)} ${item.base_unit_code}` : ''}</option>)}</select></label>
+                    }}><option value="">Select product</option>{matchingProducts.map((item) => <option key={item.id} value={item.id}>{item.sku} · {item.name}{mode === 'sale' ? ` · Available ${availableStock(item.id)} ${item.base_unit_code}` : ''}</option>)}</CustomSelect></label>
                     {mode === 'purchase' && (
                       <button
                         type="button"
@@ -512,7 +513,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
                     )}
                   </div>
                   <label>Quantity<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,4})?" value={line.quantity} onChange={(event) => updateLine(index, { quantity: event.target.value })} /></label>
-                  <label>Unit<select required value={line.unitCode} onChange={(event) => updateLine(index, { unitCode: event.target.value })} disabled={!product || quickProductSaving}>{units.map((unit) => <option key={unit.unitCode} value={unit.unitCode}>{unit.unitCode}</option>)}</select></label>
+                  <label>Unit<CustomSelect required value={line.unitCode} onChange={(event) => updateLine(index, { unitCode: event.target.value })} disabled={!product || quickProductSaving}>{units.map((unit) => <option key={unit.unitCode} value={unit.unitCode}>{unit.unitCode}</option>)}</CustomSelect></label>
                   <label>Price per unit (NPR)<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" value={line.unitPriceNpr} onChange={(event) => updateLine(index, { unitPriceNpr: event.target.value })} /></label>
                   <output className="transaction-line-total" aria-label={`Line total for item ${index + 1}`}>Line total<br /><strong>{formatNprCents(lineTotalCents(line))}</strong></output>
                   <button className="remove-line" type="button" aria-label={`Remove item ${index + 1}`} disabled={lines.length === 1 || savingQuickProduct} onClick={() => setLines((current) => current.filter((_, lineIndex) => lineIndex !== index))}><Trash2 size={16} /></button>
@@ -613,9 +614,9 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
           <h2>{partyType === 'customer' ? 'Record customer collection' : 'Record supplier payment'}</h2>
           <p>Apply a payment to an open saved transaction. Payments cannot exceed its remaining balance.</p>
           <div className="live-form-grid">
-            <label>Open transaction<select name="transactionId" required defaultValue=""><option value="" disabled>Select transaction</option>{transactions.filter((transaction) => Number(transaction.balance_npr) > 0).map((transaction) => <option key={transaction.id} value={transaction.id}>{transaction.reference || transaction.id.slice(0, 8)} · {transaction.party_name} · Due NPR {transaction.balance_npr}</option>)}</select></label>
+            <label>Open transaction<CustomSelect name="transactionId" required defaultValue=""><option value="" disabled>Select transaction</option>{transactions.filter((transaction) => Number(transaction.balance_npr) > 0).map((transaction) => <option key={transaction.id} value={transaction.id}>{transaction.reference || transaction.id.slice(0, 8)} · {transaction.party_name} · Due NPR {transaction.balance_npr}</option>)}</CustomSelect></label>
             <label>Amount (NPR)<input name="amountNpr" required inputMode="decimal" pattern="(?:0\.(?:0[1-9]|[1-9][0-9]?)|[1-9][0-9]{0,9}(?:\.[0-9]{1,2})?)" /></label>
-            <label>Payment date<input name="paymentDate" type="date" required defaultValue={new Date().toISOString().slice(0, 10)} /></label>
+            <label>Payment date<DateField name="paymentDate" required defaultValue={todayIso()} /></label>
             <label>Reference<input name="reference" maxLength={120} /></label>
           </div>
           <button className="primary-action" disabled={submitting || !transactions.some((transaction) => Number(transaction.balance_npr) > 0)}>{submitting ? 'Saving…' : 'Record payment'}</button>

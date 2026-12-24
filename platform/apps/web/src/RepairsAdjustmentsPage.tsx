@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Eye, Plus, RotateCw, Trash2, Wrench, X } from 'lucide-react';
 import { PartySelectorWithCreate, type InlineNewParty, type PartyOption } from './PartySelectorWithCreate';
+import { CustomSelect, DateField } from './controls';
 
 const REPAIR_TYPE_OPTIONS = [
   { value: 'customer_repair', label: 'Customer repair' },
@@ -417,7 +418,7 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
               </label>
               <label>
                 Catalog item (optional)
-                <select
+                <CustomSelect
                   value={repairProductId}
                   onChange={(event) => {
                     const id = event.target.value;
@@ -430,15 +431,15 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
                   {products.map((p) => (
                     <option key={p.id} value={p.id}>{p.sku} · {p.name}</option>
                   ))}
-                </select>
+                </CustomSelect>
               </label>
               <label>
                 Job type
-                <select value={repairType} onChange={(event) => setRepairType(event.target.value)}>
+                <CustomSelect value={repairType} onChange={(event) => setRepairType(event.target.value)}>
                   {REPAIR_TYPE_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>{opt.label}</option>
                   ))}
-                </select>
+                </CustomSelect>
               </label>
               <label>
                 Assigned technician
@@ -462,7 +463,7 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
               </label>
               <label>
                 Promised completion date
-                <input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
+                <DateField value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
               </label>
               <label>
                 Initial inspection / resolution notes
@@ -491,12 +492,12 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
                 <div className="repair-part-row" key={index}>
                   <label>
                     Catalog part (optional)
-                    <select value={part.productId} onChange={(event) => updatePartLine(index, { productId: event.target.value })}>
+                    <CustomSelect value={part.productId} onChange={(event) => updatePartLine(index, { productId: event.target.value })}>
                       <option value="">Manual / non-stock part</option>
                       {products.map((p) => (
                         <option key={p.id} value={p.id}>{p.sku} · {p.name}</option>
                       ))}
-                    </select>
+                    </CustomSelect>
                   </label>
                   <label>
                     Part name
@@ -544,12 +545,12 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
               </div>
               <div className="preview-table-controls">
                 <label className="status-filter">
-                  <select aria-label="Filter repair status" value={repairStatusFilter} onChange={(event) => setRepairStatusFilter(event.target.value)}>
+                  <CustomSelect aria-label="Filter repair status" value={repairStatusFilter} onChange={(event) => setRepairStatusFilter(event.target.value)}>
                     <option value="all">All statuses</option>
                     {REPAIR_STATUS_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>{opt.label}</option>
                     ))}
-                  </select>
+                  </CustomSelect>
                 </label>
                 <span className="live-record-pill">{loading ? 'Loading…' : `${visibleRepairs.length} jobs`}</span>
               </div>
@@ -625,7 +626,7 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
               <div className="detail-actions-bar">
                 <label className="status-inline-select">
                   Job status
-                  <select
+                  <CustomSelect
                     aria-label="Update repair status"
                     value={selectedRepair.status}
                     disabled={submitting}
@@ -634,7 +635,7 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
                     {REPAIR_STATUS_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>{opt.label}</option>
                     ))}
-                  </select>
+                  </CustomSelect>
                 </label>
               </div>
               <div className="preview-table-scroll">
@@ -673,18 +674,18 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
             <div className="live-form-grid">
               <label>
                 Adjustment / return reason
-                <select value={adjReason} onChange={(event) => {
+                <CustomSelect value={adjReason} onChange={(event) => {
                   setAdjReason(event.target.value);
                   setAdjPartyId('');
                 }}>
                   {ADJUSTMENT_REASON_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>{opt.label}</option>
                   ))}
-                </select>
+                </CustomSelect>
               </label>
               <label>
                 Product
-                <select
+                <CustomSelect
                   required
                   value={adjProductId}
                   onChange={(event) => {
@@ -701,7 +702,7 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
                   {products.map((p) => (
                     <option key={p.id} value={p.id}>{p.sku} · {p.name}</option>
                   ))}
-                </select>
+                </CustomSelect>
               </label>
               <label>
                 Quantity
@@ -709,11 +710,11 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
               </label>
               <label>
                 Unit
-                <select required value={adjUnitCode || selectedAdjProduct?.base_unit_code || ''} onChange={(event) => setAdjUnitCode(event.target.value)} disabled={!selectedAdjProduct}>
+                <CustomSelect required value={adjUnitCode || selectedAdjProduct?.base_unit_code || ''} onChange={(event) => setAdjUnitCode(event.target.value)} disabled={!selectedAdjProduct}>
                   {selectedAdjProduct?.conversions.map((u) => (
                     <option key={u.unitCode} value={u.unitCode}>{u.unitCode}</option>
                   ))}
-                </select>
+                </CustomSelect>
               </label>
               {selectedReasonMeta.incoming && (
                 <label>
@@ -729,12 +730,12 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
                 <>
                   <label>
                     {adjReason === 'customer_return' ? 'Customer (optional credit adjustment)' : 'Supplier (optional payable adjustment)'}
-                    <select value={adjPartyId} onChange={(event) => setAdjPartyId(event.target.value)}>
+                    <CustomSelect value={adjPartyId} onChange={(event) => setAdjPartyId(event.target.value)}>
                       <option value="">No account balance adjustment</option>
                       {(adjReason === 'customer_return' ? customers : suppliers).map((p) => (
                         <option key={p.id} value={p.id}>{p.name} · Due NPR {p.balance_npr}</option>
                       ))}
-                    </select>
+                    </CustomSelect>
                   </label>
                   <label>
                     Balance credit reduction (NPR)

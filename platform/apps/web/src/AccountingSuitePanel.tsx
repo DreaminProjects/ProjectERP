@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BookOpen, Plus, Scale, ShieldAlert, Trash2 } from 'lucide-react';
+import { CustomSelect, DateField, todayIso } from './controls';
 
 interface Account {
   id: string;
@@ -79,7 +80,7 @@ export function AccountingSuitePanel({
   const [accountType, setAccountType] = useState<Account['account_type']>('expense');
 
   // New journal form
-  const [entryDate, setEntryDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [entryDate, setEntryDate] = useState(() => todayIso());
   const [description, setDescription] = useState('');
   const [lines, setLines] = useState<{ accountId: string; debitNpr: string; creditNpr: string; memo: string }[]>([
     { accountId: '', debitNpr: '', creditNpr: '0', memo: '' },
@@ -230,13 +231,13 @@ export function AccountingSuitePanel({
                 <input value={accountName} onChange={(e) => setAccountName(e.target.value)} placeholder="e.g. Electricity Expense" required />
               </label>
               <label>Type
-                <select value={accountType} onChange={(e) => setAccountType(e.target.value as Account['account_type'])}>
+                <CustomSelect value={accountType} onChange={(e) => setAccountType(e.target.value as Account['account_type'])}>
                   <option value="asset">Asset</option>
                   <option value="liability">Liability</option>
                   <option value="equity">Equity</option>
                   <option value="revenue">Revenue</option>
                   <option value="expense">Expense</option>
-                </select>
+                </CustomSelect>
               </label>
             </div>
             <button type="submit" className="primary-action" disabled={saving}>
@@ -285,7 +286,7 @@ export function AccountingSuitePanel({
             </div>
             <div className="live-form-grid">
               <label>Entry date
-                <input type="date" value={entryDate} onChange={(e) => setEntryDate(e.target.value)} required />
+                <DateField value={entryDate} onChange={(e) => setEntryDate(e.target.value)} required />
               </label>
               <label>Description
                 <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Monthly showroom rent" required />
@@ -294,7 +295,7 @@ export function AccountingSuitePanel({
             <div className="erp-lines-wrap">
               {lines.map((l, idx) => (
                 <div className="erp-line-row" key={idx}>
-                  <select
+                  <CustomSelect
                     value={l.accountId}
                     onChange={(e) => setLines((c) => c.map((x, i) => i === idx ? { ...x, accountId: e.target.value } : x))}
                     required
@@ -303,7 +304,7 @@ export function AccountingSuitePanel({
                     {accounts.map((a) => (
                       <option key={a.id} value={a.id}>{a.account_code} — {a.account_name}</option>
                     ))}
-                  </select>
+                  </CustomSelect>
                   <input
                     value={l.memo}
                     onChange={(e) => setLines((c) => c.map((x, i) => i === idx ? { ...x, memo: e.target.value } : x))}

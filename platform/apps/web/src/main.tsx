@@ -1,6 +1,9 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { installAuthRefresh } from './auth-refresh';
+
+installAuthRefresh();
 import './styles.css';
 import './clean-ui.css';
 import './marketing-site.css';

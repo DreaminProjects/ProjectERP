@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Banknote, Plus } from 'lucide-react';
+import { CustomSelect, DateField } from './controls';
 
 interface ChequeRecord {
   id: string;
@@ -155,10 +156,10 @@ export function HardwareChequeRegister({ accessToken }: { accessToken: string })
         </div>
         <div className="live-form-grid">
           <label>Direction
-            <select value={direction} onChange={(e) => setDirection(e.target.value as 'received' | 'issued')}>
+            <CustomSelect value={direction} onChange={(e) => setDirection(e.target.value as 'received' | 'issued')}>
               <option value="received">Received from customer/contractor</option>
               <option value="issued">Issued to supplier</option>
-            </select>
+            </CustomSelect>
           </label>
           <label>Party / contractor name
             <input value={partyName} onChange={(e) => setPartyName(e.target.value)} required />
@@ -173,7 +174,7 @@ export function HardwareChequeRegister({ accessToken }: { accessToken: string })
             <input value={chequeNumber} onChange={(e) => setChequeNumber(e.target.value)} required />
           </label>
           <label>Cheque date (due date)
-            <input type="date" value={chequeDate} onChange={(e) => setChequeDate(e.target.value)} required />
+            <DateField value={chequeDate} onChange={(e) => setChequeDate(e.target.value)} required />
           </label>
           <label>Amount (NPR)
             <input type="number" min="0.01" step="0.01" value={amountNpr} onChange={(e) => setAmountNpr(e.target.value)} required />

@@ -90,7 +90,7 @@ const navigationGroups: {
       { id: 'customers', label: 'Customers & credit', icon: Users },
       { id: 'suppliers', label: 'Purchases & suppliers', icon: BriefcaseBusiness },
       { id: 'employees', label: 'Employees & attendance', icon: Clock3 },
-      { id: 'payroll', label: 'Payees & partial pay', icon: Wallet },
+      { id: 'payroll', label: 'Payments due', icon: Wallet },
       { id: 'accounting', label: 'Accounting & cashbook', icon: CreditCard },
     ],
   },
@@ -135,6 +135,16 @@ export function App() {
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  useEffect(() => {
+    const onSession = (event: Event) => {
+      const session = (event as CustomEvent<AuthResponse>).detail;
+      if (session?.accessToken) setAccessToken(session.accessToken);
+      if (session?.user && isBusinessType(session.user.businessType)) setUser(session.user);
+    };
+    window.addEventListener('projecterp:session', onSession);
+    return () => window.removeEventListener('projecterp:session', onSession);
   }, []);
 
   useEffect(() => {
@@ -519,6 +529,7 @@ export function App() {
               page={activePage}
               businessType={previewType}
               accessToken={accessToken}
+              workspace={{ tenantName: user.tenantName, displayName: user.displayName, email: user.email, role: user.role, subscriptionStatus: user.subscriptionStatus, maxUsers: user.maxUsers, activeUserCount: user.activeUserCount }}
             />
           )}
 

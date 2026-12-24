@@ -10,6 +10,7 @@ import { FurnitureKanbanBoard } from './FurnitureKanbanBoard';
 import { TilesLotBreakagePanel } from './TilesLotBreakagePanel';
 import { HardwareChequeRegister } from './HardwareChequeRegister';
 import { AccountingSuitePanel } from './AccountingSuitePanel';
+import { CustomSelect } from './controls';
 
 export type PreviewPageId =
   | 'sales'
@@ -35,7 +36,7 @@ const pageTitles: Record<PreviewPageId, Record<BusinessType, string>> = {
   customers: { furniture: 'Customers & credit', tiles_marble: 'Customers & credit', hardware: 'Customers & contractor credit' },
   suppliers: { furniture: 'Purchases & suppliers', tiles_marble: 'Purchases & suppliers', hardware: 'Purchases & suppliers' },
   employees: { furniture: 'Employees & attendance', tiles_marble: 'Employees & attendance', hardware: 'Employees & attendance' },
-  payroll: { furniture: 'Payees & partial pay', tiles_marble: 'Payees & partial pay', hardware: 'Payees & partial pay' },
+  payroll: { furniture: 'Payments due', tiles_marble: 'Payments due', hardware: 'Payments due' },
   accounting: { furniture: 'Accounting & cashbook', tiles_marble: 'Accounting & cashbook', hardware: 'Accounting & cashbook' },
   scanner: { furniture: 'Supplier bill scanner', tiles_marble: 'Supplier bill scanner', hardware: 'Supplier bill scanner' },
   copilot: { furniture: 'Business insights', tiles_marble: 'Business insights', hardware: 'Business insights' },
@@ -48,14 +49,21 @@ export function getPageTitle(page: PreviewPageId, businessType: BusinessType): s
   return pageTitles[page][businessType];
 }
 
+export type WorkspaceInfo = {
+  tenantName?: string; displayName: string; email: string; role: string;
+  subscriptionStatus: string; maxUsers: number; activeUserCount: number;
+};
+
 export function PagePreview({
   page,
   businessType,
   accessToken,
+  workspace,
 }: {
   page: PreviewPageId;
   businessType: BusinessType;
   accessToken: string;
+  workspace?: WorkspaceInfo;
 }) {
   const title = getPageTitle(page, businessType);
   if (page === 'inventory') {
@@ -75,6 +83,12 @@ export function PagePreview({
   }
   if (page === 'reports') {
     return <FinancePage accessToken={accessToken} page={page} />;
+  }
+  if (page === 'settings') {
+    return <WorkspaceSettings businessType={businessType} workspace={workspace} />;
+  }
+  if (page === 'compliance') {
+    return <IrdSyncCenter />;
   }
   return (
     <section className="preview-page" aria-label={`${title} availability`}>
@@ -206,7 +220,7 @@ function TileCalculator({ title }: { title: string }) {
           <div className="calculator-fields">
             <label>Room length (ft)<input type="number" min="0.1" step="0.1" value={length} onChange={(event) => setLength(event.target.value)} /></label>
             <label>Room width (ft)<input type="number" min="0.1" step="0.1" value={width} onChange={(event) => setWidth(event.target.value)} /></label>
-            <label>Cutting wastage<select value={wastage} onChange={(event) => setWastage(event.target.value)}><option value="">Select</option><option value="5">5%</option><option value="10">10%</option><option value="15">15%</option></select></label>
+            <label>Cutting wastage<CustomSelect value={wastage} onChange={(event) => setWastage(event.target.value)}><option value="">Select</option><option value="5">5%</option><option value="10">10%</option><option value="15">15%</option></CustomSelect></label>
             <label>Area per box (sq. ft.)<input type="number" min="0.1" step="0.1" value={coverage} onChange={(event) => setCoverage(event.target.value)} /></label>
           </div>
           <div className="calculator-note"><CircleHelp size={15} /> Calculation only; no quote, price, or inventory record is saved.</div>
@@ -219,6 +233,70 @@ function TileCalculator({ title }: { title: string }) {
           <p>Confirm coverage and wastage against the actual product and project before ordering.</p>
         </section>
       </div>
+    </section>
+  );
+}
+
+function WorkspaceSettings({ businessType, workspace }: { businessType: BusinessType; workspace?: WorkspaceInfo }) {
+  const [defaultHours, setDefaultHours] = useState(() => {
+    try { return localStorage.getItem('projecterp.defaultFullTimeHours') || '8'; } catch { return '8'; }
+  });
+  const [saved, setSaved] = useState(false);
+  const saveHours = () => {
+    try { localStorage.setItem('projecterp.defaultFullTimeHours', defaultHours); } catch { /* storage blocked */ }
+    setSaved(true);
+  };
+  return (
+    <section className="preview-page" aria-label="Workspace settings">
+      <header className="page-title-row"><div><div className="eyebrow"><span className="eyebrow-line" /> WORKSPACE</div>
+        <h1>Workspace settings</h1><p>Your business profile, plan and workspace preferences.</p></div></header>
+      <div className="payments-due-cards">
+        <div className="reports-stat"><small>Business</small><strong>{workspace?.tenantName || 'Your workspace'}</strong>
+          <p>{businessType.replace('_', ' ')} workspace</p></div>
+        <div className="reports-stat"><small>Signed in as</small><strong>{workspace?.displayName || '—'}</strong>
+          <p>{workspace?.email || ''} · {workspace?.role || ''}</p></div>
+        <div className="reports-stat"><small>Subscription</small><strong>{workspace?.subscriptionStatus || '—'}</strong>
+          <p>{workspace ? `${workspace.activeUserCount} of ${workspace.maxUsers} users` : ''}</p></div>
+      </div>
+      <section className="live-form-card panel"><h2>Attendance preference</h2>
+        <div className="live-form-grid">
+          <label>Full-time hours per day
+            <input type="number" min="1" max="24" step="0.25" value={defaultHours}
+              onChange={(event) => { setDefaultHours(event.target.value); setSaved(false); }} />
+          </label>
+        </div>
+        <p>Used as the default when you tick a full-time employee present. Each day can still be edited in attendance.</p>
+        <button type="button" className="primary-action" onClick={saveHours}>Save preference</button>
+        {saved && <div role="status" className="live-form-message success">Preference saved on this device.</div>}
+      </section>
+      <section className="live-form-card panel"><h2>Business profile changes</h2>
+        <p>Business name, type and plan are managed by the platform administrator so billing and records stay consistent. Contact your administrator to change them.</p>
+      </section>
+    </section>
+  );
+}
+
+function IrdSyncCenter() {
+  return (
+    <section className="preview-page" aria-label="IRD and sync center">
+      <header className="page-title-row"><div><div className="eyebrow"><span className="eyebrow-line" /> COMPLIANCE</div>
+        <h1>IRD &amp; sync center</h1><p>Nepal tax sync status for this workspace.</p></div>
+        <span className="live-record-pill">NOT CONNECTED</span></header>
+      <div className="payments-due-cards">
+        <div className="reports-stat"><small>IRD CBMS sync</small><strong>Not connected</strong>
+          <p>Sales are saved in this workspace only. Nothing is sent to IRD yet.</p></div>
+        <div className="reports-stat"><small>VAT books</small><strong>Draft available</strong>
+          <p>See Accounting &amp; cashbook → VAT books (draft) for purchase/sales VAT summaries.</p></div>
+        <div className="reports-stat"><small>Tax invoices</small><strong>Coming next</strong>
+          <p>VAT tax invoice format and CBMS submission are planned; do not file from this screen.</p></div>
+      </div>
+      <section className="live-form-card panel"><h2>Before connecting IRD</h2>
+        <ul>
+          <li>Confirm your PAN/VAT registration details with your accountant.</li>
+          <li>Keep using your current IRD-approved billing process until CBMS sync is announced live here.</li>
+          <li>When sync launches, this page will show connection status, last sync and any rejected bills.</li>
+        </ul>
+      </section>
     </section>
   );
 }

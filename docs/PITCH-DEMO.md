@@ -79,3 +79,15 @@ below. Total run: ~5 minutes.
   Offer the 15-day trial (Request trial page; you approve in /admin).
 - Note every sentence the client tried that failed — send them to Muse
   the same day; they become acceptance tests.
+
+## Update 2026-12-23 night — controls, attendance, payments due
+
+- All dropdowns/calendars are custom design-system controls (no native
+  browser widgets). Calendar shows AD dates with today highlighted.
+- Employees & attendance: last-5-days grid ending today; tick = auto-save,
+  full-time 8 hrs default editable per day, previous days editable.
+- "Payees & partial pay" is now **Payments due**: salary dues on employees,
+  supplier dues auto-listed from open purchases. No separate payee creation.
+- Settings shows real workspace/plan info; IRD & sync center honestly shows
+  CBMS **not connected** — do not claim IRD sync in the pitch.
+- Session auto-refreshes silently (15-min tokens); no expired-token banners.

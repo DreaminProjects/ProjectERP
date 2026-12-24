@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Check, Search, UserPlus, X } from 'lucide-react';
+import { CustomSelect } from './controls';
 
 export interface PartyOption {
   id: string;
@@ -134,7 +135,7 @@ export function PartySelectorWithCreate({
         <div className="party-select-group">
           <label className="party-select-label">
             {label}
-            <select
+            <CustomSelect
               required={!allowEmpty && !(quickOpen && quickName.trim().length > 0)}
               value={selectedPartyId}
               onChange={(event) => onSelectParty(event.target.value)}
@@ -148,7 +149,7 @@ export function PartySelectorWithCreate({
                   {` · Due NPR ${party.balance_npr}`}
                 </option>
               ))}
-            </select>
+            </CustomSelect>
           </label>
           <button
             type="button"

@@ -1489,3 +1489,51 @@ html, body { overflow-x: hidden; }
   .assistant-chat-embedded .assistant-lang > span { display: none; }
   .floating-assistant-head-btn:not(.floating-assistant-close) { font-size: 0; gap: 0; padding: 0 9px; }
 }
+
+/* Custom select + calendar (design system, replaces native controls) */
+.custom-select,.custom-date{position:relative;display:inline-block;width:100%}
+.custom-select-button{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;padding:10px 12px;border:1px solid #d7dce8;border-radius:10px;background:#fff;color:#17203a;font:inherit;font-size:14px;cursor:pointer;text-align:left}
+.custom-select-button:hover{border-color:#b9c2dd}
+.custom-select-button:focus-visible{outline:2px solid #5b4bd6;outline-offset:1px}
+.custom-select-button:disabled{opacity:.55;cursor:not-allowed}
+.custom-select-placeholder{color:#8a93ad}
+.custom-select-popover{position:absolute;z-index:80;top:calc(100% + 6px);left:0;right:0;min-width:220px;background:#fff;border:1px solid #e2e6f2;border-radius:14px;box-shadow:0 18px 44px rgba(23,32,58,.18);padding:6px;display:block}
+.custom-select-search{display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px solid #eef0f7;color:#8a93ad}
+.custom-select-search input{border:0;outline:0;font:inherit;font-size:14px;width:100%}
+.custom-select-options{display:block;max-height:280px;overflow:auto}
+.custom-select-option{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:10px;border:0;border-radius:9px;background:transparent;font:inherit;font-size:14px;color:#17203a;cursor:pointer;text-align:left}
+.custom-select-option.highlighted{background:#f1efff}
+.custom-select-option.selected{color:#4a3ac2;font-weight:600}
+.custom-select-option:disabled{opacity:.45;cursor:not-allowed}
+.custom-select-empty{display:block;padding:12px;color:#8a93ad;font-size:13px}
+.custom-calendar{position:absolute;z-index:80;top:calc(100% + 6px);left:0;width:300px;max-width:92vw;background:#fff;border:1px solid #e2e6f2;border-radius:16px;box-shadow:0 18px 44px rgba(23,32,58,.18);padding:14px;display:block}
+.custom-calendar-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.custom-calendar-head strong{font-size:15px;color:#17203a}
+.custom-calendar-head button{border:1px solid #e2e6f2;background:#fff;border-radius:9px;width:34px;height:34px;display:grid;place-items:center;cursor:pointer;color:#4a3ac2}
+.custom-calendar-weekdays{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font-size:11px;font-weight:700;letter-spacing:.06em;color:#8a93ad;margin-bottom:6px}
+.custom-calendar-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+.custom-calendar-day{border:0;background:transparent;border-radius:10px;height:38px;font:inherit;font-size:14px;color:#17203a;cursor:pointer}
+.custom-calendar-day:hover{background:#f1efff}
+.custom-calendar-day.today{box-shadow:inset 0 0 0 1.5px #5b4bd6;font-weight:700}
+.custom-calendar-day.selected{background:#5b4bd6;color:#fff;font-weight:700}
+.custom-calendar-day:focus-visible{outline:2px solid #5b4bd6;outline-offset:1px}
+.custom-calendar-foot{display:flex;justify-content:space-between;margin-top:10px}
+.custom-calendar-foot button{border:0;background:transparent;color:#4a3ac2;font:inherit;font-size:13px;font-weight:600;cursor:pointer;padding:6px 4px}
+/* Attendance 5-day grid */
+.attendance-grid-wrap{overflow-x:auto}
+.attendance-grid{min-width:760px}
+.attendance-cell{text-align:center;vertical-align:top}
+.attendance-check{display:inline-flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer}
+.attendance-check input{width:22px;height:22px;accent-color:#5b4bd6;cursor:pointer}
+.attendance-hours{width:64px;text-align:center;border:1px solid #d7dce8;border-radius:8px;padding:5px 4px;font:inherit;font-size:13px}
+.attendance-day-head small{display:block;color:#8a93ad;font-weight:500}
+.attendance-saved{color:#178a50;font-size:11px;font-weight:700}
+.attendance-saving{color:#8a93ad;font-size:11px}
+.payments-due-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-bottom:16px}
+.reports-stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
+.reports-stat{border:1px solid #e2e6f2;border-radius:14px;padding:16px;background:#fff}
+.reports-stat small{display:block;color:#68738f;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin-bottom:8px}
+.reports-stat strong{font-size:22px;color:#17203a;font-variant-numeric:tabular-nums}
+.attendance-leave{display:block;margin:4px auto 0;border:0;background:transparent;color:#68738f;font:inherit;font-size:11px;font-weight:600;cursor:pointer;text-decoration:underline}
+.attendance-grid th:first-child,.attendance-grid td:first-child{position:sticky;left:0;background:#fff;z-index:1;min-width:130px}
+@media (max-width:640px){.attendance-grid{min-width:620px}}
