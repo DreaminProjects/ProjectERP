@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Boxes, Plus, RotateCw, Warehouse } from 'lucide-react';
 import type { BusinessType } from './dashboard-data';
+import { CustomSelect } from './controls';
 
 interface UnitConversion {
   unitCode: string;
@@ -364,7 +365,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
             {componentDrafts.length === 0 && <p className="inventory-no-materials">No composition added. You can add materials such as timber, fittings, tile adhesive, or marble slabs.</p>}
             {componentDrafts.map((component, index) => (
               <div className="inventory-material-row" key={`component-${index}`}>
-                <label>Material<select required value={component.productId} onChange={(event) => setComponentDrafts((current) => current.map((item, row) => row === index ? { ...item, productId: event.target.value } : item))}><option value="">Select a catalog product</option>{products.map((product) => <option key={product.id} value={product.id}>{product.sku} · {product.name} ({product.base_unit_code})</option>)}</select></label>
+                <label>Material<CustomSelect required value={component.productId} onChange={(event) => setComponentDrafts((current) => current.map((item, row) => row === index ? { ...item, productId: event.target.value } : item))}><option value="">Select a catalog product</option>{products.map((product) => <option key={product.id} value={product.id}>{product.sku} · {product.name} ({product.base_unit_code})</option>)}</CustomSelect></label>
                 <label>Quantity per product<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,6})?" value={component.quantity} onChange={(event) => setComponentDrafts((current) => current.map((item, row) => row === index ? { ...item, quantity: event.target.value } : item))} placeholder="e.g. 2.5" /></label>
                 <button className="quiet-action" type="button" aria-label={`Remove material ${index + 1}`} onClick={() => setComponentDrafts((current) => current.filter((_, row) => row !== index))}>Remove</button>
               </div>
@@ -376,10 +377,10 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
         <form className="live-form-card panel" onSubmit={(event) => void createMovement(event)}>
           <div className="live-form-heading"><span className="metric-icon metric-icon-sales"><RotateCw size={18} /></span><div><h2>Record stock movement</h2><p>Weighted-average valuation; movements that cause negative stock are blocked.</p></div></div>
           <div className="live-form-grid">
-            <label>Product<select required value={movementForm.productId} onChange={(event) => setMovementForm({ ...movementForm, productId: event.target.value, unitCode: '' })}><option value="">Select a product</option>{products.map((product) => <option key={product.id} value={product.id}>{product.sku} · {product.name}</option>)}</select></label>
-            <label>Movement<select value={movementForm.type} onChange={(event) => setMovementForm({ ...movementForm, type: event.target.value as MovementType })}>{movementOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+            <label>Product<CustomSelect required value={movementForm.productId} onChange={(event) => setMovementForm({ ...movementForm, productId: event.target.value, unitCode: '' })}><option value="">Select a product</option>{products.map((product) => <option key={product.id} value={product.id}>{product.sku} · {product.name}</option>)}</CustomSelect></label>
+            <label>Movement<CustomSelect value={movementForm.type} onChange={(event) => setMovementForm({ ...movementForm, type: event.target.value as MovementType })}>{movementOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</CustomSelect></label>
             <label>Quantity<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,4})?" value={movementForm.quantity} onChange={(event) => setMovementForm({ ...movementForm, quantity: event.target.value })} /></label>
-            <label>Unit<select required value={movementForm.unitCode || selectedProduct?.base_unit_code || ''} onChange={(event) => setMovementForm({ ...movementForm, unitCode: event.target.value })} disabled={!selectedProduct}>{selectedProduct?.conversions.map((conversion) => <option key={conversion.unitCode} value={conversion.unitCode}>{conversion.unitCode} ({conversion.toBaseFactor} base units)</option>)}</select></label>
+            <label>Unit<CustomSelect required value={movementForm.unitCode || selectedProduct?.base_unit_code || ''} onChange={(event) => setMovementForm({ ...movementForm, unitCode: event.target.value })} disabled={!selectedProduct}>{selectedProduct?.conversions.map((conversion) => <option key={conversion.unitCode} value={conversion.unitCode}>{conversion.unitCode} ({conversion.toBaseFactor} base units)</option>)}</CustomSelect></label>
             {selectedMovement?.incoming && <label>Cost per selected unit (NPR)<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" value={movementForm.unitCostNpr} onChange={(event) => setMovementForm({ ...movementForm, unitCostNpr: event.target.value })} /></label>}
             <label>Warehouse code<input required maxLength={40} value={movementForm.warehouseCode} onChange={(event) => setMovementForm({ ...movementForm, warehouseCode: event.target.value })} /></label>
             <label>Reference<input maxLength={120} value={movementForm.reference} onChange={(event) => setMovementForm({ ...movementForm, reference: event.target.value })} placeholder="Optional purchase or note reference" /></label>

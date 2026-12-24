@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Boxes, CheckCircle2, Factory, Plus, Trash2 } from 'lucide-react';
+import { CustomSelect } from './controls';
 
 interface ProductOption {
   id: string;
@@ -238,12 +239,12 @@ export function ProductionPage({ accessToken }: { accessToken: string }) {
         <div className="production-order-fields">
           <label>
             Finished product
-            <select required value={outputProductId} onChange={(event) => setOutputProductId(event.target.value)}>
+            <CustomSelect required value={outputProductId} onChange={(event) => setOutputProductId(event.target.value)}>
               <option value="">Select a catalog product</option>
               {products.map((product) => (
                 <option key={product.id} value={product.id}>{product.sku} · {product.name}</option>
               ))}
-            </select>
+            </CustomSelect>
           </label>
           <label>Planned output quantity
             <input aria-label="Planned output quantity" required type="number" min="0.0001" step="0.0001" value={plannedQuantity} onChange={(event) => setPlannedQuantity(event.target.value)} />
@@ -299,7 +300,7 @@ export function ProductionPage({ accessToken }: { accessToken: string }) {
             return (
               <div className="production-material-row" key={material.rowId}>
                 <label>Material product
-                  <select required value={material.productId} onChange={(event) => setMaterials((current) => current.map((item) =>
+                  <CustomSelect required value={material.productId} onChange={(event) => setMaterials((current) => current.map((item) =>
                     item.rowId === material.rowId ? { ...item, productId: event.target.value } : item,
                   ))}>
                     <option value="">Select stocked material</option>
@@ -307,7 +308,7 @@ export function ProductionPage({ accessToken }: { accessToken: string }) {
                     {materialOptions.map((option) => (
                       <option key={option.id} value={option.id}>{option.sku} · {option.name}</option>
                     ))}
-                  </select>
+                  </CustomSelect>
                 </label>
                 <label>Actual quantity
                   <input aria-label={`Actual quantity ${product?.name ?? 'material'}`} required type="number" min="0.0001" step="0.0001" value={material.quantity} onChange={(event) => setMaterials((current) => current.map((item) =>

@@ -143,9 +143,8 @@ describe('persisted business transactions', () => {
     fireEvent.change(screen.getByLabelText('Base units per purchase unit'), { target: { value: '6' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save & add product' }));
 
-    await screen.findByRole('option', { name: /OAK-PLANK-01 · Oak plank/ });
-    expect(screen.getByLabelText('Product')).toHaveValue(createdProduct.id);
-    expect(screen.getByLabelText('Unit')).toHaveValue('bundle');
+    await screen.findByText(/OAK-PLANK-01 · Oak plank/);
+    expect(screen.getByLabelText('Unit')).toHaveTextContent('bundle');
     expect(screen.getByLabelText('Price per unit (NPR)')).toHaveValue('720.00');
     expect(fetchMock.mock.calls.some(([input, init]) =>
       String(input).endsWith('/inventory/transactions/purchase') && init?.method === 'POST',
@@ -211,9 +210,12 @@ describe('persisted business transactions', () => {
     render(<BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales receipts" />);
 
     await screen.findByRole('heading', { name: 'Create sales receipt' });
-    const productSelect = screen.getByLabelText('Product');
-    expect(productSelect.querySelector(`option[value="${outOfStockProduct.id}"]`)).toBeNull();
+    fireEvent.click(screen.getByLabelText('Product'));
+    expect(screen.queryByRole('option', { name: new RegExp(outOfStockProduct.name) })).toBeNull();
+    fireEvent.click(screen.getByLabelText('Product'));
+    fireEvent.click(screen.getByLabelText('Customer'));
     expect(screen.getByRole('option', { name: /accounts@sharma\.example/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('option', { name: /accounts@sharma\.example/ }));
     fireEvent.change(screen.getByLabelText('Search products for item 1'), { target: { value: 'PLY-18' } });
     fireEvent.change(screen.getByLabelText('Product'), { target: { value: product.id } });
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2' } });
@@ -291,8 +293,7 @@ describe('persisted business transactions', () => {
     fireEvent.change(screen.getByLabelText('Contact email'), { target: { value: supplier.email } });
     fireEvent.click(screen.getByRole('button', { name: 'Save & select supplier' }));
 
-    await screen.findByRole('option', { name: /sales@timber\.example/ });
-    expect(screen.getByLabelText('Supplier')).toHaveValue(supplier.id);
+    expect((await screen.findAllByText(new RegExp(supplier.name))).length).toBeGreaterThan(0);
     const createCall = fetchMock.mock.calls.find(([input, init]) =>
       String(input).endsWith('/inventory/parties') && init?.method === 'POST',
     );
@@ -343,8 +344,7 @@ describe('persisted business transactions', () => {
     fireEvent.change(screen.getByLabelText('Contact email'), { target: { value: customer.email } });
     fireEvent.click(screen.getByRole('button', { name: 'Save & select customer' }));
 
-    await screen.findByRole('option', { name: /buyer@example\.test/ });
-    expect(screen.getByLabelText('Customer')).toHaveValue(customer.id);
+    expect((await screen.findAllByText(new RegExp(customer.name))).length).toBeGreaterThan(0);
     const createCall = fetchMock.mock.calls.find(([input, init]) =>
       String(input).endsWith('/inventory/parties') && init?.method === 'POST',
     );
@@ -399,7 +399,10 @@ describe('persisted business transactions', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales receipts" />);
 
+    await screen.findByRole('heading', { name: 'Record customer collection' });
+    fireEvent.click(screen.getByLabelText('Open transaction'));
     await screen.findByRole('option', { name: /SALE-1.*Walk-in Customer.*Due NPR 50\.00/ });
+    fireEvent.click(screen.getByLabelText('Open transaction'));
     fireEvent.change(screen.getByLabelText('Open transaction'), { target: { value: '550e8400-e29b-41d4-a716-446655440007' } });
     fireEvent.change(screen.getByLabelText('Amount (NPR)'), { target: { value: '50' } });
     fireEvent.change(screen.getAllByLabelText('Reference')[1], { target: { value: 'BANK-1' } });

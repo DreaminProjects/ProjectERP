@@ -11,6 +11,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { CustomSelect, DateField } from './controls';
 
 type DocTab =
   | 'quotation'
@@ -462,12 +463,12 @@ export function ErpDocumentsPage({
                 <input value={toWarehouse} onChange={(e) => setToWarehouse(e.target.value)} required />
               </label>
               <label>Product
-                <select value={transferProductId} onChange={(e) => setTransferProductId(e.target.value)} required>
+                <CustomSelect value={transferProductId} onChange={(e) => setTransferProductId(e.target.value)} required>
                   <option value="">Select product…</option>
                   {products.map((p) => (
                     <option key={p.id} value={p.id}>{p.sku} — {p.name}</option>
                   ))}
-                </select>
+                </CustomSelect>
               </label>
               <label>Quantity
                 <input type="number" min="0.0001" step="any" value={transferQty} onChange={(e) => setTransferQty(e.target.value)} required />
@@ -539,19 +540,19 @@ export function ErpDocumentsPage({
               <div className="live-form-grid">
                 {activeTab === 'returns' && (
                   <label>Return type
-                    <select value={returnKind} onChange={(e) => setReturnKind(e.target.value as 'sales_return' | 'purchase_return')}>
+                    <CustomSelect value={returnKind} onChange={(e) => setReturnKind(e.target.value as 'sales_return' | 'purchase_return')}>
                       <option value="sales_return">Sales return (Credit note draft)</option>
                       <option value="purchase_return">Purchase return (Debit note draft)</option>
-                    </select>
+                    </CustomSelect>
                   </label>
                 )}
                 <label>Saved party (optional)
-                  <select value={partyId} onChange={(e) => setPartyId(e.target.value)}>
+                  <CustomSelect value={partyId} onChange={(e) => setPartyId(e.target.value)}>
                     <option value="">Walk-in / enter name</option>
                     {parties.map((p) => (
                       <option key={p.id} value={p.id}>{p.name} ({p.party_type})</option>
                     ))}
-                  </select>
+                  </CustomSelect>
                 </label>
                 <label>Party / customer name
                   <input value={partyName} onChange={(e) => setPartyName(e.target.value)} placeholder="Leave blank if selected above" />
@@ -563,7 +564,7 @@ export function ErpDocumentsPage({
                   <input value={externalRef} onChange={(e) => setExternalRef(e.target.value)} placeholder="PO / site / quote ref" />
                 </label>
                 <label>Due / valid until
-                  <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+                  <DateField value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
                 </label>
               </div>
 
@@ -576,12 +577,12 @@ export function ErpDocumentsPage({
                 </div>
                 {lines.map((line, index) => (
                   <div className="erp-line-row" key={index}>
-                    <select value={line.productId} onChange={(e) => handleSelectProduct(index, e.target.value)}>
+                    <CustomSelect value={line.productId} onChange={(e) => handleSelectProduct(index, e.target.value)}>
                       <option value="">Catalog item…</option>
                       {products.map((p) => (
                         <option key={p.id} value={p.id}>{p.sku} — {p.name}</option>
                       ))}
-                    </select>
+                    </CustomSelect>
                     <input
                       value={line.productName}
                       onChange={(e) => setLines((c) => c.map((l, i) => i === index ? { ...l, productName: e.target.value } : l))}

@@ -32,7 +32,8 @@ export interface ChatMessage {
   items?: { label: string; value: string }[];
   summary?: boolean; understanding?: { mode: 'ai' | 'deterministic'; provider?: string };
 }
-const STORAGE_KEY = 'projecterp-assistant-chat-v1';
+const STORAGE_KEY = 'projecterp-assistant-chat-v2';
+const LEGACY_STORAGE_KEY = 'projecterp-assistant-chat-v1';
 const money = (n: number) => `Rs. ${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const draftTotal = (d: Draft) => (d.payload.lines ?? []).reduce((s, l) => s + Number(l.quantity) * Number(l.unitPriceNpr), 0);
 const editable = (d: Draft) => ['proposed', 'edited', 'failed'].includes(d.status);
@@ -50,8 +51,19 @@ export const SUGGESTIONS = [
 function loadHistory(): ChatMessage[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.slice(-100) : [];
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.slice(-100) : [];
+    }
+    // Migrate v1 history as text only: stale recovery/draft cards from older
+    // builds (e.g. placeholder prices) must not reappear as actionable cards.
+    const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (!legacy) return [];
+    const parsed = JSON.parse(legacy);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.slice(-100).map((message: ChatMessage) => ({
+      id: message.id, role: message.role, text: message.text, source: message.source,
+    }));
   } catch { return []; }
 }
 

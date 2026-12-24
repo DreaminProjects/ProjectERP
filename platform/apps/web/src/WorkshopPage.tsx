@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Boxes, CheckCircle2, ClipboardList, Eye, Hammer, PackagePlus, Plus, Search, Sparkles, Trash2, Wallet, X } from 'lucide-react';
 import { PartySelectorWithCreate, type InlineNewParty, type PartyOption } from './PartySelectorWithCreate';
+import { CustomSelect, DateField } from './controls';
 
 const ITEM_CATEGORIES = [
   { value: 'wardrobe', label: 'Wardrobe / Cupboard' },
@@ -509,12 +510,12 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
           </label>
           <label>
             Furniture / item category
-            <select required value={itemCategory} onChange={(event) => setItemCategory(event.target.value)}>
+            <CustomSelect required value={itemCategory} onChange={(event) => setItemCategory(event.target.value)}>
               <option value="">Select item category</option>
               {ITEM_CATEGORIES.map((cat) => (
                 <option key={cat.value} value={cat.value}>{cat.label}</option>
               ))}
-            </select>
+            </CustomSelect>
           </label>
           <label>
             Quantity (units)
@@ -554,7 +555,7 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
           </label>
           <label>
             Promised delivery date
-            <input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
+            <DateField value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
           </label>
         </div>
 
@@ -615,21 +616,21 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
             <div className="workshop-material-row" key={index}>
               <label>
                 Material type
-                <select required value={line.materialType} onChange={(event) => updateMaterial(index, { materialType: event.target.value })}>
+                <CustomSelect required value={line.materialType} onChange={(event) => updateMaterial(index, { materialType: event.target.value })}>
                   <option value="">Select type</option>
                   {MATERIAL_TYPE_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>{opt.label}</option>
                   ))}
-                </select>
+                </CustomSelect>
               </label>
               <label>
                 Link catalog stock (optional)
-                <select value={line.productId} onChange={(event) => updateMaterial(index, { productId: event.target.value })}>
+                <CustomSelect value={line.productId} onChange={(event) => updateMaterial(index, { productId: event.target.value })}>
                   <option value="">Custom / unlinked material</option>
                   {products.map((prod) => (
                     <option key={prod.id} value={prod.id}>{prod.sku} · {prod.name}</option>
                   ))}
-                </select>
+                </CustomSelect>
               </label>
               <label>
                 Material name
@@ -693,12 +694,12 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
               <input aria-label="Search workshop orders" type="search" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search order, customer or item" />
             </label>
             <label className="status-filter">
-              <select aria-label="Filter workshop status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+              <CustomSelect aria-label="Filter workshop status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
                 <option value="all">All statuses</option>
                 {ORDER_STATUS_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>{opt.label}</option>
                 ))}
-              </select>
+              </CustomSelect>
             </label>
             <span className="live-record-pill">{loading ? 'Loading…' : `${visibleOrders.length} orders`}</span>
           </div>
@@ -783,7 +784,7 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
           <div className="detail-actions-bar">
             <label className="status-inline-select">
               Stage
-              <select
+              <CustomSelect
                 aria-label="Update order status"
                 value={selectedOrder.status}
                 disabled={updatingOrder}
@@ -792,7 +793,7 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
                 {ORDER_STATUS_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>{opt.label}</option>
                 ))}
-              </select>
+              </CustomSelect>
             </label>
             <span className="status-neutral">Material figures are estimates only; inventory is unchanged.</span>
           </div>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, BadgeCheck, Building2, CheckCircle, Clock3, CreditCard, Inbox, LockKeyhole, LogOut, ReceiptText, ShieldCheck, Store, TimerOff, Users } from 'lucide-react';
 import { TurnstileWidget, turnstileSiteKey } from './Turnstile';
+import { CustomSelect } from './controls';
 
 interface Plan {
   code: string;
@@ -144,11 +145,11 @@ export function TrialRequestPage() {
         <label>Business domain (optional)<input name="companyDomain" maxLength={253} placeholder="example.com" /></label>
         <div className="portal-form-row">
           <label>Business type
-            <select name="businessType" defaultValue="furniture">
+            <CustomSelect name="businessType" defaultValue="furniture">
               <option value="furniture">Furniture</option>
               <option value="tiles_marble">Tiles & marble</option>
               <option value="hardware">Hardware</option>
-            </select>
+            </CustomSelect>
           </label>
           <label>Location<input name="location" required maxLength={160} /></label>
         </div>
@@ -713,9 +714,9 @@ function ClientRow({ client, onSaveDiscount, onIssueInvite }: {
       <div className="client-admin-actions">
         {client.owner_email && !client.owner_activated && <button className="admin-inline-button" type="button" onClick={() => void onIssueInvite(client.id)}>Issue new activation link</button>}
         <form className="discount-form" onSubmit={(event) => { event.preventDefault(); void onSaveDiscount(client.id, type, value); }}>
-          <select aria-label={`Discount type for ${client.name}`} value={type} onChange={(event) => setType(event.target.value as typeof type)}>
+          <CustomSelect aria-label={`Discount type for ${client.name}`} value={type} onChange={(event) => setType(event.target.value as typeof type)}>
             <option value="">No discount</option><option value="fixed">Fixed NPR</option><option value="percentage">Percent</option>
-          </select>
+          </CustomSelect>
           {type && <input aria-label={`Discount value for ${client.name}`} value={value} inputMode="decimal" required onChange={(event) => setValue(event.target.value)} />}
           <button type="submit">Save discount</button>
         </form>

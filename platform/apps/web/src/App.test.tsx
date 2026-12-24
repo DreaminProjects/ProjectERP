@@ -133,7 +133,7 @@ describe('industry dashboard review', () => {
       ['Customers & credit', 'Customers & balances'],
       ['Purchases & suppliers', 'Purchase receiving & suppliers'],
       ['Employees & attendance', 'Employees & attendance'],
-      ['Payees & partial pay', 'Payees & partial pay'],
+      ['Payments due', 'Payments due'],
       ['Accounting & cashbook', 'Accounting & cashbook'],
       ['Reports & insights', 'Reports & insights'],
       ['IRD & sync center', 'IRD & sync center'],
