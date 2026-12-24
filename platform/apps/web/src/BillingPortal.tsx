@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, BadgeCheck, Building2, CheckCircle, Clock3, CreditCard, Inbox, LockKeyhole, LogOut, ReceiptText, ShieldCheck, Store, TimerOff, Users } from 'lucide-react';
 import { TurnstileWidget, turnstileSiteKey } from './Turnstile';
 import { CustomSelect } from './controls';
+import { apiErrorFromBody } from './api-error';
+import { ConfirmButton } from './ui-states';
 
 interface Plan {
   code: string;
@@ -336,7 +338,7 @@ export function AdminPortal() {
             ? `Too many sign-in attempts. Please wait ${retryAfter} second${retryAfter === 1 ? '' : 's'} before trying again.`
             : 'Too many sign-in attempts. Please wait before trying again.');
         }
-        throw new Error(extractMessage(body) || `Request failed (${response.status}).`);
+        throw new Error(apiErrorFromBody(response.status, body).message);
       }
       const result = body as { accessToken: string; admin: { displayName: string } };
       setAdminName(result.admin.displayName);
@@ -523,7 +525,7 @@ export function AdminPortal() {
           {data.trials.filter((trial) => trial.status === 'pending').map((trial) => (
             <article className="admin-row" key={trial.id}>
               <div><strong>{trial.company_name}</strong><p>{trial.business_type.replace('_', ' ')} · {trial.location} · {trial.owner_name} ({trial.owner_email})</p><small>{trial.plan_name} · NPR {formatMoney(trial.monthly_price_npr)}/month {trial.company_domain ? `· ${trial.company_domain}` : ''}</small></div>
-              <div className="admin-actions"><button type="button" onClick={() => void decideTrial(trial.id, true)}>Approve 15-day trial</button><button type="button" className="danger" onClick={() => void decideTrial(trial.id, false)}>Reject</button></div>
+              <div className="admin-actions"><button type="button" onClick={() => void decideTrial(trial.id, true)}>Approve 15-day trial</button><ConfirmButton confirmLabel="Confirm reject?" onConfirm={() => void decideTrial(trial.id, false)}>Reject</ConfirmButton></div>
             </article>
           ))}
         </section>
@@ -548,7 +550,7 @@ export function AdminPortal() {
                 <button type="button" onClick={() => void downloadReceipt(payment.id, payment.receipt_file_name)}>Download receipt</button>
                 {payment.status === 'pending' && <>
                   <button type="button" onClick={() => void decidePayment(payment.id, true)}>Verify</button>
-                  <button type="button" className="danger" onClick={() => void decidePayment(payment.id, false)}>Reject</button>
+                  <ConfirmButton confirmLabel="Confirm reject?" onConfirm={() => void decidePayment(payment.id, false)}>Reject</ConfirmButton>
                 </>}
               </div>
             </article>
@@ -764,20 +766,15 @@ async function adminPatch(token: string, path: string, body: unknown): Promise<v
 
 async function readJson<T>(response: Response): Promise<T> {
   const body: unknown = response.status === 204 ? undefined : await response.json().catch(() => undefined);
-  if (!response.ok) throw new Error(extractMessage(body) || `Request failed (${response.status}).`);
+  if (!response.ok) throw new Error(apiErrorFromBody(response.status, body).message);
   return body as T;
 }
 
 async function responseError(response: Response): Promise<string> {
   const body: unknown = await response.json().catch(() => undefined);
-  return extractMessage(body) || `Request failed (${response.status}).`;
+  return apiErrorFromBody(response.status, body).message;
 }
 
-function extractMessage(body: unknown): string {
-  if (typeof body !== 'object' || body === null || !('message' in body)) return '';
-  const message = (body as { message?: unknown }).message;
-  return Array.isArray(message) ? message.filter((item) => typeof item === 'string').join(' ') : typeof message === 'string' ? message : '';
-}
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'The request could not be completed.';

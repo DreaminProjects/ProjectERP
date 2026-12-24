@@ -32,7 +32,7 @@ async function bootstrap(): Promise<void> {
     const match = typeof authorization === 'string' && /^Bearer ([^\s]+)$/.exec(authorization);
     if (!match) {
       response.setHeader('www-authenticate', 'Bearer');
-      response.status(401).json({ error: 'Authentication required' });
+      response.status(401).json({ error: 'authentication_required', message: 'Authentication required' });
       return;
     }
 
@@ -108,7 +108,7 @@ async function bootstrap(): Promise<void> {
       next();
     } catch {
       response.setHeader('www-authenticate', 'Bearer error="invalid_token"');
-      response.status(401).json({ error: 'Invalid or expired access token' });
+      response.status(401).json({ error: 'invalid_token', message: 'Invalid or expired access token' });
     }
   };
 
