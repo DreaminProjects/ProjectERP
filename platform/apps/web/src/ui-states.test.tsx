@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+afterEach(() => cleanup());
 import { ConfirmButton, EmptyState, ErrorState, FieldError, Skeleton, SuccessToast } from './ui-states';
 
 describe('ui-states', () => {

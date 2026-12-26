@@ -126,3 +126,22 @@ label{font-size:12.5px;font-weight:650;color:var(--ink2)}
 .login-links a,.portal-back{color:var(--accent-dark)!important}
 .softvisory-site a{color:inherit}
 .soft-kicker,.soft-section-kicker{color:var(--accent-dark)!important}
+
+/* Supplied Softvisory logo: sizing/placement only, artwork untouched.
+   Banner background is white, so surfaces behind it stay white. */
+.brand-logo{display:block;height:auto;width:auto;max-width:100%;object-fit:contain;background:#fff}
+.brand-logo-header{width:190px}
+.brand-logo-footer{width:170px}
+.brand-logo-about{width:min(340px,80vw)}
+.brand-logo-portal{width:230px;margin:0 auto}
+.brand-logo-login{width:240px;margin:0 auto}
+.brand-logo-sidebar{width:190px}
+.brand-logo-admin{width:150px}
+.portal-brand,.login-brand{display:block;text-align:center}
+.sidebar .brand{display:block;background:#fff;border-radius:10px;padding:6px 8px}
+@media (max-width:760px){
+  .brand-logo-header{width:150px}
+  .brand-logo-portal,.brand-logo-login{width:200px}
+  .brand-logo-sidebar{width:170px}
+  .brand-logo-admin{width:120px}
+}

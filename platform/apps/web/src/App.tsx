@@ -1,3 +1,4 @@
+import { BrandLogo } from './brand';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
@@ -398,12 +399,8 @@ export function App() {
         />
       )}
       <aside className={`sidebar ${mobileNavOpen ? 'open' : ''}`}>
-        <a className="brand" href="/" aria-label="Smart Business Nepal home">
-          <span className="brand-mark">sb</span>
-          <span>
-            <strong>smartbusiness</strong>
-            <small>NEPAL</small>
-          </span>
+        <a className="brand" href="/" aria-label="Softvisory home">
+          <BrandLogo className="brand-logo-sidebar" />
         </a>
 
         <div className="workspace-label">WORKSPACE</div>
@@ -693,8 +690,7 @@ function LoginScreen({
       <div className="login-backdrop" />
       <div className="login-card">
         <a className="brand login-brand" href="/" aria-label="Softvisory home">
-          <span className="brand-mark">sb</span>
-          <span><strong>smartbusiness</strong><small>NEPAL</small></span>
+          <BrandLogo className="brand-logo-login" />
         </a>
         <div className="login-heading">
           <h1>Welcome back</h1>

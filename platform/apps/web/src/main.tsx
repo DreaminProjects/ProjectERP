@@ -4,9 +4,18 @@ import { App } from './App';
 import { installAuthRefresh } from './auth-refresh';
 import { ToastHost, installFormValidationGuard } from './ui-states';
 import { plainValidityMessage } from './validation';
+import { softvisoryLogoUrl } from './brand-logo-data';
 
 installAuthRefresh();
 installFormValidationGuard(plainValidityMessage);
+// Favicon from the same supplied logo asset (whole banner, uncropped).
+{
+  const link = document.createElement('link');
+  link.rel = 'icon';
+  link.type = 'image/png';
+  link.href = softvisoryLogoUrl;
+  document.head.appendChild(link);
+}
 import './styles.css';
 import './clean-ui.css';
 import './marketing-site.css';
