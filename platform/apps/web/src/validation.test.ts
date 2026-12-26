@@ -5,6 +5,7 @@ import {
   validateMoneyForm,
   validateQuantity,
   validateRate,
+  validateTrialForm,
 } from './validation';
 
 describe('money form validation', () => {
@@ -63,5 +64,31 @@ describe('money form validation', () => {
       productRequired: true,
     });
     expect(hasMoneyFormErrors(errors)).toBe(false);
+  });
+});
+
+describe('trial form validation (Krishna 2026-12-27 screenshots)', () => {
+  const valid = {
+    companyName: 'Daunne furniture', companyDomain: '', businessType: 'furniture',
+    location: 'Kawasoti-4', expectedMonthlySalesNpr: '10000',
+    ownerName: 'Ram Gaire', ownerEmail: 'owner@business.com', planCode: 'enterprise',
+  };
+  it('accepts monthly sales 10000 (the value the native tooltip rejected)', () => {
+    expect(validateTrialForm(valid)).toEqual({});
+  });
+  it('accepts comma-grouped sales and a real domain with protocol', () => {
+    expect(validateTrialForm({ ...valid, expectedMonthlySalesNpr: '5,00,000', companyDomain: 'https://daunnefurniture.com.np/' })).toEqual({});
+  });
+  it('rejects a bare word as domain with the exact plain message', () => {
+    expect(validateTrialForm({ ...valid, companyDomain: 'furniture' }).companyDomain)
+      .toBe('Enter a valid company domain or leave it blank.');
+  });
+  it('rejects non-numeric sales, bad email and missing fields in plain words', () => {
+    const errors = validateTrialForm({ ...valid, companyName: '', location: '', ownerName: '', ownerEmail: 'not-an-email', expectedMonthlySalesNpr: 'ten thousand', planCode: '' });
+    expect(errors.expectedMonthlySalesNpr).toContain('numbers only');
+    expect(errors.ownerEmail).toContain('valid email');
+    expect(errors.companyName).toContain('business name');
+    expect(errors.location).toContain('Kawasoti-4');
+    expect(errors.planCode).toContain('Choose a plan');
   });
 });

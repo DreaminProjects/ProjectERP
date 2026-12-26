@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ConfirmButton, EmptyState, ErrorState, FieldError, Skeleton, SuccessToast } from './ui-states';
 
@@ -45,5 +45,16 @@ describe('ui-states', () => {
     );
     expect(screen.getByText('Enter a valid email address.')).toBeTruthy();
     expect(screen.getByRole('status', { name: 'Loading sales' })).toBeTruthy();
+  });
+});
+
+describe('toast system + form guard', () => {
+  it('ToastHost shows success and error toasts from showToast', async () => {
+    const { ToastHost, showToast } = await import('./ui-states');
+    render(<ToastHost />);
+    act(() => showToast('error', 'Trial request not submitted: check fields.'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('not submitted');
+    act(() => showToast('success', 'Trial request submitted.'));
+    expect(await screen.findByRole('status')).toHaveTextContent('submitted');
   });
 });

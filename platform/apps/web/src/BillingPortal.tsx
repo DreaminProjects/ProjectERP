@@ -3,7 +3,8 @@ import { ArrowLeft, BadgeCheck, Building2, CheckCircle, Clock3, CreditCard, Inbo
 import { TurnstileWidget, turnstileSiteKey } from './Turnstile';
 import { CustomSelect } from './controls';
 import { apiErrorFromBody } from './api-error';
-import { ConfirmButton } from './ui-states';
+import { ConfirmButton, FieldError, FieldHint, showToast } from './ui-states';
+import { normalizeDomain, validateTrialForm, type TrialFieldErrors } from './validation';
 import { apiFetchRaw, errorMessage } from './api-client';
 
 interface Plan {
@@ -78,8 +79,10 @@ export function TrialRequestPage() {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [selectedPlan, setSelectedPlan] = useState('');
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<TrialFieldErrors>({});
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -102,28 +105,58 @@ export function TrialRequestPage() {
     };
   }, []);
 
+  function clearField(name: keyof TrialFieldErrors): void {
+    setFieldErrors((current) => ({ ...current, [name]: undefined }));
+  }
+
   async function submit(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     setError('');
     const form = new FormData(event.currentTarget);
+    const values = {
+      companyName: String(form.get('companyName') ?? ''),
+      companyDomain: String(form.get('companyDomain') ?? ''),
+      businessType: String(form.get('businessType') ?? ''),
+      location: String(form.get('location') ?? ''),
+      expectedMonthlySalesNpr: String(form.get('expectedMonthlySalesNpr') ?? ''),
+      ownerName: String(form.get('ownerName') ?? ''),
+      ownerEmail: String(form.get('ownerEmail') ?? ''),
+      planCode: selectedPlan,
+    };
+    // Validate here first, in plain words, beside each field — never the
+    // browser tooltip. The backend repeats the same checks/messages.
+    const errors = validateTrialForm(values);
+    setFieldErrors(errors);
+    const firstError = Object.keys(errors)[0];
+    if (firstError) {
+      showToast('error', 'Please fix the highlighted fields and submit again.');
+      document.getElementById(`trial-${firstError}`)?.focus();
+      return;
+    }
+    setSubmitting(true);
     try {
       await readJson(await apiFetchRaw('/api/v1/auth/billing/trial-requests', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          companyName: form.get('companyName'),
-          companyDomain: form.get('companyDomain'),
-          businessType: form.get('businessType'),
-          location: form.get('location'),
-          expectedMonthlySalesNpr: form.get('expectedMonthlySalesNpr') || undefined,
-          ownerEmail: form.get('ownerEmail'),
-          ownerName: form.get('ownerName'),
+          companyName: values.companyName.trim(),
+          companyDomain: normalizeDomain(values.companyDomain) || undefined,
+          businessType: values.businessType,
+          location: values.location.trim(),
+          expectedMonthlySalesNpr: values.expectedMonthlySalesNpr.trim().replace(/,/g, '') || undefined,
+          ownerEmail: values.ownerEmail.trim(),
+          ownerName: values.ownerName.trim(),
           planCode: selectedPlan,
         }),
       }));
       setSubmitted(true);
+      showToast('success', 'Trial request submitted — we will review it and email the owner.');
     } catch (cause) {
-      setError(errorMessage(cause));
+      const message = errorMessage(cause);
+      setError(message);
+      showToast('error', `Trial request not submitted: ${message}`);
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -140,29 +173,68 @@ export function TrialRequestPage() {
     );
   }
 
+  // Each field: label, hint BEFORE typing (what data + example), placeholder
+  // example, then inline error. noValidate kills the native browser tooltip.
+  const field = (
+    name: keyof TrialFieldErrors,
+    label: string,
+    hint: string,
+    input: React.ReactNode,
+  ) => (
+    <label htmlFor={`trial-${name}`}>
+      {label}
+      <FieldHint id={`trial-${name}-hint`}>{hint}</FieldHint>
+      {input}
+      <FieldError id={`trial-${name}-error`}>{fieldErrors[name]}</FieldError>
+    </label>
+  );
+  const describedBy = (name: keyof TrialFieldErrors) =>
+    fieldErrors[name] ? `trial-${name}-error` : `trial-${name}-hint`;
+
   return (
     <PortalShell title="Start your business trial">
       <p className="portal-intro">Tell us about your business. If approved, your owner activation link will be valid for 48 hours and your free trial will run for 15 days.</p>
-      <form className="portal-form" onSubmit={(event) => void submit(event)}>
-        <label>Business name<input name="companyName" required minLength={2} maxLength={160} /></label>
-        <label>Business domain (optional)<input name="companyDomain" maxLength={253} placeholder="example.com" /></label>
+      <form className="portal-form" noValidate onSubmit={(event) => void submit(event)}>
+        {field('companyName', 'Business name', 'Your shop or company name, e.g. Daunne Furniture.',
+          <input id="trial-companyName" name="companyName" placeholder="e.g. Daunne Furniture" maxLength={160}
+            aria-invalid={fieldErrors.companyName ? true : undefined} aria-describedby={describedBy('companyName')}
+            onChange={() => clearField('companyName')} />)}
+        {field('companyDomain', 'Business domain (optional)',
+          'Your website domain if you have one, e.g. daunnefurniture.com.np — or leave it blank.',
+          <input id="trial-companyDomain" name="companyDomain" placeholder="e.g. daunnefurniture.com.np" maxLength={253}
+            autoComplete="url" aria-invalid={fieldErrors.companyDomain ? true : undefined}
+            aria-describedby={describedBy('companyDomain')} onChange={() => clearField('companyDomain')} />)}
         <div className="portal-form-row">
-          <label>Business type
-            <CustomSelect name="businessType" defaultValue="furniture">
+          {field('businessType', 'Business type', 'Choose the closest match for your shop.',
+            <CustomSelect id="trial-businessType" name="businessType" defaultValue="furniture">
               <option value="furniture">Furniture</option>
               <option value="tiles_marble">Tiles & marble</option>
               <option value="hardware">Hardware</option>
-            </CustomSelect>
-          </label>
-          <label>Location<input name="location" required maxLength={160} /></label>
+            </CustomSelect>)}
+          {field('location', 'Location', 'City or area of your shop, e.g. Kawasoti-4.',
+            <input id="trial-location" name="location" placeholder="e.g. Kawasoti-4" maxLength={160}
+              aria-invalid={fieldErrors.location ? true : undefined} aria-describedby={describedBy('location')}
+              onChange={() => clearField('location')} />)}
         </div>
-        <label>Expected monthly sales in NPR (optional)<input name="expectedMonthlySalesNpr" inputMode="decimal" pattern="\\d{1,10}(\\.\\d{1,2})?" /></label>
+        {field('expectedMonthlySalesNpr', 'Expected monthly sales in NPR (optional)',
+          'Numbers only, e.g. 500000. Helps us suggest a plan — or leave it blank.',
+          <input id="trial-expectedMonthlySalesNpr" name="expectedMonthlySalesNpr" inputMode="decimal"
+            placeholder="e.g. 500000" aria-invalid={fieldErrors.expectedMonthlySalesNpr ? true : undefined}
+            aria-describedby={describedBy('expectedMonthlySalesNpr')}
+            onChange={() => clearField('expectedMonthlySalesNpr')} />)}
         <div className="portal-form-row">
-          <label>Owner name<input name="ownerName" required maxLength={160} /></label>
-          <label>Owner email<input name="ownerEmail" type="email" required maxLength={254} /></label>
+          {field('ownerName', 'Owner name', 'Full name of the business owner, e.g. Ram Gaire.',
+            <input id="trial-ownerName" name="ownerName" placeholder="e.g. Ram Gaire" maxLength={160} autoComplete="name"
+              aria-invalid={fieldErrors.ownerName ? true : undefined} aria-describedby={describedBy('ownerName')}
+              onChange={() => clearField('ownerName')} />)}
+          {field('ownerEmail', 'Owner email', 'We email the activation link here, e.g. owner@business.com.',
+            <input id="trial-ownerEmail" name="ownerEmail" type="email" placeholder="e.g. owner@business.com"
+              maxLength={254} autoComplete="email" aria-invalid={fieldErrors.ownerEmail ? true : undefined}
+              aria-describedby={describedBy('ownerEmail')} onChange={() => clearField('ownerEmail')} />)}
         </div>
         <fieldset className="portal-plans">
           <legend>Select a plan</legend>
+          <FieldHint id="trial-planCode-hint">15-day free trial on any plan. No payment now.</FieldHint>
           {loading && <p>Loading available plans…</p>}
           {plans.map((plan) => (
             <label className={`portal-plan ${selectedPlan === plan.code ? 'selected' : ''}`} key={plan.code}>
@@ -171,14 +243,17 @@ export function TrialRequestPage() {
                 name="plan"
                 value={plan.code}
                 checked={selectedPlan === plan.code}
-                onChange={() => setSelectedPlan(plan.code)}
+                onChange={() => { setSelectedPlan(plan.code); clearField('planCode'); }}
               />
               <span><strong>{plan.name}</strong><small>{plan.max_users} user{plan.max_users === 1 ? '' : 's'} · NPR {formatMoney(plan.monthly_price_npr)}/month</small></span>
             </label>
           ))}
+          <FieldError id="trial-planCode-error">{fieldErrors.planCode}</FieldError>
         </fieldset>
         {error && <p className="portal-error" role="alert">{error}</p>}
-        <button className="portal-primary" type="submit" disabled={loading || plans.length === 0 || !selectedPlan}>Submit trial request</button>
+        <button className="portal-primary" type="submit" disabled={loading || submitting || plans.length === 0}>
+          {submitting ? 'Submitting…' : 'Submit trial request'}
+        </button>
       </form>
       <p className="portal-footnote">Submitting this form does not create access automatically. The platform administrator reviews requests.</p>
     </PortalShell>
@@ -205,8 +280,14 @@ export function ActivationPage() {
     const form = new FormData(event.currentTarget);
     const password = String(form.get('password') ?? '');
     const confirmation = String(form.get('confirmation') ?? '');
+    if (password.length < 12 || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/\d/.test(password) || !/[^A-Za-z0-9]/.test(password)) {
+      setError('Password needs at least 12 characters with uppercase, lowercase, a number and a symbol.');
+      showToast('error', 'Password is too weak — check the hint under the field.');
+      return;
+    }
     if (password !== confirmation) {
-      setError('The passwords do not match.');
+      setError('The passwords do not match. Type the same password in both fields.');
+      showToast('error', 'The passwords do not match.');
       return;
     }
     try {
@@ -219,6 +300,7 @@ export function ActivationPage() {
       const result = await readJson<{ tenantSlug: string }>(response);
       setTenantSlug(result.tenantSlug);
       setComplete(true);
+      showToast('success', 'Workspace activated — you can now sign in.');
     } catch (cause) {
       setError(errorMessage(cause));
     }
@@ -235,10 +317,10 @@ export function ActivationPage() {
           <a className="portal-primary" href="/login">Go to sign in</a>
         </div>
       ) : (
-        <form className="portal-form" onSubmit={(event) => void activate(event)}>
+        <form className="portal-form" noValidate onSubmit={(event) => void activate(event)}>
           <p className="portal-intro">Choose a strong password with at least 12 characters, including uppercase, lowercase, a number, and a symbol.</p>
-          <label>Password<input name="password" type="password" autoComplete="new-password" minLength={12} maxLength={256} required /></label>
-          <label>Confirm password<input name="confirmation" type="password" autoComplete="new-password" minLength={12} maxLength={256} required /></label>
+          <label>Password<FieldHint id="activate-password-hint">At least 12 characters with uppercase, lowercase, a number and a symbol, e.g. Shop@2026pass.</FieldHint><input name="password" type="password" autoComplete="new-password" placeholder="Create a strong password" aria-describedby="activate-password-hint" /></label>
+          <label>Confirm password<FieldHint id="activate-confirm-hint">Type the same password again.</FieldHint><input name="confirmation" type="password" autoComplete="new-password" placeholder="Repeat the password" aria-describedby="activate-confirm-hint" /></label>
           {error && <p className="portal-error" role="alert">{error}</p>}
           <button className="portal-primary" type="submit" disabled={token.length < 32}>Activate workspace</button>
           {token.length < 32 && <p className="portal-footnote">This activation link is missing or invalid. Ask the platform administrator to issue a new one.</p>}
@@ -383,8 +465,10 @@ export function AdminPortal() {
         await adminPost(accessToken, `trial-requests/${id}/reject`, { reason });
       }
       await refreshData();
+      showToast('success', approve ? 'Trial approved — activation link created.' : 'Trial request rejected.');
     } catch (cause) {
       setError(errorMessage(cause));
+      showToast('error', errorMessage(cause));
     }
   }
 
@@ -482,9 +566,9 @@ export function AdminPortal() {
     return (
       <PortalShell title="Platform administrator">
         <p className="portal-intro">Manage trial approvals, plans, discounts, clients, and manual payment verification.</p>
-        <form className="portal-form" onSubmit={(event) => void login(event)}>
-          <label>Email address<input name="email" type="email" autoComplete="username" required maxLength={254} /></label>
-          <label>Password<input name="password" type="password" autoComplete="current-password" required maxLength={256} /></label>
+        <form className="portal-form" noValidate onSubmit={(event) => void login(event)}>
+          <label>Email address<FieldHint id="admin-email-hint">Your platform administrator email, e.g. admin@business.com.</FieldHint><input name="email" type="email" autoComplete="username" placeholder="e.g. admin@business.com" maxLength={254} aria-describedby="admin-email-hint" /></label>
+          <label>Password<FieldHint id="admin-password-hint">Your administrator password.</FieldHint><input name="password" type="password" autoComplete="current-password" placeholder="Enter your password" maxLength={256} aria-describedby="admin-password-hint" /></label>
           {error && <p className="portal-error" role="alert">{error}</p>}
           {captchaRequired && turnstileSiteKey && (
             <TurnstileWidget onToken={setCaptchaToken} resetSignal={captchaReset} />
@@ -603,8 +687,15 @@ export function OwnerBillingPage({ accessToken, displayName, onBack, onLogout }:
     setSubmitting(true);
     const form = new FormData(formElement);
     const file = form.get('receipt');
+    if (!String(form.get('transactionReference') ?? '').trim()) {
+      setError('Enter the transaction reference from your payment, e.g. TXN-884120.');
+      showToast('error', 'Transaction reference is required.');
+      setSubmitting(false);
+      return;
+    }
     if (!(file instanceof File) || file.size === 0 || file.size > 5 * 1024 * 1024) {
-      setError('Choose a receipt file up to 5 MB.');
+      setError('Choose a receipt file (JPG, PNG or PDF) up to 5 MB.');
+      showToast('error', 'Choose a receipt file up to 5 MB.');
       setSubmitting(false);
       return;
     }
@@ -623,6 +714,7 @@ export function OwnerBillingPage({ accessToken, displayName, onBack, onLogout }:
           receiptBase64,
         }),
       }));
+      showToast('success', 'Payment proof submitted for verification.');
       setMessage(`Payment proof submitted for NPR ${formatMoney(result.payableAmountNpr)}. After platform-admin verification, reload this page to restore business access.`);
       await loadBilling();
       formElement.reset();
@@ -657,10 +749,10 @@ export function OwnerBillingPage({ accessToken, displayName, onBack, onLogout }:
           <div><span>Access ends</span><strong>{formatDate(String(billing.trial_ends_at ?? billing.period_ends_at ?? ''))}</strong></div>
         </div>}
         {billing && billing.effectiveStatus === 'trialing' && <p className="portal-note">Your approved free trial is active. It creates no payment record. You may submit payment proof after the trial expires.</p>}
-        {billing && billing.effectiveStatus !== 'trialing' && <form className="portal-form" onSubmit={(event) => void submitPayment(event)}>
+        {billing && billing.effectiveStatus !== 'trialing' && <form className="portal-form" noValidate onSubmit={(event) => void submitPayment(event)}>
           <h2>Submit a bank or wallet payment</h2>
-          <label>Transaction reference<input name="transactionReference" required maxLength={160} /></label>
-          <label>Receipt (JPG, PNG, or PDF; up to 5 MB)<input name="receipt" type="file" accept="image/jpeg,image/png,application/pdf" required /></label>
+          <label>Transaction reference<FieldHint id="pay-ref-hint">The reference from your bank/wallet payment, e.g. TXN-884120.</FieldHint><input name="transactionReference" placeholder="e.g. TXN-884120" maxLength={160} aria-describedby="pay-ref-hint" /></label>
+          <label>Receipt<FieldHint id="pay-receipt-hint">JPG, PNG or PDF screenshot of the payment, up to 5 MB.</FieldHint><input name="receipt" type="file" accept="image/jpeg,image/png,application/pdf" aria-describedby="pay-receipt-hint" /></label>
           <button className="portal-primary" type="submit" disabled={submitting}>{submitting ? 'Submitting…' : 'Submit payment for verification'}</button>
         </form>}
         <p className="portal-footnote"><ShieldCheck size={14} /> Payment verification is manual. Never upload passwords, card details, or bank login information.</p>

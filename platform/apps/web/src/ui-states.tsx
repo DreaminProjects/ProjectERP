@@ -167,3 +167,64 @@ export function SuccessToast({
     </div>
   );
 }
+
+/** Hint shown under a label BEFORE typing: what kind of data, with an example. */
+export function FieldHint({ id, children }: { id: string; children: ReactNode }) {
+  return <span className="field-hint" id={id}>{children}</span>;
+}
+
+export type ToastKind = 'success' | 'error';
+export interface ToastMessage { kind: ToastKind; message: string }
+
+const TOAST_EVENT = 'app-toast';
+
+/** Fire a toast from anywhere (submit/post/save success AND failure). */
+export function showToast(kind: ToastKind, message: string): void {
+  window.dispatchEvent(new CustomEvent<ToastMessage>(TOAST_EVENT, { detail: { kind, message } }));
+}
+
+/** Single toast host mounted at the app root; listens for showToast events. */
+export function ToastHost() {
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  useEffect(() => {
+    function onToast(event: Event): void {
+      setToast((event as CustomEvent<ToastMessage>).detail);
+    }
+    window.addEventListener(TOAST_EVENT, onToast);
+    return () => window.removeEventListener(TOAST_EVENT, onToast);
+  }, []);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), toast.kind === 'error' ? 7000 : 4500);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+  if (!toast) return null;
+  return (
+    <div className={`ui-toast ui-toast-${toast.kind}`} role={toast.kind === 'error' ? 'alert' : 'status'}>
+      {toast.kind === 'error' ? <AlertCircle size={18} aria-hidden /> : <CheckCircle2 size={18} aria-hidden />}
+      <span>{toast.message}</span>
+      <button type="button" className="ui-toast-close" aria-label="Dismiss message" onClick={() => setToast(null)}>
+        <X size={15} aria-hidden />
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Global guard: suppress the browser's native validation tooltip on every
+ * form ("Please match the format requested") and replace it with a plain
+ * toast + focus on the field. Forms with their own inline validation use
+ * noValidate and never reach this; the rest get a clear message anyway.
+ */
+export function installFormValidationGuard(
+  plainMessage: (field: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement) => string,
+): void {
+  document.addEventListener('invalid', (event) => {
+    event.preventDefault();
+    const field = event.target as HTMLInputElement;
+    field.setAttribute('aria-invalid', 'true');
+    showToast('error', plainMessage(field));
+    field.focus();
+    field.addEventListener('input', () => field.removeAttribute('aria-invalid'), { once: true });
+  }, true);
+}

@@ -19,44 +19,44 @@ const receiptTypes = ['image/jpeg', 'image/png', 'application/pdf'] as const;
 
 export class TrialRequestDto {
   @IsString()
-  @MinLength(2)
-  @MaxLength(160)
+  @MinLength(2, { message: 'Enter your business name (at least 2 characters), e.g. Daunne Furniture.' })
+  @MaxLength(160, { message: 'Business name is too long (160 characters maximum).' })
   companyName!: string;
 
   @IsOptional()
   @IsString()
-  @MaxLength(253)
+  @MaxLength(253, { message: 'Enter a valid company domain or leave it blank.' })
   companyDomain?: string;
 
-  @IsIn(businessTypes)
+  @IsIn(businessTypes, { message: 'Choose your business type.' })
   businessType!: typeof businessTypes[number];
 
   @IsString()
-  @MinLength(1)
-  @MaxLength(160)
+  @MinLength(1, { message: 'Enter your location, e.g. Kawasoti-4.' })
+  @MaxLength(160, { message: 'Location is too long (160 characters maximum).' })
   location!: string;
 
   @IsOptional()
-  @Matches(decimalPattern)
+  @Matches(decimalPattern, { message: 'Enter numbers only, e.g. 500000 — or leave it blank.' })
   expectedMonthlySalesNpr?: string;
 
-  @IsEmail()
-  @MaxLength(254)
+  @IsEmail({}, { message: 'Enter a valid email address, e.g. owner@business.com.' })
+  @MaxLength(254, { message: 'Email address is too long.' })
   ownerEmail!: string;
 
   @IsString()
-  @MinLength(1)
-  @MaxLength(160)
+  @MinLength(1, { message: 'Enter the owner’s full name, e.g. Ram Gaire.' })
+  @MaxLength(160, { message: 'Owner name is too long (160 characters maximum).' })
   ownerName!: string;
 
   @IsString()
-  @Matches(/^[a-z][a-z0-9_]{1,31}$/)
+  @Matches(/^[a-z][a-z0-9_]{1,31}$/, { message: 'Choose a plan to continue.' })
   planCode!: string;
 }
 
 export class PlatformAdminLoginDto {
-  @IsEmail()
-  @MaxLength(254)
+  @IsEmail({}, { message: 'Enter a valid email address, e.g. admin@business.com.' })
+  @MaxLength(254, { message: 'Email address is too long.' })
   email!: string;
 
   @IsString()
@@ -85,7 +85,7 @@ export class ActivateOwnerDto {
 }
 
 export class UpdatePlanDto {
-  @Matches(decimalPattern)
+  @Matches(decimalPattern, { message: 'Enter the monthly price as numbers only, e.g. 1900.' })
   monthlyPriceNpr!: string;
 
   @IsInt()
@@ -119,7 +119,7 @@ export class ApplyDiscountDto {
   discountType!: 'fixed' | 'percentage' | null;
 
   @IsOptional()
-  @Matches(decimalPattern)
+  @Matches(decimalPattern, { message: 'Enter the discount as numbers only, e.g. 500.' })
   discountValue!: string | null;
 
   @IsString()

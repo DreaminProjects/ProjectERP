@@ -183,3 +183,10 @@ input[aria-invalid="true"], .input-wrap:has(input[aria-invalid="true"]) {
 .setup-step-copy span { color: var(--ink-muted); font-size: var(--text-small); }
 .setup-checklist .primary-action { justify-self: start; }
 input[aria-invalid="true"], button[aria-invalid="true"] { border-color: var(--danger) !important; }
+
+/* Toast variants + hints inside grid labels */
+.ui-toast-error { background: #7a271a; }
+.ui-toast-error svg { color: #fecdca; }
+.portal-form label .field-hint { margin: 0; font-weight: 400; }
+.portal-form label .field-error { margin: 0; }
+input[aria-invalid="true"] { border-color: var(--danger, #b42318) !important; }
