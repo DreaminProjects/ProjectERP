@@ -136,8 +136,8 @@ describe('industry dashboard review', () => {
       ['Payments due', 'Payments due'],
       ['Accounting & cashbook', 'Accounting & cashbook'],
       ['Reports & insights', 'Reports & insights'],
-      ['IRD & sync center', 'IRD & sync center'],
-      ['Settings', 'Workspace settings'],
+      ['IRD sync (not connected)', 'IRD & sync center'],
+      ['Settings (read-only)', 'Workspace settings'],
     ];
     const navigation = screen.getByRole('navigation', { name: 'Main navigation' });
     for (const [navigationLabel, heading] of pages) {
@@ -233,5 +233,46 @@ describe('industry dashboard review', () => {
     }, 429));
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
     expect(await screen.findByText('Too many sign-in attempts. Please wait 42 seconds before trying again.')).toBeInTheDocument();
+  });
+  it('deep-links by hash, hides Feature review from staff, and back hash restores the page', async () => {
+    window.history.replaceState({}, '', '/login#/sales');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Welcome back' });
+    fireEvent.change(screen.getByLabelText('Business workspace'), { target: { value: 'sample-store' } });
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'staff@example.test' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'not-a-real-password' } });
+    vi.mocked(fetch).mockResolvedValueOnce(response({
+      accessToken: 'test-access-token',
+      user: {
+        id: '550e8400-e29b-41d4-a716-446655440000',
+        tenantId: '6ba7b810-9dad-41d1-80b4-00c04fd430c8',
+        email: 'staff@example.test',
+        displayName: 'Sample Staff',
+        role: 'staff',
+        businessType: 'furniture',
+        subscriptionStatus: 'trialing',
+        billingAccessUntil: Math.floor(Date.now() / 1000) + 3600,
+        entitlements: ['inventory', 'sales', 'purchases'],
+        maxUsers: 5,
+        activeUserCount: 2,
+      },
+    }));
+    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+
+    // Refresh/deep link keeps place: #/sales opens Sales, not Overview.
+    expect((await screen.findAllByRole('heading', { name: 'Sales receipts' })).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /Feature review/ })).not.toBeInTheDocument();
+
+    // Navigating writes the hash; a hash change (back button) restores pages.
+    fireEvent.click(screen.getByRole('button', { name: 'Overview' }));
+    expect(window.location.hash).toBe('#/overview');
+    window.location.hash = '#/sales';
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    expect((await screen.findAllByRole('heading', { name: 'Sales receipts' })).length).toBeGreaterThan(0);
+
+    // Unknown hash falls back to overview.
+    window.location.hash = '#/no-such-page';
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument();
   });
 });

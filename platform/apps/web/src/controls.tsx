@@ -54,6 +54,9 @@ export type CustomSelectProps = {
   disabled?: boolean;
   className?: string;
   'aria-label'?: string;
+  'aria-invalid'?: boolean;
+  'aria-describedby'?: string;
+  id?: string;
   placeholder?: string;
   onChange?: (event: { target: { value: string; name?: string }; currentTarget: { value: string; name?: string } }) => void;
   children?: React.ReactNode;
@@ -132,8 +135,11 @@ export function CustomSelect(props: CustomSelectProps) {
     <span ref={rootRef} className={`custom-select ${props.className ?? ''}`}>
       <button
         ref={buttonRef}
+        id={props.id}
         type="button"
         role="combobox"
+        aria-invalid={props['aria-invalid'] || undefined}
+        aria-describedby={props['aria-describedby']}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={props['aria-label']}

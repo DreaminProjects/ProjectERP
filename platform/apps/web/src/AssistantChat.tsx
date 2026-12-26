@@ -9,6 +9,7 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Bot, Check, ChevronDown, Mic, PackagePlus, Pencil, Send, Trash2, User } from 'lucide-react';
 import { describeAnswer, listenOnce, speak, speechSupported, VoiceLang, whatsappShareUrl } from './voice';
+import { apiFetchRaw, errorMessage, errorMessageFromBody } from './api-client';
 
 export interface DraftLine { productId: string; productName?: string; quantity: string; unitCode: string; unitPriceNpr: string }
 export interface Draft {
@@ -92,7 +93,7 @@ export function AssistantChat({ accessToken, embedded = false, onAiStatus }: {
   // rejected elsewhere (or before a reload) show their real status.
   const refreshDrafts = useCallback(async () => {
     try {
-      const res = await fetch('/api/v1/inventory/draft-actions', { headers });
+      const res = await apiFetchRaw('/api/v1/inventory/draft-actions', { headers });
       if (!res.ok) return;
       const drafts: Draft[] = (await res.json()).drafts ?? [];
       const byId = new Map(drafts.map((d) => [d.id, d]));
@@ -106,7 +107,7 @@ export function AssistantChat({ accessToken, embedded = false, onAiStatus }: {
   // Honest AI labelling: server reports booleans only, never keys.
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/v1/inventory/draft-actions/chat-status', { headers })
+    apiFetchRaw('/api/v1/inventory/draft-actions/chat-status', { headers })
       .then(async (res) => {
         if (!cancelled && res.ok) {
           const available = Boolean((await res.json()).available);
@@ -138,7 +139,7 @@ export function AssistantChat({ accessToken, embedded = false, onAiStatus }: {
       const open = [...messages].reverse().find((m) => m.draft && editable(m.draft))?.draft;
       const pendingCommand = [...messages].reverse()
         .find((m) => m.role === 'assistant')?.pendingCommand;
-      const res = await fetch('/api/v1/inventory/draft-actions/parse', {
+      const res = await apiFetchRaw('/api/v1/inventory/draft-actions/parse', {
         method: 'POST', headers,
         body: JSON.stringify({ transcript: text, source, idempotencyKey: uid(),
           ...(open && !selected ? { pendingDraftId: open.id } : {}),
@@ -146,7 +147,7 @@ export function AssistantChat({ accessToken, embedded = false, onAiStatus }: {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        say(data.message ?? 'Could not understand that. Try one of the examples below.');
+        say(errorMessageFromBody(data, 'Could not understand that. Try one of the examples below.', res.status));
         return;
       }
       if (data.needsProduct) {
@@ -199,20 +200,20 @@ export function AssistantChat({ accessToken, embedded = false, onAiStatus }: {
 
   async function editLine(draft: Draft, index: number, field: 'quantity' | 'unitPriceNpr', value: string) {
     const lines = (draft.payload.lines ?? []).map((l, i) => (i === index ? { ...l, [field]: value } : l));
-    const res = await fetch(`/api/v1/inventory/draft-actions/${draft.id}`, {
+    const res = await apiFetchRaw(`/api/v1/inventory/draft-actions/${draft.id}`, {
       method: 'PATCH', headers, body: JSON.stringify({ payload: { ...draft.payload, lines } }) });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) { say(data.message ?? 'Edit was not saved. Check the numbers.'); return; }
+    if (!res.ok) { say(errorMessageFromBody(data, 'Edit was not saved. Check the numbers.', res.status)); return; }
     replaceDraft(data.draft);
   }
 
   async function act(draft: Draft, action: 'confirm' | 'reject') {
     setBusy(true);
     try {
-      const res = await fetch(`/api/v1/inventory/draft-actions/${draft.id}/${action}`, { method: 'POST', headers });
+      const res = await apiFetchRaw(`/api/v1/inventory/draft-actions/${draft.id}/${action}`, { method: 'POST', headers });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        say(data.message ?? 'Action failed. Draft kept for review — nothing extra was posted.');
+        say(errorMessageFromBody(data, 'Action failed. Draft kept for review — nothing extra was posted.', res.status));
         await refreshDrafts();
         return;
       }
@@ -231,7 +232,7 @@ export function AssistantChat({ accessToken, embedded = false, onAiStatus }: {
       setInterim('');
       await send(text, 'voice');
     } catch (e) {
-      say(e instanceof Error ? e.message : 'Speech recognition failed. Type the command instead.');
+      say(errorMessage(e, 'Speech recognition failed. Type the command instead.'));
     } finally { setListening(false); setInterim(''); }
   }
 
@@ -423,7 +424,7 @@ function ProductRecovery({ needsProduct, busy, headers, onPick, onEditName }: {
     try {
       const sku = name.trim().toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40)
         || `ITEM-${Date.now()}`;
-      const res = await fetch('/api/v1/catalog/products', {
+      const res = await apiFetchRaw('/api/v1/catalog/products', {
         method: 'POST', headers,
         body: JSON.stringify({ sku, name: name.trim(), category: 'General', description: '',
           baseUnitCode: unit.trim() || 'pcs',
@@ -431,10 +432,10 @@ function ProductRecovery({ needsProduct, busy, headers, onPick, onEditName }: {
           expectedCostNpr: isPurchase ? price || '0' : '0' }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.message ?? 'Product could not be created.');
+      if (!res.ok) throw new Error(errorMessageFromBody(data, 'Product could not be created.', res.status));
       onPick(data.id ?? data.product?.id);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Product could not be created.');
+      setError(errorMessage(cause, 'Product could not be created.'));
     } finally { setCreating(false); }
   }
   return (
@@ -509,15 +510,15 @@ function PartyRecovery({ needsParty, busy, headers, onPick, onCreated, onEditNam
     if (!name.trim() || creating) return;
     setCreating(true); setError('');
     try {
-      const res = await fetch('/api/v1/inventory/parties', {
+      const res = await apiFetchRaw('/api/v1/inventory/parties', {
         method: 'POST', headers,
         body: JSON.stringify({ type: needsParty.partyType, name: name.trim(), phone: phone.trim() }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.message ?? 'Party could not be created.');
+      if (!res.ok) throw new Error(errorMessageFromBody(data, 'Party could not be created.', res.status));
       onCreated(name.trim());
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Party could not be created.');
+      setError(errorMessage(cause, 'Party could not be created.'));
     } finally { setCreating(false); }
   }
   return (

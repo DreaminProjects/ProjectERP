@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Boxes, Plus, RotateCw, Warehouse } from 'lucide-react';
 import type { BusinessType } from './dashboard-data';
 import { CustomSelect } from './controls';
+import { apiRequest, errorMessage, errorMessageFromBody } from './api-client';
+import { EmptyState, ErrorState } from './ui-states';
 
 interface UnitConversion {
   unitCode: string;
@@ -127,7 +129,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
         productId: current.productId || loadedProducts[0]?.id || '',
       }));
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'Inventory could not be loaded.');
+      setError(errorMessage(loadError, 'Inventory could not be loaded.'));
     } finally {
       setLoading(false);
     }
@@ -207,7 +209,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
       try {
         result = await response.json();
       } catch {
-        throw new Error(`Catalog returned an unreadable response (HTTP ${response.status}).`);
+        throw new Error('The catalog returned an unreadable response. Please try again.');
       }
       if (!response.ok) throw responseError(result, 'Product could not be saved.');
       const product = parseProduct(result);
@@ -219,7 +221,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
         try {
           await uploadProductImage(product.id, productImage);
         } catch (uploadError) {
-          imageUploadFailure = uploadError instanceof Error ? uploadError.message : 'Image upload failed.';
+          imageUploadFailure = errorMessage(uploadError, 'Image upload failed.');
         }
       }
       setProductForm({
@@ -242,7 +244,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
         setError(`Product was saved, but its image could not be uploaded: ${imageUploadFailure}`);
       }
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Product could not be saved.');
+      setError(errorMessage(saveError, 'Product could not be saved.'));
     } finally {
       setSubmittingProduct(false);
     }
@@ -278,7 +280,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
       }));
       await loadInventory();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Stock movement could not be recorded.');
+      setError(errorMessage(saveError, 'Stock movement could not be recorded.'));
     } finally {
       setSubmittingMovement(false);
     }
@@ -313,7 +315,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
       await uploadProductImage(detailProduct.id, file);
       setMessage(`Image saved for ${detailProduct.sku}.`);
     } catch (uploadError) {
-      setError(uploadError instanceof Error ? uploadError.message : 'Product image could not be uploaded.');
+      setError(errorMessage(uploadError, 'Product image could not be uploaded.'));
     } finally {
       setUploadingImage(false);
     }
@@ -330,7 +332,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
         <span className="live-record-pill"><Boxes size={14} /> LIVE RECORDS</span>
       </header>
 
-      {error && <div className="live-form-message error" role="alert">{error}</div>}
+      {error && <ErrorState title="This needs attention" description={error} onRetry={() => void loadInventory()} />}
       {message && <div className="live-form-message success" role="status">{message}</div>}
 
       <div className="live-inventory-forms">
@@ -412,7 +414,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
             ))}
           </div>
         ) : (
-          <p className="inventory-no-products">{loading ? 'Loading product catalog…' : 'No matching products yet. Add a product above to start your catalog.'}</p>
+          loading ? <p className="inventory-no-products">Loading product catalog…</p> : <EmptyState title="No matching products yet" description="Add a product above to start your catalog." action={<button type="button" className="primary-action" onClick={() => document.querySelector<HTMLInputElement>('.live-form-card input, form input')?.focus()}>Add your first product</button>} />
         )}
       </section>
 
@@ -436,7 +438,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
                 </tr>
               ))}
               {!loading && visibleBalances.length === 0 && (
-                <tr><td className="empty-table" colSpan={6}>No stock yet. Add a product, then record its opening stock.</td></tr>
+                <tr><td colSpan={6}><EmptyState title="No stock yet" description="Add a product, then record its opening stock." action={<button type="button" className="primary-action" onClick={() => document.querySelector<HTMLInputElement>('.live-form-card input, form input')?.focus()}>Record opening stock</button>} /></td></tr>
               )}
             </tbody>
           </table>
@@ -466,7 +468,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
                 );
               })}
               {!loading && movements.length === 0 && (
-                <tr><td className="empty-table" colSpan={6}>No stock movements have been recorded.</td></tr>
+                <tr><td colSpan={6}><EmptyState title="No stock movements yet" description="Opening stock, purchases and sales will appear here as movements." action={<button type="button" className="primary-action" onClick={() => document.querySelector<HTMLInputElement>('.live-form-card input, form input')?.focus()}>Record first movement</button>} /></td></tr>
               )}
             </tbody>
           </table>
@@ -508,22 +510,12 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
   );
 }
 
-function apiRequest(path: string, accessToken: string, options: RequestInit = {}): Promise<Response> {
-  return fetch(path, {
-    ...options,
-    headers: {
-      authorization: `Bearer ${accessToken}`,
-      ...(options.body && !(options.body instanceof FormData) ? { 'content-type': 'application/json' } : {}),
-      ...options.headers,
-    },
-  });
-}
 
 async function readResponse(response: Response, fallback: string): Promise<unknown> {
   try {
     return await response.json();
   } catch {
-    throw new Error(`${fallback} (HTTP ${response.status}; unreadable response).`);
+    throw new Error(fallback);
   }
 }
 
@@ -673,16 +665,7 @@ function parseMovements(value: unknown): StockMovement[] {
 }
 
 function responseError(value: unknown, fallback: string): Error {
-  if (typeof value === 'object' && value !== null && 'message' in value) {
-    if (typeof value.message === 'string') return new Error(value.message);
-    if (Array.isArray(value.message) && value.message.every((item) => typeof item === 'string')) {
-      return new Error(value.message.join(' '));
-    }
-  }
-  if (typeof value === 'object' && value !== null && 'error' in value && typeof value.error === 'string') {
-    return new Error(value.error);
-  }
-  return new Error(fallback);
+  return new Error(errorMessageFromBody(value, fallback));
 }
 
 function isBusinessType(value: unknown): value is BusinessType {

@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Eye, Plus, RotateCw, Trash2, Wrench, X } from 'lucide-react';
 import { PartySelectorWithCreate, type InlineNewParty, type PartyOption } from './PartySelectorWithCreate';
 import { CustomSelect, DateField } from './controls';
+import { apiRequest, errorMessage, errorMessageFromBody } from './api-client';
+import { EmptyState, ErrorState } from './ui-states';
 
 const REPAIR_TYPE_OPTIONS = [
   { value: 'customer_repair', label: 'Customer repair' },
@@ -165,7 +167,7 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
       setRepairs(Array.isArray(repairData.repairs) ? repairData.repairs as RepairSummary[] : []);
       setAdjustments(Array.isArray(adjData.adjustments) ? adjData.adjustments as AdjustmentLog[] : []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Repairs and adjustments could not be loaded.');
+      setError(errorMessage(err, 'Repairs and adjustments could not be loaded.'));
     } finally {
       setLoading(false);
     }
@@ -243,7 +245,7 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
       setInlineCustomer(null);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Repair job could not be saved.');
+      setError(errorMessage(err, 'Repair job could not be saved.'));
     } finally {
       setSubmitting(false);
     }
@@ -257,7 +259,7 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
       if (!response.ok) throw new Error(readError(result, 'Could not load repair details.'));
       setSelectedRepair(result.repair as RepairDetail);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load repair details.');
+      setError(errorMessage(err, 'Could not load repair details.'));
     }
   }
 
@@ -276,7 +278,7 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
       setMessage(`Repair status updated to ${status.replace('_', ' ')}.`);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update repair status.');
+      setError(errorMessage(err, 'Could not update repair status.'));
     } finally {
       setSubmitting(false);
     }
@@ -313,7 +315,7 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
       setAdjNotes('');
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Stock adjustment could not be recorded.');
+      setError(errorMessage(err, 'Stock adjustment could not be recorded.'));
     } finally {
       setSubmitting(false);
     }
@@ -374,7 +376,7 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
         </div>
       </header>
 
-      {error && <div className="live-form-message error" role="alert">{error}</div>}
+      {error && <ErrorState title="This needs attention" description={error} onRetry={() => void load()} />}
       {message && <div className="live-form-message success" role="status">{message}</div>}
 
       {activeTab === 'repairs' ? (
@@ -600,7 +602,7 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
                     </tr>
                   ))}
                   {!loading && visibleRepairs.length === 0 && (
-                    <tr><td className="empty-table" colSpan={7}>No repair jobs logged yet.</td></tr>
+                    <tr><td colSpan={7}><EmptyState title="No repair jobs yet" description="Log a repair job above to track it to completion." action={<button type="button" className="primary-action" onClick={() => document.querySelector<HTMLInputElement>('.live-form-card input, form input')?.focus()}>Log first repair job</button>} /></td></tr>
                   )}
                 </tbody>
               </table>
@@ -795,7 +797,7 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
                     );
                   })}
                   {!loading && adjustments.length === 0 && (
-                    <tr><td className="empty-table" colSpan={7}>No stock adjustments or returns recorded yet.</td></tr>
+                    <tr><td colSpan={7}><EmptyState title="No adjustments or returns yet" description="Record a stock adjustment above and it will appear here." action={<button type="button" className="primary-action" onClick={() => document.querySelector<HTMLInputElement>('.live-form-card input, form input')?.focus()}>Record first adjustment</button>} /></td></tr>
                   )}
                 </tbody>
               </table>
@@ -807,19 +809,7 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
   );
 }
 
-function apiRequest(path: string, accessToken: string, options: RequestInit = {}): Promise<Response> {
-  return fetch(path, {
-    ...options,
-    headers: {
-      authorization: `Bearer ${accessToken}`,
-      ...(options.body ? { 'content-type': 'application/json' } : {}),
-      ...options.headers,
-    },
-  });
-}
 
 function readError(value: Record<string, unknown>, fallback: string): string {
-  if (typeof value.message === 'string') return value.message;
-  if (typeof value.error === 'string') return value.error;
-  return fallback;
+  return errorMessageFromBody(value, fallback);
 }

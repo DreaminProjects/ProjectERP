@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { BookOpen, Plus, Scale, ShieldAlert, Trash2 } from 'lucide-react';
 import { CustomSelect, DateField, todayIso } from './controls';
+import { apiFetch, errorMessage, errorMessageFromBody } from './api-client';
+import { EmptyState, ErrorState } from './ui-states';
 
 interface Account {
   id: string;
@@ -94,30 +96,31 @@ export function AccountingSuitePanel({
 
   async function loadAll(): Promise<void> {
     setError('');
-    try {
-      const [accRes, jeRes, tbRes, taxRes] = await Promise.all([
-        fetch('/api/v1/inventory/accounting/accounts', { headers: { authorization: `Bearer ${accessToken}` } }),
-        fetch('/api/v1/inventory/accounting/journals', { headers: { authorization: `Bearer ${accessToken}` } }),
-        fetch('/api/v1/inventory/accounting/trial-balance', { headers: { authorization: `Bearer ${accessToken}` } }),
-        fetch('/api/v1/inventory/accounting/tax-books', { headers: { authorization: `Bearer ${accessToken}` } }),
-      ]);
-      if (accRes.ok) {
-        const data = (await accRes.json()) as { accounts?: Account[] };
-        setAccounts(Array.isArray(data.accounts) ? data.accounts : []);
-      }
-      if (jeRes.ok) {
-        const data = (await jeRes.json()) as { journals?: JournalEntry[] };
-        setJournals(Array.isArray(data.journals) ? data.journals : []);
-      }
-      if (tbRes.ok) {
-        setTrialBalance((await tbRes.json()) as TrialBalanceResponse);
-      }
-      if (taxRes.ok) {
-        const data = (await taxRes.json()) as { entries?: TaxBookEntry[] };
-        setTaxEntries(Array.isArray(data.entries) ? data.entries : []);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load accounting data.');
+    const results = await Promise.allSettled([
+      apiFetch('/api/v1/inventory/accounting/accounts', { accessToken }),
+      apiFetch('/api/v1/inventory/accounting/journals', { accessToken }),
+      apiFetch('/api/v1/inventory/accounting/trial-balance', { accessToken }),
+      apiFetch('/api/v1/inventory/accounting/tax-books', { accessToken }),
+    ]);
+    const [accRes, jeRes, tbRes, taxRes] = results;
+    if (accRes.status === 'fulfilled') {
+      const data = (await accRes.value.json()) as { accounts?: Account[] };
+      setAccounts(Array.isArray(data.accounts) ? data.accounts : []);
+    }
+    if (jeRes.status === 'fulfilled') {
+      const data = (await jeRes.value.json()) as { journals?: JournalEntry[] };
+      setJournals(Array.isArray(data.journals) ? data.journals : []);
+    }
+    if (tbRes.status === 'fulfilled') {
+      setTrialBalance((await tbRes.value.json()) as TrialBalanceResponse);
+    }
+    if (taxRes.status === 'fulfilled') {
+      const data = (await taxRes.value.json()) as { entries?: TaxBookEntry[] };
+      setTaxEntries(Array.isArray(data.entries) ? data.entries : []);
+    }
+    const failed = results.find((r) => r.status === 'rejected');
+    if (failed && failed.status === 'rejected') {
+      setError(errorMessage(failed.reason, 'Could not load accounting data.'));
     }
   }
 
@@ -130,16 +133,16 @@ export function AccountingSuitePanel({
     setError('');
     setMessage('');
     try {
-      const res = await fetch('/api/v1/inventory/accounting/accounts/seed', {
+      const res = await apiFetch('/api/v1/inventory/accounting/accounts/seed', {
         method: 'POST',
         headers,
       });
       const result = (await res.json()) as { created?: number; message?: string };
-      if (!res.ok) throw new Error(result.message ?? 'Could not seed accounts.');
+      if (!res.ok) throw new Error(errorMessageFromBody(result, 'Could not seed accounts.'));
       setMessage(`Added ${result.created ?? 0} standard Nepal SME accounts.`);
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not seed accounts.');
+      setError(errorMessage(err, 'Could not seed accounts.'));
     } finally {
       setSaving(false);
     }
@@ -151,19 +154,19 @@ export function AccountingSuitePanel({
     setError('');
     setMessage('');
     try {
-      const res = await fetch('/api/v1/inventory/accounting/accounts', {
+      const res = await apiFetch('/api/v1/inventory/accounting/accounts', {
         method: 'POST',
         headers,
         body: JSON.stringify({ accountCode, accountName, accountType }),
       });
       const result = (await res.json()) as { message?: string };
-      if (!res.ok) throw new Error(result.message ?? 'Could not create account.');
+      if (!res.ok) throw new Error(errorMessageFromBody(result, 'Could not create account.'));
       setAccountCode('');
       setAccountName('');
       setMessage('Account created.');
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create account.');
+      setError(errorMessage(err, 'Could not create account.'));
     } finally {
       setSaving(false);
     }
@@ -175,7 +178,7 @@ export function AccountingSuitePanel({
     setError('');
     setMessage('');
     try {
-      const res = await fetch('/api/v1/inventory/accounting/journals', {
+      const res = await apiFetch('/api/v1/inventory/accounting/journals', {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -190,7 +193,7 @@ export function AccountingSuitePanel({
         }),
       });
       const result = (await res.json()) as { journal?: JournalEntry; message?: string };
-      if (!res.ok) throw new Error(result.message ?? 'Could not post journal entry.');
+      if (!res.ok) throw new Error(errorMessageFromBody(result, 'Could not post journal entry.'));
       setMessage(`Posted ${result.journal?.entry_number ?? 'journal entry'}.`);
       setDescription('');
       setLines([
@@ -199,7 +202,7 @@ export function AccountingSuitePanel({
       ]);
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not post journal entry.');
+      setError(errorMessage(err, 'Could not post journal entry.'));
     } finally {
       setSaving(false);
     }
@@ -207,7 +210,7 @@ export function AccountingSuitePanel({
 
   return (
     <div className="vertical-stack">
-      {error && <div className="live-form-message error" role="alert">{error}</div>}
+      {error && <ErrorState title="This needs attention" description={error} onRetry={() => void loadAll()} />}
       {message && <div className="live-form-message success" role="status">{message}</div>}
 
       {section === 'coa' && (
@@ -259,7 +262,7 @@ export function AccountingSuitePanel({
                 </thead>
                 <tbody>
                   {accounts.length === 0 ? (
-                    <tr><td colSpan={3}>No accounts yet — click “Seed starter accounts” to load defaults.</td></tr>
+                    <tr><td colSpan={3}><EmptyState title="No accounts yet" description="Seed the starter chart of accounts to begin bookkeeping." action={<button type="button" className="primary-action" onClick={() => void seedDefaults()} disabled={saving}>Load starter accounts</button>} /></td></tr>
                   ) : accounts.map((a) => (
                     <tr key={a.id}>
                       <td><strong>{a.account_code}</strong></td>
@@ -357,7 +360,7 @@ export function AccountingSuitePanel({
                 <thead><tr><th>Entry #</th><th>Date</th><th>Description</th><th>Debit</th><th>Credit</th></tr></thead>
                 <tbody>
                   {journals.length === 0 ? (
-                    <tr><td colSpan={5}>No journal entries posted yet.</td></tr>
+                    <tr><td colSpan={5}><EmptyState title="No journal entries yet" description="Post your first journal entry above." action={<button type="button" className="primary-action" onClick={() => document.querySelector<HTMLInputElement>('.live-form-card input, form input')?.focus()}>Post first journal entry</button>} /></td></tr>
                   ) : journals.map((j) => (
                     <tr key={j.id}>
                       <td><strong>{j.entry_number}</strong></td>
@@ -432,7 +435,7 @@ export function AccountingSuitePanel({
                 <thead><tr><th>Doc #</th><th>Type</th><th>Party</th><th>Subtotal</th><th>Discount</th><th>VAT (13%)</th><th>Total</th></tr></thead>
                 <tbody>
                   {taxEntries.length === 0 ? (
-                    <tr><td colSpan={7}>No orders, challans, or returns recorded yet.</td></tr>
+                    <tr><td colSpan={7}><EmptyState title="No VAT book entries yet" description="Orders, challans and returns will appear in the draft VAT books once recorded." /></td></tr>
                   ) : taxEntries.map((e) => (
                     <tr key={e.id}>
                       <td><strong>{e.doc_number}</strong></td>

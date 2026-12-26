@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CustomSelect, DateField, todayIso } from './controls';
+import { apiFetch, errorMessage, errorMessageFromBody } from './api-client';
+import { EmptyState, ErrorState } from './ui-states';
 
 type Page = 'accounting' | 'reports';
 type CashEntry = {
@@ -31,7 +33,7 @@ export function FinancePage({ accessToken, page }: { accessToken: string; page: 
     setError('');
     try {
       const path = page === 'reports' ? 'reports/summary' : 'cashbook';
-      const response = await fetch(`/api/v1/inventory/${path}`, { headers: { authorization: `Bearer ${accessToken}` } });
+      const response = await apiFetch(`/api/v1/inventory/${path}`, { headers: { authorization: `Bearer ${accessToken}` } });
       const result: unknown = await response.json();
       if (!response.ok) throw new Error(readError(result));
       if (page === 'reports') {
@@ -44,7 +46,7 @@ export function FinancePage({ accessToken, page }: { accessToken: string; page: 
         setEntries(data);
       }
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'Finance records could not be loaded.');
+      setError(errorMessage(loadError, 'Finance records could not be loaded.'));
     }
   }
 
@@ -58,7 +60,7 @@ export function FinancePage({ accessToken, page }: { accessToken: string; page: 
     setError('');
     setMessage('');
     try {
-      const response = await fetch('/api/v1/inventory/cashbook', {
+      const response = await apiFetch('/api/v1/inventory/cashbook', {
         method: 'POST',
         headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -76,7 +78,7 @@ export function FinancePage({ accessToken, page }: { accessToken: string; page: 
       setMessage('Cashbook entry saved.');
       await load();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Cashbook entry could not be saved.');
+      setError(errorMessage(saveError, 'Cashbook entry could not be saved.'));
     } finally {
       setSaving(false);
     }
@@ -87,7 +89,7 @@ export function FinancePage({ accessToken, page }: { accessToken: string; page: 
       <h1>{page === 'reports' ? 'Reports & insights' : 'Accounting & cashbook'}</h1>
       <p>{page === 'reports' ? 'Summary totals are calculated from saved tenant inventory and transaction records.' : 'Cashbook combines posted transaction payments, settlements, payroll payments, and manual entries.'}</p>
     </div><span className="live-record-pill">DATABASE-BACKED</span></header>
-    {error && <div role="alert" className="live-form-message error">{error}</div>}
+    {error && <ErrorState title="This needs attention" description={error} onRetry={() => void load()} />}
     {message && <div role="status" className="live-form-message success">{message}</div>}
     {page === 'reports' && summary && <section className="preview-table-panel panel"><h2>Current operational summary</h2>
       <div className="reports-stat-grid">
@@ -110,7 +112,7 @@ export function FinancePage({ accessToken, page }: { accessToken: string; page: 
       </form>
       <section className="preview-table-panel panel"><h2>Cashbook</h2><div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Date</th><th>Type</th><th>Category</th><th>Amount</th><th>Reference</th><th>Source</th></tr></thead><tbody>
         {entries.map((entry) => <tr key={`${entry.source}-${entry.id}`}><td>{entry.entry_date}</td><td>{entry.direction === 'in' ? 'Cash in' : 'Cash out'}</td><td>{entry.category}</td><td>{formatNpr(entry.amount_npr)}</td><td>{entry.reference || '—'}</td><td>{entry.source}</td></tr>)}
-        {!entries.length && <tr><td className="empty-table" colSpan={6}>No cashbook entries have been recorded.</td></tr>}
+        {!entries.length && <tr><td colSpan={6}><EmptyState title="No cashbook entries have been recorded." description="Save a cashbook entry above, or record a sale or purchase." action={<button type="button" className="primary-action" onClick={() => document.querySelector<HTMLInputElement>('.live-form-card input, form input')?.focus()}>Save first cashbook entry</button>} /></td></tr>}
       </tbody></table></div></section>
     </>}
   </section>;
@@ -140,9 +142,7 @@ function isCashEntry(value: unknown): value is CashEntry {
 }
 
 function readError(value: unknown): string {
-  if (isRecord(value) && typeof value.message === 'string') return value.message;
-  if (isRecord(value) && typeof value.error === 'string') return value.error;
-  return 'The finance request could not be completed.';
+  return errorMessageFromBody(value, 'The request could not be completed.');
 }
 
 function formatNpr(value: string): string {

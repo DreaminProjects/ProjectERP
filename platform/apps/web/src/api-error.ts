@@ -78,6 +78,14 @@ export function toApiError(error: unknown, fallback?: string): ApiError {
     };
   }
   if (error instanceof Error && error.message.trim() !== '') {
+    // Never pass raw transport/status text through to the owner.
+    if (/request failed \(\d+\)|\(http \d+\)|econnrefused|failed to fetch|internal server error/i.test(error.message)) {
+      return {
+        message: fallback ?? 'The service is temporarily unavailable. Wait a few seconds and try again.',
+        status: null,
+        retryable: true,
+      };
+    }
     return { message: error.message, status: null, retryable: false };
   }
   return { message: fallback ?? 'The request could not be completed.', status: null, retryable: false };

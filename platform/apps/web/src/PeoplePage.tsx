@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { addDaysIso, CustomSelect, DateField, formatDateLabel, todayIso } from './controls';
+import { apiFetch, errorMessage, errorMessageFromBody } from './api-client';
+import { EmptyState, ErrorState } from './ui-states';
 
 type Mode = 'employees' | 'payroll';
 type Person = {
@@ -48,7 +50,7 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
       const paths = mode === 'employees'
         ? ['/api/v1/inventory/people/records', `/api/v1/inventory/people/attendance/range?from=${days[0]}&to=${windowEnd}`]
         : ['/api/v1/inventory/people/records', '/api/v1/inventory/people/payments-due'];
-      const responses = await Promise.all(paths.map((path) => fetch(path, { headers: authHeaders(accessToken) })));
+      const responses = await Promise.all(paths.map((path) => apiFetch(path, { headers: authHeaders(accessToken) })));
       const payloads = await Promise.all(responses.map((r) => r.json() as Promise<Record<string, unknown>>));
       responses.forEach((r, i) => { if (!r.ok) throw new Error(readError(payloads[i])); });
       setRecords(Array.isArray(payloads[0].records) ? payloads[0].records as Person[] : []);
@@ -62,14 +64,14 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
         setSupplierDues(Array.isArray(payloads[1].supplierDues) ? payloads[1].supplierDues as SupplierDue[] : []);
       }
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'People records could not be loaded.');
+      setError(errorMessage(loadError, 'People records could not be loaded.'));
     }
   }
 
   useEffect(() => { void load(); }, [accessToken, mode, windowEnd]);
 
   async function post(path: string, body: unknown): Promise<void> {
-    const response = await fetch(path, {
+    const response = await apiFetch(path, {
       method: 'POST',
       headers: { ...authHeaders(accessToken), 'content-type': 'application/json' },
       body: JSON.stringify(body),
@@ -85,7 +87,7 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
       setNotice(message);
       await load();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'The record could not be saved.');
+      setError(errorMessage(saveError, 'The record could not be saved.'));
     } finally { setBusy(false); }
   }
 
@@ -112,7 +114,7 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
         return next;
       });
       setCellState((current) => { const next = { ...current }; delete next[key]; return next; });
-      setError(saveError instanceof Error ? saveError.message : 'Attendance could not be saved.');
+      setError(errorMessage(saveError, 'Attendance could not be saved.'));
     }
   }
 
@@ -165,7 +167,7 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
         ? 'Tick a day to mark attendance — it saves automatically. Full-time defaults to 8 hours, editable when needed.'
         : 'Salary dues belong to employees and supplier dues come from purchases — no separate payee list to maintain.'}</p>
     </div><span className="live-record-pill">DATABASE-BACKED</span></header>
-    {error && <div role="alert" className="live-form-message error">{error}</div>}
+    {error && <ErrorState title="This needs attention" description={error} onRetry={() => void load()} />}
     {notice && <div role="status" className="live-form-message success">{notice}</div>}
 
     {mode === 'employees' ? <>
@@ -229,7 +231,7 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
                 </td>;
               })}
             </tr>)}
-            {!employees.length && <tr><td className="empty-table" colSpan={6}>No employees yet. Add an employee to start recording attendance.</td></tr>}
+            {!employees.length && <tr><td colSpan={6}><EmptyState title="No employees yet" description="Add an employee to start recording attendance." action={<button type="button" className="primary-action" onClick={() => document.querySelector<HTMLInputElement>('.live-form-card input, form input')?.focus()}>Add your first employee</button>} /></td></tr>}
           </tbody></table></div>
       </section>
     </> : <>
@@ -250,7 +252,7 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
       </div><button className="primary-action" disabled={busy || !obligations.some((item) => Number(item.balance_npr) > 0)}>Record salary payment</button></form>
       <section className="preview-table-panel panel"><h2>Salary dues & balances</h2><div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Employee</th><th>Period</th><th>Due</th><th>Paid</th><th>Outstanding</th></tr></thead><tbody>
         {obligations.map((item) => <tr key={item.id}><td>{item.name}{item.record_type === 'payee' ? ' (legacy payee)' : ''}</td><td>{formatDateLabel(item.period_start)} – {formatDateLabel(item.period_end)}</td><td>{formatNpr(Number(item.amount_due_npr))}</td><td>{formatNpr(Number(item.amount_paid_npr))}</td><td>{formatNpr(Number(item.balance_npr))}</td></tr>)}
-        {!obligations.length && <tr><td colSpan={5} className="empty-table">No salary dues have been recorded.</td></tr>}
+        {!obligations.length && <tr><td colSpan={5}><EmptyState title="No salary dues recorded" description="Record a salary due above and it will appear here for payment." action={<button type="button" className="primary-action" onClick={() => document.querySelector<HTMLInputElement>('.live-form-card input, form input')?.focus()}>Record first salary due</button>} /></td></tr>}
       </tbody></table></div></section>
       <form className="live-form-card panel" onSubmit={supplierPaymentForm}><h2>Record supplier payment (full or partial)</h2><div className="live-form-grid">
         <label>Open supplier purchase<CustomSelect name="transactionId" required defaultValue=""><option value="" disabled>Select supplier due</option>{supplierDues.map((item) => <option key={item.transaction_id} value={item.transaction_id}>{item.supplier_name} · {item.reference || 'Purchase'} · Due NPR {item.balance_npr}</option>)}</CustomSelect></label>
@@ -260,11 +262,11 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
       {supplierDues.length === 0 && <p>No open supplier dues — purchases with a balance appear here automatically.</p>}</form>
       <section className="preview-table-panel panel"><h2>Supplier dues</h2><div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Supplier</th><th>Purchase</th><th>Total</th><th>Paid</th><th>Outstanding</th></tr></thead><tbody>
         {supplierDues.map((item) => <tr key={item.transaction_id}><td>{item.supplier_name}</td><td>{item.reference || '—'}</td><td>{formatNpr(Number(item.total_npr))}</td><td>{formatNpr(Number(item.paid_npr))}</td><td>{formatNpr(Number(item.balance_npr))}</td></tr>)}
-        {!supplierDues.length && <tr><td colSpan={5} className="empty-table">No supplier dues outstanding.</td></tr>}
+        {!supplierDues.length && <tr><td colSpan={5}><EmptyState title="No supplier dues outstanding" description="Supplier balances from purchases will appear here when due." /></td></tr>}
       </tbody></table></div></section>
       <section className="preview-table-panel panel"><h2>Salary payment history</h2><div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Employee</th><th>Date</th><th>Amount</th><th>Reference</th></tr></thead><tbody>
         {payments.map((item) => <tr key={item.id}><td>{item.name}</td><td>{formatDateLabel(item.payment_date)}</td><td>{formatNpr(Number(item.amount_npr))}</td><td>{item.reference || '—'}</td></tr>)}
-        {!payments.length && <tr><td colSpan={4} className="empty-table">No salary payments have been recorded.</td></tr>}
+        {!payments.length && <tr><td colSpan={4}><EmptyState title="No salary payments yet" description="Payments recorded against salary dues will appear here." /></td></tr>}
       </tbody></table></div></section>
     </>}
   </section>;
@@ -281,7 +283,5 @@ function formatNpr(value: number): string {
 }
 function authHeaders(token: string): HeadersInit { return { authorization: `Bearer ${token}` }; }
 function readError(value: unknown): string {
-  if (typeof value === 'object' && value !== null && 'message' in value && typeof value.message === 'string') return value.message;
-  if (typeof value === 'object' && value !== null && 'error' in value && typeof value.error === 'string') return value.error;
-  return 'The request could not be completed.';
+  return errorMessageFromBody(value, 'The request could not be completed.');
 }

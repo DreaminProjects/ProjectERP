@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, CalendarDays, Hammer, RefreshCw } from 'lucide-react';
+import { apiFetch, errorMessage } from './api-client';
+import { ErrorState } from './ui-states';
 
 interface CustomOrder {
   id: string;
@@ -40,14 +42,14 @@ export function FurnitureKanbanBoard({ accessToken }: { accessToken: string }) {
     setLoading(true);
     setError('');
     try {
-      const response = await fetch('/api/v1/inventory/custom-orders', {
+      const response = await apiFetch('/api/v1/inventory/custom-orders', {
         headers: { authorization: `Bearer ${accessToken}` },
       });
       if (!response.ok) throw new Error('Could not load custom orders.');
       const payload = (await response.json()) as { orders?: CustomOrder[] };
       setOrders(Array.isArray(payload.orders) ? payload.orders : []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load custom orders.');
+      setError(errorMessage(err, 'Could not load custom orders.'));
     } finally {
       setLoading(false);
     }
@@ -61,7 +63,7 @@ export function FurnitureKanbanBoard({ accessToken }: { accessToken: string }) {
     setUpdatingId(orderId);
     setError('');
     try {
-      const response = await fetch(`/api/v1/inventory/custom-orders/${orderId}`, {
+      const response = await apiFetch(`/api/v1/inventory/custom-orders/${orderId}`, {
         method: 'PATCH',
         headers: {
           authorization: `Bearer ${accessToken}`,
@@ -74,7 +76,7 @@ export function FurnitureKanbanBoard({ accessToken }: { accessToken: string }) {
         current.map((order) => (order.id === orderId ? { ...order, status: nextStatus } : order)),
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update order stage.');
+      setError(errorMessage(err, 'Could not update order stage.'));
     } finally {
       setUpdatingId(null);
     }
@@ -92,7 +94,7 @@ export function FurnitureKanbanBoard({ accessToken }: { accessToken: string }) {
         </button>
       </div>
 
-      {error && <div className="live-form-message error" role="alert">{error}</div>}
+      {error && <ErrorState title="This needs attention" description={error} onRetry={() => void loadOrders()} />}
 
       <div className="kanban-board">
         {KANBAN_COLUMNS.map((col) => {

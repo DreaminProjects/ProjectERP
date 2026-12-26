@@ -137,3 +137,49 @@ input[aria-invalid="true"], .input-wrap:has(input[aria-invalid="true"]) {
 
 .login-links { display: flex; flex-wrap: wrap; gap: 8px 18px; justify-content: center; }
 .login-links a { white-space: nowrap; font-size: 12.5px; }
+
+
+/* Success toast (ui-states SuccessToast) */
+.ui-toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+  z-index: 120; display: flex; align-items: center; gap: 10px;
+  max-width: min(92vw, 520px); padding: 12px 14px;
+  background: var(--ink); color: #fff; border-radius: var(--radius-md);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28);
+  font-size: var(--text-body); font-weight: 650;
+}
+.ui-toast svg { flex: none; color: #4ade80; }
+.ui-toast-close {
+  flex: none; display: grid; place-items: center; width: 32px; height: 32px;
+  border: 0; border-radius: var(--radius-sm); background: transparent;
+  color: #fff; cursor: pointer;
+}
+.ui-toast-close svg { color: #fff; }
+
+/* New-tenant setup checklist (Overview) */
+.setup-checklist { padding: var(--space-5); display: grid; gap: var(--space-4); }
+.setup-checklist-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); }
+.setup-checklist-head h2 { margin: 0; font-size: 17px; }
+.setup-checklist-head p { margin: 4px 0 0; color: var(--ink-muted); font-size: var(--text-body); }
+.setup-checklist-dismiss {
+  flex: none; min-height: 36px; padding: 0 12px; border: 1px solid var(--line);
+  border-radius: var(--radius-sm); background: #fff; color: var(--ink-secondary);
+  font-size: var(--text-small); font-weight: 650; cursor: pointer;
+}
+.setup-steps { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.setup-step {
+  display: flex; align-items: center; gap: 12px; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: var(--radius-md); background: #fff;
+}
+.setup-step.done { opacity: 0.72; }
+.setup-step-marker {
+  flex: none; display: grid; place-items: center; width: 28px; height: 28px;
+  border-radius: 50%; border: 2px solid var(--line); font-weight: 750; font-size: var(--text-small);
+  color: var(--ink-muted);
+}
+.setup-step.done .setup-step-marker { border-color: var(--success, #15803d); color: var(--success, #15803d); }
+.setup-step-copy { display: grid; gap: 2px; }
+.setup-step-copy strong { font-size: var(--text-body); }
+.setup-step-copy span { color: var(--ink-muted); font-size: var(--text-small); }
+.setup-checklist .primary-action { justify-self: start; }
+input[aria-invalid="true"], button[aria-invalid="true"] { border-color: var(--danger) !important; }

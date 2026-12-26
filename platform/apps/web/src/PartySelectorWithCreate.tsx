@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Check, Search, UserPlus, X } from 'lucide-react';
 import { CustomSelect } from './controls';
+import { apiFetch, errorMessage, errorMessageFromBody } from './api-client';
+import { FieldError } from './ui-states';
 
 export interface PartyOption {
   id: string;
@@ -27,6 +29,9 @@ interface Props {
   allowEmpty?: boolean;
   emptyLabel?: string;
   onInlineDraftChange?: (draft: InlineNewParty | null) => void;
+  /** Inline validation wiring from the parent money form. */
+  fieldId?: string;
+  fieldError?: string;
 }
 
 export function PartySelectorWithCreate({
@@ -39,6 +44,8 @@ export function PartySelectorWithCreate({
   allowEmpty = false,
   emptyLabel,
   onInlineDraftChange,
+  fieldId,
+  fieldError,
 }: Props) {
   const [search, setSearch] = useState('');
   const [quickOpen, setQuickOpen] = useState(false);
@@ -92,7 +99,7 @@ export function PartySelectorWithCreate({
     setSaving(true);
     setError('');
     try {
-      const response = await fetch('/api/v1/inventory/parties', {
+      const response = await apiFetch('/api/v1/inventory/parties', {
         method: 'POST',
         headers: {
           authorization: `Bearer ${accessToken}`,
@@ -107,10 +114,7 @@ export function PartySelectorWithCreate({
       });
       const result: unknown = await response.json();
       if (!response.ok) {
-        const msg = typeof result === 'object' && result !== null && 'message' in result && typeof result.message === 'string'
-          ? result.message
-          : `Could not save ${partyType}.`;
-        throw new Error(msg);
+        throw new Error(errorMessageFromBody(result, `Could not save ${partyType}.`));
       }
       if (typeof result !== 'object' || result === null || !('party' in result)) {
         throw new Error('Invalid contact response.');
@@ -121,7 +125,7 @@ export function PartySelectorWithCreate({
       setSearch('');
       closeQuickCreate();
     } catch (err) {
-      setError(err instanceof Error ? err.message : `Could not save ${partyType}.`);
+      setError(errorMessage(err, `Could not save ${partyType}.`));
     } finally {
       setSaving(false);
     }
@@ -136,6 +140,9 @@ export function PartySelectorWithCreate({
           <label className="party-select-label">
             {label}
             <CustomSelect
+              id={fieldId}
+              aria-invalid={fieldError ? true : undefined}
+              aria-describedby={fieldError && fieldId ? `${fieldId}-error` : undefined}
               required={!allowEmpty && !(quickOpen && quickName.trim().length > 0)}
               value={selectedPartyId}
               onChange={(event) => onSelectParty(event.target.value)}
@@ -151,6 +158,7 @@ export function PartySelectorWithCreate({
               ))}
             </CustomSelect>
           </label>
+          {fieldError && fieldId && <FieldError id={`${fieldId}-error`}>{fieldError}</FieldError>}
           <button
             type="button"
             className="secondary-action party-create-trigger"

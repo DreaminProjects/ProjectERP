@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Boxes, CheckCircle2, ClipboardList, Eye, Hammer, PackagePlus, Plus, Search, Sparkles, Trash2, Wallet, X } from 'lucide-react';
 import { PartySelectorWithCreate, type InlineNewParty, type PartyOption } from './PartySelectorWithCreate';
 import { CustomSelect, DateField } from './controls';
+import { apiRequest, errorMessage, errorMessageFromBody } from './api-client';
+import { EmptyState, ErrorState } from './ui-states';
 
 const ITEM_CATEGORIES = [
   { value: 'wardrobe', label: 'Wardrobe / Cupboard' },
@@ -192,13 +194,13 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
       setBalances(balanceData.balances as StockBalance[]);
       setOrders(orderData.orders as CustomOrderSummary[]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Workshop data could not be loaded.');
+      setError(errorMessage(err, 'Workshop data could not be loaded.'));
     } finally {
       setLoading(false);
     }
 
     try {
-      const forecastRes = await apiRequest('/api/v1/inventory/custom-orders/material-forecast', accessToken);
+      const forecastRes = await apiRequest('/api/v1/inventory/custom-orders/material-forecast', accessToken, { fallback: 'Forecast service unavailable.' });
       const forecastData = await readResponse(forecastRes);
       if (!forecastRes.ok) throw new Error(readError(forecastData, 'Could not load material forecast.'));
       if (!Array.isArray(forecastData.forecast)) throw new Error('The workshop service returned an invalid material forecast.');
@@ -206,7 +208,7 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
       setForecastError('');
     } catch (err) {
       setForecast([]);
-      setForecastError(err instanceof Error ? err.message : 'Material forecast could not be loaded.');
+      setForecastError(errorMessage(err, 'Material forecast could not be loaded.'));
     }
   }
 
@@ -265,7 +267,7 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
           : `Predicted ${predicted.length} material line(s) from dimensions and selected material types (+${wastagePercent}% allowance). ${costText}`,
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Material prediction failed.');
+      setError(errorMessage(err, 'Material prediction failed.'));
     } finally {
       setPredicting(false);
     }
@@ -336,7 +338,7 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
       setInlineCustomer(null);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Custom order could not be saved.');
+      setError(errorMessage(err, 'Custom order could not be saved.'));
     } finally {
       setSubmitting(false);
     }
@@ -350,7 +352,7 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
       if (!response.ok) throw new Error(readError(result, 'Could not load order details.'));
       setSelectedOrder(result.order as CustomOrderDetail);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load order details.');
+      setError(errorMessage(err, 'Could not load order details.'));
     }
   }
 
@@ -369,7 +371,7 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
       setMessage(`Order status updated to ${status.replace('_', ' ')}.`);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update order status.');
+      setError(errorMessage(err, 'Could not update order status.'));
     } finally {
       setUpdatingOrder(false);
     }
@@ -455,7 +457,7 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
         <span className="live-record-pill"><Hammer size={14} /> {activeOrdersCount} ACTIVE JOBS</span>
       </header>
 
-      {error && <div className="live-form-message error" role="alert">{error}</div>}
+      {error && <ErrorState title="This needs attention" description={error} onRetry={() => void load()} />}
       {message && <div className="live-form-message success" role="status">{message}</div>}
 
       <div className="workshop-summary-grid" aria-label="Workshop summary">
@@ -757,7 +759,7 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
                 </tr>
               ))}
               {!loading && visibleOrders.length === 0 && (
-                <tr><td className="empty-table" colSpan={8}>No custom workshop orders recorded yet.</td></tr>
+                <tr><td colSpan={8}><EmptyState title="No custom orders yet" description="Create a custom order above to track it through the workshop." action={<button type="button" className="primary-action" onClick={() => document.querySelector<HTMLInputElement>('.live-form-card input, form input')?.focus()}>Create first custom order</button>} /></td></tr>
               )}
             </tbody>
           </table>
@@ -893,16 +895,6 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
   );
 }
 
-function apiRequest(path: string, accessToken: string, options: RequestInit = {}): Promise<Response> {
-  return fetch(path, {
-    ...options,
-    headers: {
-      authorization: `Bearer ${accessToken}`,
-      ...(options.body ? { 'content-type': 'application/json' } : {}),
-      ...options.headers,
-    },
-  });
-}
 
 async function readResponse(response: Response): Promise<Record<string, unknown>> {
   const body = await response.text();
@@ -919,10 +911,5 @@ async function readResponse(response: Response): Promise<Record<string, unknown>
 }
 
 function readError(value: Record<string, unknown>, fallback: string): string {
-  if (typeof value.message === 'string') return value.message;
-  if (Array.isArray(value.message) && value.message.every((item) => typeof item === 'string')) {
-    return value.message.join(' ');
-  }
-  if (typeof value.error === 'string') return value.error;
-  return fallback;
+  return errorMessageFromBody(value, fallback);
 }

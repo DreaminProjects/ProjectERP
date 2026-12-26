@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Boxes, CheckCircle2, Factory, Plus, Trash2 } from 'lucide-react';
 import { CustomSelect } from './controls';
+import { apiRequest, errorMessage, errorMessageFromBody } from './api-client';
+import { EmptyState, ErrorState } from './ui-states';
 
 interface ProductOption {
   id: string;
@@ -99,7 +101,7 @@ export function ProductionPage({ accessToken }: { accessToken: string }) {
         : loadedOrders.find((order) => order.status === 'draft')?.id ?? '');
       setOutputProductId((current) => loadedProducts.some((product) => product.id === current) ? current : '');
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'Manufacturing data could not be loaded.');
+      setError(errorMessage(loadError, 'Manufacturing data could not be loaded.'));
     } finally {
       setLoading(false);
     }
@@ -144,7 +146,7 @@ export function ProductionPage({ accessToken }: { accessToken: string }) {
       setReference('');
       setNotes('');
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'Could not create the production order.');
+      setError(errorMessage(requestError, 'Could not create the production order.'));
     } finally {
       setSubmitting(false);
     }
@@ -188,7 +190,7 @@ export function ProductionPage({ accessToken }: { accessToken: string }) {
       completionRequest.current = null;
       await load();
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'Could not complete the production order.');
+      setError(errorMessage(requestError, 'Could not complete the production order.'));
     } finally {
       setSubmitting(false);
     }
@@ -220,7 +222,7 @@ export function ProductionPage({ accessToken }: { accessToken: string }) {
         </div>
       </header>
 
-      {error && <p className="live-form-message error" role="alert">{error}</p>}
+      {error && <ErrorState title="This needs attention" description={error} onRetry={() => void load()} />}
       {message && <p className="live-form-message success" role="status">{message}</p>}
 
       <section className="production-intro panel">
@@ -377,7 +379,7 @@ export function ProductionPage({ accessToken }: { accessToken: string }) {
                   </tr>
                 );
               })}
-              {!loading && orders.length === 0 && <tr><td className="empty-table" colSpan={10}>No production orders yet. Create a draft to start tracking material consumption and finished output.</td></tr>}
+              {!loading && orders.length === 0 && <tr><td colSpan={10}><EmptyState title="No production orders yet" description="Create a draft to start tracking material consumption and finished output." action={<button type="button" className="primary-action" onClick={() => document.querySelector<HTMLInputElement>('.live-form-card input, form input')?.focus()}>Create first production order</button>} /></td></tr>}
             </tbody>
           </table>
         </div>
@@ -406,16 +408,6 @@ export function ProductionPage({ accessToken }: { accessToken: string }) {
   );
 }
 
-function apiRequest(path: string, accessToken: string, options: RequestInit = {}): Promise<Response> {
-  return fetch(path, {
-    ...options,
-    headers: {
-      authorization: `Bearer ${accessToken}`,
-      ...(options.body ? { 'content-type': 'application/json' } : {}),
-      ...options.headers,
-    },
-  });
-}
 
 function readProducts(value: unknown): ProductOption[] {
   if (!Array.isArray(value)) throw new Error('The catalog returned invalid product data.');
@@ -505,12 +497,7 @@ function isProductionMaterial(value: unknown): value is ProductionMaterial {
 }
 
 function readError(value: Record<string, unknown>, fallback: string): string {
-  if (typeof value.message === 'string') return value.message;
-  if (Array.isArray(value.message) && value.message.every((item) => typeof item === 'string')) {
-    return value.message.join(' ');
-  }
-  if (typeof value.error === 'string') return value.error;
-  return fallback;
+  return errorMessageFromBody(value, fallback);
 }
 
 function formatNpr(value: string): string {

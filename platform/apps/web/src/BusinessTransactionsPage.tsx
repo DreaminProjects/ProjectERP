@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { BriefcaseBusiness, Eye, Plus, ReceiptText, Trash2, X } from 'lucide-react';
 import { PartySelectorWithCreate, type InlineNewParty, type PartyOption } from './PartySelectorWithCreate';
 import { CustomSelect, DateField, todayIso } from './controls';
+import { apiRequest, errorMessage, errorMessageFromBody } from './api-client';
+import { EmptyState, ErrorState, FieldError, SuccessToast } from './ui-states';
+import { firstInvalidFieldId, hasMoneyFormErrors, validateMoneyForm, type MoneyFormErrors } from './validation';
 
 type Mode = 'purchase' | 'sale' | 'supplier' | 'customer';
 
@@ -131,18 +134,20 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [toast, setToast] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<MoneyFormErrors>({ lines: {} });
   const settlementRequest = useRef<{ signature: string; key: string } | null>(null);
 
   async function load(): Promise<void> {
     setError('');
     try {
       const responses = await Promise.all([
-        request('/api/v1/catalog/products', accessToken),
-        request('/api/v1/inventory/parties', accessToken),
-        request('/api/v1/inventory/balances', accessToken),
+        apiRequest('/api/v1/catalog/products', accessToken),
+        apiRequest('/api/v1/inventory/parties', accessToken),
+        apiRequest('/api/v1/inventory/balances', accessToken),
         ...(isDocument ? [
-          request(`/api/v1/inventory/transactions/${mode}`, accessToken),
-          request(`/api/v1/inventory/settlements/${partyType}`, accessToken),
+          apiRequest(`/api/v1/inventory/transactions/${mode}`, accessToken),
+          apiRequest(`/api/v1/inventory/settlements/${partyType}`, accessToken),
         ] : []),
       ]);
       const productResult: unknown = await responses[0].json();
@@ -167,7 +172,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
         setSettlements(readSettlements(settlementResult));
       }
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'Business records could not be loaded.');
+      setError(errorMessage(loadError, 'Business records could not be loaded.'));
     } finally {
       setLoading(false);
     }
@@ -187,7 +192,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
     setError('');
     setMessage('');
     try {
-      const response = await request('/api/v1/inventory/parties', accessToken, {
+      const response = await apiRequest('/api/v1/inventory/parties', accessToken, {
         method: 'POST',
         body: JSON.stringify({ type: partyType, name, phone, email }),
       });
@@ -201,7 +206,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
       await load();
       setPartyId(createdParty.id);
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Party could not be saved.');
+      setError(errorMessage(saveError, 'Party could not be saved.'));
     } finally {
       setSubmitting(false);
     }
@@ -270,7 +275,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
     setQuickProductError('');
     try {
       const conversions = conversionUnit ? [{ unitCode: conversionUnit, toBaseFactor: conversionFactor }] : [];
-      const response = await request('/api/v1/catalog/products', accessToken, {
+      const response = await apiRequest('/api/v1/catalog/products', accessToken, {
         method: 'POST',
         body: JSON.stringify({
           sku,
@@ -303,7 +308,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
       setQuickProductLine(null);
       setQuickProductDraft(emptyQuickProductDraft());
     } catch (saveError) {
-      setQuickProductError(saveError instanceof Error ? saveError.message : 'Product could not be created.');
+      setQuickProductError(errorMessage(saveError, 'Product could not be created.'));
     } finally {
       setSavingQuickProduct(false);
     }
@@ -311,6 +316,21 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
 
   async function createTransaction(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    if (submitting) return; // busy guard: a double tap must not post twice
+    const errors = validateMoneyForm({
+      lines,
+      partyRequired: true,
+      partySelected: Boolean(partyId || inlineNewParty?.name),
+      partyLabel: partyType,
+      productRequired: true,
+      paidNpr,
+    });
+    setFieldErrors(errors);
+    if (hasMoneyFormErrors(errors)) {
+      const firstId = firstInvalidFieldId(errors, 'txn');
+      if (firstId) document.getElementById(firstId)?.focus();
+      return;
+    }
     setSubmitting(true);
     setError('');
     setMessage('');
@@ -329,20 +349,22 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
       } else {
         throw new Error(`Select a ${partyType} or add a new ${partyType} contact.`);
       }
-      const response = await request(`/api/v1/inventory/transactions/${mode}`, accessToken, {
+      const response = await apiRequest(`/api/v1/inventory/transactions/${mode}`, accessToken, {
         method: 'POST',
         body: JSON.stringify(payload),
       });
       const result: unknown = await response.json();
       if (!response.ok) throw toError(result, 'Transaction could not be saved.');
-      setMessage(mode === 'purchase' ? 'Purchase received and supplier balance updated.' : 'Sales receipt saved and customer balance updated.');
+      setToast(mode === 'purchase'
+        ? `Purchase received — ${formatNprCents(totalCents)}. Supplier balance updated.`
+        : `Sale saved — ${formatNprCents(totalCents)}. Customer balance updated.`);
       setReference('');
       setPaidNpr('0');
       setInlineNewParty(null);
       setLines([emptyLine(products[0])]);
       await load();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Transaction could not be saved.');
+      setError(errorMessage(saveError, 'Transaction could not be saved.'));
     } finally {
       setSubmitting(false);
     }
@@ -352,14 +374,14 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
     setLoadingDetail(true);
     setError('');
     try {
-      const response = await request(`/api/v1/inventory/transactions/${mode}/${transactionId}`, accessToken);
+      const response = await apiRequest(`/api/v1/inventory/transactions/${mode}/${transactionId}`, accessToken);
       const result: unknown = await response.json();
       if (!response.ok) throw toError(result, 'Could not load receipt details.');
       if (isRecord(result) && isRecord(result.transaction)) {
         setSelectedDetail(result.transaction as unknown as TransactionDetail);
       }
     } catch (detailError) {
-      setError(detailError instanceof Error ? detailError.message : 'Could not load receipt details.');
+      setError(errorMessage(detailError, 'Could not load receipt details.'));
     } finally {
       setLoadingDetail(false);
     }
@@ -391,7 +413,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
         ? settlementRequest.current.key
         : crypto.randomUUID();
       settlementRequest.current = { signature, key };
-      const response = await request(`/api/v1/inventory/settlements/${partyType}`, accessToken, {
+      const response = await apiRequest(`/api/v1/inventory/settlements/${partyType}`, accessToken, {
         method: 'POST',
         body: JSON.stringify({ ...payment, idempotencyKey: key }),
       });
@@ -402,13 +424,20 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
       formElement.reset();
       await load();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Payment could not be recorded.');
+      setError(errorMessage(saveError, 'Payment could not be recorded.'));
     } finally {
       setSubmitting(false);
     }
   }
 
   function updateLine(index: number, patch: Partial<Line>): void {
+    setFieldErrors((current) => {
+      const next = { ...current, lines: { ...current.lines } };
+      delete next.lines[`${index}.product`];
+      delete next.lines[`${index}.quantity`];
+      delete next.lines[`${index}.rate`];
+      return next;
+    });
     setLines((current) => current.map((line, lineIndex) => {
       if (lineIndex !== index) return line;
       const updated = { ...line, ...patch };
@@ -454,8 +483,9 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
         <span className="live-record-pill"><ReceiptText size={14} /> LIVE RECORDS</span>
       </header>
 
-      {error && <div className="live-form-message error" role="alert">{error}</div>}
+      {error && <ErrorState title="This needs attention" description={error} onRetry={() => void load()} retrying={loading} />}
       {message && <div className="live-form-message success" role="status">{message}</div>}
+      <SuccessToast message={toast} onDismiss={() => setToast('')} />
 
       {isDocument ? (
         <>
@@ -464,21 +494,23 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
             No products are in stock at {warehouseCode}. Receive or add stock before recording a sale.
           </div>
         )}
-        <form className="live-form-card panel transaction-form" onSubmit={(event) => void createTransaction(event)}>
+        <form id="txn-form" className="live-form-card panel transaction-form" noValidate onSubmit={(event) => void createTransaction(event)}>
           <div className="live-form-heading"><span className="metric-icon metric-icon-sales"><ReceiptText size={18} /></span><div><h2>{mode === 'purchase' ? 'Receive purchase' : 'Create sales receipt'}</h2><p>Document, stock movement, and account entry are committed in one inventory transaction. Select a saved {partyType} or create one below the selector.</p></div></div>
           <PartySelectorWithCreate
             accessToken={accessToken}
             partyType={partyType}
             parties={parties}
             selectedPartyId={partyId}
-            onSelectParty={setPartyId}
+            onSelectParty={(id) => { setPartyId(id); setFieldErrors((c) => ({ ...c, party: undefined })); }}
             onPartyCreated={handleQuickPartyCreated}
             onInlineDraftChange={setInlineNewParty}
+            fieldId="txn-party"
+            fieldError={fieldErrors.party}
           />
           <div className="live-form-grid">
             <label>Reference<input maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Supplier bill / receipt reference" /></label>
             <label>Warehouse<input required maxLength={40} value={warehouseCode} onChange={(event) => setWarehouseCode(event.target.value)} /></label>
-            <label>Paid now (NPR)<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" value={paidNpr} onChange={(event) => setPaidNpr(event.target.value)} /></label>
+            <label>Paid now (NPR)<input id="txn-paid" inputMode="decimal" value={paidNpr} aria-invalid={fieldErrors.paidNpr ? true : undefined} aria-describedby={fieldErrors.paidNpr ? 'txn-paid-error' : undefined} onChange={(event) => { setPaidNpr(event.target.value); setFieldErrors((c) => ({ ...c, paidNpr: undefined })); }} /><FieldError id="txn-paid-error">{fieldErrors.paidNpr}</FieldError></label>
           </div>
           <div className="transaction-lines">
             <div className="transaction-lines-heading"><h3>Items</h3><button className="secondary-action" type="button" onClick={() => setLines((current) => [...current, emptyLine(products[0])])}><Plus size={14} /> Add item</button></div>
@@ -494,10 +526,10 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
                 <div className="transaction-line">
                   <label>Search products by name or SKU<input aria-label={`Search products for item ${index + 1}`} type="search" value={productSearch[index] ?? ''} onChange={(event) => setProductSearch((current) => ({ ...current, [index]: event.target.value }))} placeholder="Search SKU or name" /></label>
                   <div className="transaction-product-picker">
-                    <label>Product<CustomSelect required value={line.productId} onChange={(event) => {
+                    <label>Product<CustomSelect id={`txn-line-${index}-product`} aria-invalid={fieldErrors.lines[`${index}.product`] ? true : undefined} aria-describedby={fieldErrors.lines[`${index}.product`] ? `txn-line-${index}-product-error` : undefined} required value={line.productId} onChange={(event) => {
                       updateLine(index, { productId: event.target.value });
                       setProductSearch((current) => ({ ...current, [index]: '' }));
-                    }}><option value="">Select product</option>{matchingProducts.map((item) => <option key={item.id} value={item.id}>{item.sku} · {item.name}{mode === 'sale' ? ` · Available ${availableStock(item.id)} ${item.base_unit_code}` : ''}</option>)}</CustomSelect></label>
+                    }}><option value="">Select product</option>{matchingProducts.map((item) => <option key={item.id} value={item.id}>{item.sku} · {item.name}{mode === 'sale' ? ` · Available ${availableStock(item.id)} ${item.base_unit_code}` : ''}</option>)}</CustomSelect><FieldError id={`txn-line-${index}-product-error`}>{fieldErrors.lines[`${index}.product`]}</FieldError></label>
                     {mode === 'purchase' && (
                       <button
                         type="button"
@@ -512,9 +544,9 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
                       </button>
                     )}
                   </div>
-                  <label>Quantity<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,4})?" value={line.quantity} onChange={(event) => updateLine(index, { quantity: event.target.value })} /></label>
+                  <label>Quantity<input id={`txn-line-${index}-quantity`} inputMode="decimal" value={line.quantity} aria-invalid={fieldErrors.lines[`${index}.quantity`] ? true : undefined} aria-describedby={fieldErrors.lines[`${index}.quantity`] ? `txn-line-${index}-quantity-error` : undefined} onChange={(event) => updateLine(index, { quantity: event.target.value })} /><FieldError id={`txn-line-${index}-quantity-error`}>{fieldErrors.lines[`${index}.quantity`]}</FieldError></label>
                   <label>Unit<CustomSelect required value={line.unitCode} onChange={(event) => updateLine(index, { unitCode: event.target.value })} disabled={!product || quickProductSaving}>{units.map((unit) => <option key={unit.unitCode} value={unit.unitCode}>{unit.unitCode}</option>)}</CustomSelect></label>
-                  <label>Price per unit (NPR)<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" value={line.unitPriceNpr} onChange={(event) => updateLine(index, { unitPriceNpr: event.target.value })} /></label>
+                  <label>Price per unit (NPR)<input id={`txn-line-${index}-rate`} inputMode="decimal" value={line.unitPriceNpr} aria-invalid={fieldErrors.lines[`${index}.rate`] ? true : undefined} aria-describedby={fieldErrors.lines[`${index}.rate`] ? `txn-line-${index}-rate-error` : undefined} onChange={(event) => updateLine(index, { unitPriceNpr: event.target.value })} /><FieldError id={`txn-line-${index}-rate-error`}>{fieldErrors.lines[`${index}.rate`]}</FieldError></label>
                   <output className="transaction-line-total" aria-label={`Line total for item ${index + 1}`}>Line total<br /><strong>{formatNprCents(lineTotalCents(line))}</strong></output>
                   <button className="remove-line" type="button" aria-label={`Remove item ${index + 1}`} disabled={lines.length === 1 || savingQuickProduct} onClick={() => setLines((current) => current.filter((_, lineIndex) => lineIndex !== index))}><Trash2 size={16} /></button>
                 </div>
@@ -547,7 +579,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
             })}
           </div>
           <div className="transaction-total"><span>Document total</span><strong>{formatNprCents(totalCents)}</strong></div>
-          <button className="primary-action" type="submit" disabled={submitting || availableProducts.length === 0 || (!partyId && !inlineNewParty?.name)}>{submitting ? 'Saving…' : mode === 'purchase' ? 'Receive purchase' : 'Save sales receipt'}</button>
+          <button className="primary-action" type="submit" disabled={submitting}>{submitting ? 'Saving…' : mode === 'purchase' ? 'Receive purchase' : 'Save sales receipt'}</button>
         </form>
         </>
       ) : (
@@ -565,7 +597,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
             <div className="preview-table-toolbar"><div className="preview-table-title"><h2>{partyType === 'supplier' ? 'Supplier balances' : 'Customer balances'}</h2><p>Outstanding balance created by saved purchases and sales receipts</p></div><span className="live-record-pill">{loading ? 'Loading…' : `${parties.length} accounts`}</span></div>
             <div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Outstanding (NPR)</th></tr></thead><tbody>
               {parties.map((party) => <tr key={party.id}><td><strong className="record-primary">{party.name}</strong></td><td>{party.phone || '—'}</td><td>{party.email || '—'}</td><td>{formatNpr(party.balance_npr)}</td></tr>)}
-              {!loading && parties.length === 0 && <tr><td className="empty-table" colSpan={4}>No {partyType} accounts yet.</td></tr>}
+              {!loading && parties.length === 0 && <tr><td colSpan={4}><EmptyState title={`No ${partyType} accounts yet`} description={`Add your first ${partyType} above to start tracking balances.`} action={<button type="button" className="primary-action" onClick={() => document.querySelector<HTMLInputElement>('.live-inventory-forms input')?.focus()}>Add {partyType}</button>} /></td></tr>}
             </tbody></table></div>
           </section>
         </div>
@@ -575,7 +607,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
         <div className="preview-table-toolbar"><div className="preview-table-title"><h2>{mode === 'purchase' ? 'Purchase receipts' : 'Sales receipts'}</h2><p>Latest saved documents · balances reflect unpaid amounts</p></div><span className="live-record-pill">{loading ? 'Loading…' : `${transactions.length} receipts`}</span></div>
         <div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Reference</th><th>{partyType}</th><th>Items</th><th>Total</th><th>Paid</th><th>Outstanding</th><th>Date</th><th>Details</th></tr></thead><tbody>
           {transactions.map((transaction) => <tr key={transaction.id}><td><span className="record-id">{transaction.reference || transaction.id.slice(0, 8)}</span></td><td>{transaction.party_name}</td><td>{transaction.line_count}</td><td>{formatNpr(transaction.total_npr)}</td><td>{formatNpr(transaction.paid_npr)}</td><td>{formatNpr(transaction.balance_npr)}</td><td>{new Date(transaction.created_at).toLocaleDateString('en-NP')}</td><td><button type="button" className="row-action" aria-label={`Inspect ${transaction.reference || transaction.id.slice(0, 8)}`} title="View receipt items" disabled={loadingDetail} onClick={() => void inspectTransaction(transaction.id)}><Eye size={14} /></button></td></tr>)}
-          {!loading && transactions.length === 0 && <tr><td className="empty-table" colSpan={8}>No saved receipts yet.</td></tr>}
+          {!loading && transactions.length === 0 && <tr><td colSpan={8}><EmptyState title="No saved receipts yet" description={mode === 'purchase' ? 'Receive your first purchase above; stock and supplier balance save together.' : 'Save your first sales receipt above; stock and customer balance save together.'} action={<button type="button" className="primary-action" onClick={() => document.getElementById('txn-party')?.focus()}>{mode === 'purchase' ? 'Start a purchase' : 'Start a sale'}</button>} /></td></tr>}
         </tbody></table></div>
       </section>}
       {isDocument && selectedDetail && (
@@ -624,7 +656,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
         <h3>Payment history</h3>
         <div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Date</th><th>Contact</th><th>Amount</th><th>Reference</th></tr></thead><tbody>
           {settlements.map((settlement) => <tr key={settlement.id}><td>{settlement.payment_date}</td><td>{settlement.party_name}</td><td>{formatNpr(settlement.amount_npr)}</td><td>{settlement.reference || '—'}</td></tr>)}
-          {!settlements.length && <tr><td className="empty-table" colSpan={4}>No payments recorded.</td></tr>}
+          {!settlements.length && <tr><td colSpan={4}><EmptyState title="No payments recorded" description="Payments you record against open receipts will appear here." action={<button type="button" className="primary-action" onClick={() => document.getElementById('txn-form')?.scrollIntoView({ behavior: 'smooth' })}>Go to receipts</button>} /></td></tr>}
         </tbody></table></div>
       </section>}
     </section>
@@ -653,16 +685,6 @@ function emptyQuickProductDraft(): QuickProductDraft {
   };
 }
 
-function request(path: string, accessToken: string, options: RequestInit = {}): Promise<Response> {
-  return fetch(path, {
-    ...options,
-    headers: {
-      authorization: `Bearer ${accessToken}`,
-      ...(options.body ? { 'content-type': 'application/json' } : {}),
-      ...options.headers,
-    },
-  });
-}
 
 function readProducts(value: unknown): Product[] {
   if (!isRecord(value) || !Array.isArray(value.products)) throw new Error('The catalog returned invalid products.');
@@ -819,9 +841,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function toError(value: unknown, fallback: string): Error {
-  if (isRecord(value) && typeof value.message === 'string') return new Error(value.message);
-  if (isRecord(value) && typeof value.error === 'string') return new Error(value.error);
-  return new Error(fallback);
+  return new Error(errorMessageFromBody(value, fallback));
 }
 
 function formatNpr(amount: string): string {

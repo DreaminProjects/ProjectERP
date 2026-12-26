@@ -17,6 +17,10 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
+import { apiFetchRaw } from './api-client';
+import { EmptyState, ErrorState } from './ui-states';
+import { dismissSetup, isSetupDismissed, nextSetupStep, setupSteps, type SetupCounts } from './setup-checklist';
+import { Check, X } from 'lucide-react';
 import { dashboards, type BusinessType } from './dashboard-data';
 import type { PreviewPageId } from './PagePreview';
 
@@ -41,6 +45,7 @@ interface RecentTransaction {
 
 interface OverviewDashboardProps {
   accessToken: string;
+  tenantId?: string;
   businessType: BusinessType;
   displayName: string;
   onNavigate: (page: PreviewPageId) => void;
@@ -99,6 +104,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function OverviewDashboard({
   accessToken,
+  tenantId = '',
   businessType,
   displayName,
   onNavigate,
@@ -110,6 +116,8 @@ export function OverviewDashboard({
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [summaryUnavailable, setSummaryUnavailable] = useState(false);
+  const [setupCounts, setSetupCounts] = useState<SetupCounts | null>(null);
+  const [setupDismissed, setSetupDismissed] = useState(() => isSetupDismissed(tenantId));
 
   const profile = dashboards[businessType];
   const workflow = workflowStages[businessType];
@@ -120,13 +128,16 @@ export function OverviewDashboard({
 
     const headers = { authorization: `Bearer ${accessToken}` };
     const results = await Promise.allSettled([
-      fetch('/api/v1/inventory/reports/summary', { headers }),
-      fetch('/api/v1/inventory/transactions/sale', { headers }),
-      fetch('/api/v1/inventory/transactions/purchase', { headers }),
-      fetch('/api/v1/inventory/custom-orders', { headers }),
+      apiFetchRaw('/api/v1/inventory/reports/summary', { headers }),
+      apiFetchRaw('/api/v1/inventory/transactions/sale', { headers }),
+      apiFetchRaw('/api/v1/inventory/transactions/purchase', { headers }),
+      apiFetchRaw('/api/v1/inventory/custom-orders', { headers }),
+      apiFetchRaw('/api/v1/catalog/products', { headers }),
     ]);
 
     // 1. Summary KPIs
+    let stockedCount: number | null = null;
+    let saleCount: number | null = null;
     const summaryResult = results[0];
     if (summaryResult.status === 'fulfilled' && summaryResult.value.ok) {
       const payload: unknown = await summaryResult.value.json();
@@ -140,6 +151,7 @@ export function OverviewDashboard({
           customer_credit_npr: String(s.customer_credit_npr ?? '0.00'),
           supplier_credit_npr: String(s.supplier_credit_npr ?? '0.00'),
         });
+        stockedCount = toNumber(String(s.stocked_products ?? '0'));
         setSummaryUnavailable(false);
       }
     } else {
@@ -153,6 +165,7 @@ export function OverviewDashboard({
       if (res.status === 'fulfilled' && res.value.ok) {
         const payload: unknown = await res.value.json();
         const rows = isRecord(payload) && Array.isArray(payload.transactions) ? payload.transactions : [];
+        if (type === 'sale') saleCount = rows.length;
         for (const row of rows) {
           if (!isRecord(row)) continue;
           merged.push({
@@ -185,6 +198,23 @@ export function OverviewDashboard({
       setOpenOrdersCount(null);
     }
 
+    // Setup checklist counts come from the same real records: catalog size,
+    // stocked products from the summary, and saved sales receipts. If any
+    // source failed, counts stay unknown and no checklist is shown rather
+    // than guessing a new tenant is not set up.
+    const productsResult = results[4];
+    if (stockedCount !== null && saleCount !== null &&
+        productsResult.status === 'fulfilled' && productsResult.value.ok) {
+      const productsPayload: unknown = await productsResult.value.json().catch(() => null);
+      const productRows = isRecord(productsPayload) && Array.isArray(productsPayload.products)
+        ? productsPayload.products : [];
+      setSetupCounts({
+        productCount: productRows.length,
+        stockedProductCount: stockedCount,
+        saleCount,
+      });
+    }
+
     setLastUpdated(new Date());
     setLoading(false);
     setRefreshing(false);
@@ -215,6 +245,9 @@ export function OverviewDashboard({
   }, [summary]);
 
   const firstName = displayName.trim().split(/\s+/)[0] || displayName;
+  const checklistSteps = setupCounts ? setupSteps(setupCounts) : [];
+  const checklistNext = setupCounts ? nextSetupStep(setupCounts) : null;
+  const showChecklist = Boolean(setupCounts && checklistNext && !setupDismissed);
 
   return (
     <div className="overview-stack">
@@ -268,16 +301,53 @@ export function OverviewDashboard({
         </div>
       </section>
 
-      {summaryUnavailable && (
-        <section className="preview-notice overview-info-banner" aria-label="Summary availability">
-          <span className="notice-icon"><Activity size={16} /></span>
-          <p>
-            <strong>Operational summary unavailable</strong>
-            <span> The totals could not be loaded just now. Your sales, inventory, and party records below are unaffected.</span>
-          </p>
-          <button type="button" className="secondary-action" onClick={() => void loadOverview(true)} disabled={refreshing}>
-            {refreshing ? 'Retrying…' : 'Try again'}
+
+      {showChecklist && checklistNext && (
+        <section className="panel setup-checklist" aria-label="Set up your workspace">
+          <div className="setup-checklist-head">
+            <div>
+              <h2>Set up your workspace</h2>
+              <p>{checklistSteps.filter((step) => step.done).length} of {checklistSteps.length} steps done. Finish these to start selling with live stock.</p>
+            </div>
+            <button
+              type="button"
+              className="setup-checklist-dismiss"
+              onClick={() => { dismissSetup(tenantId); setSetupDismissed(true); }}
+            >
+              <X size={14} aria-hidden /> Dismiss
+            </button>
+          </div>
+          <ol className="setup-steps">
+            {checklistSteps.map((step, index) => (
+              <li key={step.id} className={`setup-step ${step.done ? 'done' : ''}`}>
+                <span className="setup-step-marker" aria-hidden>
+                  {step.done ? <Check size={15} /> : index + 1}
+                </span>
+                <span className="setup-step-copy">
+                  <strong>{step.label}{step.done ? ' — done' : ''}</strong>
+                  <span>{step.description}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+          <button
+            type="button"
+            className="primary-action"
+            onClick={() => onNavigate(checklistNext.page as PreviewPageId)}
+          >
+            {checklistNext.actionLabel} <ArrowRight size={15} aria-hidden />
           </button>
+        </section>
+      )}
+
+      {summaryUnavailable && (
+        <section className="panel" aria-label="Summary availability">
+          <ErrorState
+            title="Operational summary unavailable"
+            description="The totals could not be loaded just now. Your sales, inventory, and party records below are unaffected."
+            onRetry={() => void loadOverview(true)}
+            retrying={refreshing}
+          />
         </section>
       )}
 
@@ -423,19 +493,15 @@ export function OverviewDashboard({
           </div>
 
           {recentTransactions.length === 0 ? (
-            <div className="overview-empty">
-              <span className="overview-empty-icon"><ReceiptText size={20} /></span>
-              <strong>No transactions recorded yet</strong>
-              <p>Record your first purchase receipt or sales receipt to see real-time activity here.</p>
-              <div className="overview-empty-actions">
+            <EmptyState
+              title="No transactions recorded yet"
+              description="Record your first purchase receipt to bring stock in, then sales will appear here."
+              action={(
                 <button type="button" className="primary-action" onClick={() => onNavigate('suppliers')}>
                   Receive purchase
                 </button>
-                <button type="button" className="secondary-action" onClick={() => onNavigate('sales')}>
-                  Record sale
-                </button>
-              </div>
-            </div>
+              )}
+            />
           ) : (
             <div className="work-queue">
               {recentTransactions.map((tx) => {
