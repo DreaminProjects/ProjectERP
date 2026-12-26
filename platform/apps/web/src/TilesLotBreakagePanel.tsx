@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, Layers, Plus } from 'lucide-react';
 import { CustomSelect } from './controls';
+import { apiFetch, errorMessage, errorMessageFromBody } from './api-client';
+import { EmptyState, ErrorState } from './ui-states';
 
 interface MaterialLot {
   id: string;
@@ -72,21 +74,23 @@ export function TilesLotBreakagePanel({ accessToken }: { accessToken: string }) 
   };
 
   async function loadAll(): Promise<void> {
-    try {
-      const [lotsRes, logsRes] = await Promise.all([
-        fetch('/api/v1/inventory/material-lots', { headers: { authorization: `Bearer ${accessToken}` } }),
-        fetch('/api/v1/inventory/breakage-logs', { headers: { authorization: `Bearer ${accessToken}` } }),
-      ]);
-      if (lotsRes.ok) {
-        const data = (await lotsRes.json()) as { lots?: MaterialLot[] };
-        setLots(Array.isArray(data.lots) ? data.lots : []);
-      }
-      if (logsRes.ok) {
-        const data = (await logsRes.json()) as { logs?: BreakageLog[] };
-        setLogs(Array.isArray(data.logs) ? data.logs : []);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load lot records.');
+    setError('');
+    const results = await Promise.allSettled([
+      apiFetch('/api/v1/inventory/material-lots', { accessToken }),
+      apiFetch('/api/v1/inventory/breakage-logs', { accessToken }),
+    ]);
+    const [lotsRes, logsRes] = results;
+    if (lotsRes.status === 'fulfilled') {
+      const data = (await lotsRes.value.json()) as { lots?: MaterialLot[] };
+      setLots(Array.isArray(data.lots) ? data.lots : []);
+    }
+    if (logsRes.status === 'fulfilled') {
+      const data = (await logsRes.value.json()) as { logs?: BreakageLog[] };
+      setLogs(Array.isArray(data.logs) ? data.logs : []);
+    }
+    const failed = results.find((r) => r.status === 'rejected');
+    if (failed && failed.status === 'rejected') {
+      setError(errorMessage(failed.reason, 'Could not load lot records.'));
     }
   }
 
@@ -100,7 +104,7 @@ export function TilesLotBreakagePanel({ accessToken }: { accessToken: string }) 
     setError('');
     setMessage('');
     try {
-      const res = await fetch('/api/v1/inventory/material-lots', {
+      const res = await apiFetch('/api/v1/inventory/material-lots', {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -115,7 +119,7 @@ export function TilesLotBreakagePanel({ accessToken }: { accessToken: string }) 
         }),
       });
       const result = (await res.json()) as { message?: string };
-      if (!res.ok) throw new Error(result.message ?? 'Could not save lot.');
+      if (!res.ok) throw new Error(errorMessageFromBody(result, 'Could not save lot.'));
       setMessage('Material lot saved.');
       setProductName('');
       setShadeCode('');
@@ -124,7 +128,7 @@ export function TilesLotBreakagePanel({ accessToken }: { accessToken: string }) 
       setQty('');
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save lot.');
+      setError(errorMessage(err, 'Could not save lot.'));
     } finally {
       setSaving(false);
     }
@@ -137,7 +141,7 @@ export function TilesLotBreakagePanel({ accessToken }: { accessToken: string }) 
     setMessage('');
     try {
       const linked = lots.find((l) => l.id === breakLotId);
-      const res = await fetch('/api/v1/inventory/breakage-logs', {
+      const res = await apiFetch('/api/v1/inventory/breakage-logs', {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -152,7 +156,7 @@ export function TilesLotBreakagePanel({ accessToken }: { accessToken: string }) 
         }),
       });
       const result = (await res.json()) as { message?: string };
-      if (!res.ok) throw new Error(result.message ?? 'Could not record breakage.');
+      if (!res.ok) throw new Error(errorMessageFromBody(result, 'Could not record breakage.'));
       setMessage('Breakage log recorded.');
       setBreakLotId('');
       setBreakProduct('');
@@ -161,7 +165,7 @@ export function TilesLotBreakagePanel({ accessToken }: { accessToken: string }) 
       setBreakNotes('');
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not record breakage.');
+      setError(errorMessage(err, 'Could not record breakage.'));
     } finally {
       setSaving(false);
     }
@@ -171,7 +175,7 @@ export function TilesLotBreakagePanel({ accessToken }: { accessToken: string }) 
 
   return (
     <div className="vertical-stack">
-      {error && <div className="live-form-message error" role="alert">{error}</div>}
+      {error && <ErrorState title="This needs attention" description={error} onRetry={() => void loadAll()} />}
       {message && <div className="live-form-message success" role="status">{message}</div>}
 
       <div className="live-inventory-forms">
@@ -281,10 +285,7 @@ export function TilesLotBreakagePanel({ accessToken }: { accessToken: string }) 
           </div>
         </div>
         {lots.length === 0 ? (
-          <div className="overview-empty">
-            <strong>No lots recorded yet</strong>
-            <p>Add tile shades, marble slabs, or sanitaryware batches above to reserve matching stock for customer rooms.</p>
-          </div>
+          <EmptyState title="No lots recorded yet" description="Add tile shades, marble slabs, or sanitaryware batches above to reserve matching stock for customer rooms." action={<button type="button" className="primary-action" onClick={() => document.querySelector<HTMLInputElement>('.live-form-card input, form input')?.focus()}>Add first lot</button>} />
         ) : (
           <div className="table-scroll">
             <table className="preview-table">
@@ -323,9 +324,7 @@ export function TilesLotBreakagePanel({ accessToken }: { accessToken: string }) 
           </div>
         </div>
         {logs.length === 0 ? (
-          <div className="overview-empty">
-            <strong>No breakage events logged</strong>
-          </div>
+          <EmptyState title="No breakage events logged" description="Breakage you record above will appear here with its estimated loss." />
         ) : (
           <div className="table-scroll">
             <table className="preview-table">

@@ -12,6 +12,9 @@ import {
   X,
 } from 'lucide-react';
 import { CustomSelect, DateField } from './controls';
+import { apiFetch, errorMessage, errorMessageFromBody } from './api-client';
+import { EmptyState, ErrorState, FieldError } from './ui-states';
+import { firstInvalidFieldId, hasMoneyFormErrors, validateMoneyForm, validateQuantity, type MoneyFormErrors } from './validation';
 
 type DocTab =
   | 'quotation'
@@ -165,6 +168,8 @@ export function ErpDocumentsPage({
   const [vatEnabled, setVatEnabled] = useState(true);
   const [lines, setLines] = useState<DraftLine[]>([emptyDraftLine()]);
   const [saving, setSaving] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<MoneyFormErrors>({ lines: {} });
+  const [transferQtyError, setTransferQtyError] = useState('');
 
   // Transfer form state
   const [fromWarehouse, setFromWarehouse] = useState('MAIN');
@@ -181,34 +186,34 @@ export function ErpDocumentsPage({
   async function loadData(): Promise<void> {
     setLoading(true);
     setError('');
-    try {
-      const [docsRes, transfersRes, productsRes, partiesRes] = await Promise.all([
-        fetch('/api/v1/inventory/documents', { headers: { authorization: `Bearer ${accessToken}` } }),
-        fetch('/api/v1/inventory/transfers', { headers: { authorization: `Bearer ${accessToken}` } }),
-        fetch('/api/v1/catalog/products', { headers: { authorization: `Bearer ${accessToken}` } }),
-        fetch('/api/v1/inventory/parties', { headers: { authorization: `Bearer ${accessToken}` } }),
-      ]);
-      if (docsRes.ok) {
-        const data = (await docsRes.json()) as { documents?: ErpDocument[] };
-        setDocuments(Array.isArray(data.documents) ? data.documents : []);
-      }
-      if (transfersRes.ok) {
-        const data = (await transfersRes.json()) as { transfers?: WarehouseTransfer[] };
-        setTransfers(Array.isArray(data.transfers) ? data.transfers : []);
-      }
-      if (productsRes.ok) {
-        const data = (await productsRes.json()) as { products?: Product[] };
-        setProducts(Array.isArray(data.products) ? data.products : []);
-      }
-      if (partiesRes.ok) {
-        const data = (await partiesRes.json()) as { parties?: Party[] };
-        setParties(Array.isArray(data.parties) ? data.parties : []);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load documents.');
-    } finally {
-      setLoading(false);
+    const results = await Promise.allSettled([
+      apiFetch('/api/v1/inventory/documents', { accessToken }),
+      apiFetch('/api/v1/inventory/transfers', { accessToken }),
+      apiFetch('/api/v1/catalog/products', { accessToken }),
+      apiFetch('/api/v1/inventory/parties', { accessToken }),
+    ]);
+    const [docsRes, transfersRes, productsRes, partiesRes] = results;
+    if (docsRes.status === 'fulfilled') {
+      const data = (await docsRes.value.json()) as { documents?: ErpDocument[] };
+      setDocuments(Array.isArray(data.documents) ? data.documents : []);
     }
+    if (transfersRes.status === 'fulfilled') {
+      const data = (await transfersRes.value.json()) as { transfers?: WarehouseTransfer[] };
+      setTransfers(Array.isArray(data.transfers) ? data.transfers : []);
+    }
+    if (productsRes.status === 'fulfilled') {
+      const data = (await productsRes.value.json()) as { products?: Product[] };
+      setProducts(Array.isArray(data.products) ? data.products : []);
+    }
+    if (partiesRes.status === 'fulfilled') {
+      const data = (await partiesRes.value.json()) as { parties?: Party[] };
+      setParties(Array.isArray(data.parties) ? data.parties : []);
+    }
+    const failed = results.find((r) => r.status === 'rejected');
+    if (failed && failed.status === 'rejected') {
+      setError(errorMessage(failed.reason, 'Could not load documents.'));
+    }
+    setLoading(false);
   }
 
   useEffect(() => {
@@ -264,14 +269,26 @@ export function ErpDocumentsPage({
 
   async function handleCreateDocument(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    if (activeTab === 'transfers') return;
+    if (activeTab === 'transfers' || saving) return; // busy guard
+    const errors = validateMoneyForm({
+      lines: lines.map((line) => ({ productId: line.productId, productName: line.productName, quantity: line.quantity, unitPriceNpr: line.unitPriceNpr })),
+      partyRequired: false, // quotations may be walk-in; saved party stays optional
+      partySelected: Boolean(partyId || partyName.trim()),
+      productRequired: true,
+    });
+    setFieldErrors(errors);
+    if (hasMoneyFormErrors(errors)) {
+      const firstId = firstInvalidFieldId(errors, 'doc');
+      if (firstId) document.getElementById(firstId)?.focus();
+      return;
+    }
     setSaving(true);
     setError('');
     setMessage('');
     const docType: ErpDocType = activeTab === 'returns' ? returnKind : activeTab;
 
     try {
-      const response = await fetch('/api/v1/inventory/documents', {
+      const response = await apiFetch('/api/v1/inventory/documents', {
         method: 'POST',
         headers: authHeaders,
         body: JSON.stringify({
@@ -288,7 +305,7 @@ export function ErpDocumentsPage({
         }),
       });
       const result = (await response.json()) as { document?: ErpDocument; message?: string };
-      if (!response.ok) throw new Error(result.message ?? 'Could not save document.');
+      if (!response.ok) throw new Error(errorMessageFromBody(result, 'Could not save document.'));
       setMessage(`Saved ${result.document?.doc_number ?? 'document'}.`);
       setComposerOpen(false);
       setLines([emptyDraftLine()]);
@@ -297,7 +314,7 @@ export function ErpDocumentsPage({
       setDiscountNpr('0');
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save document.');
+      setError(errorMessage(err, 'Could not save document.'));
     } finally {
       setSaving(false);
     }
@@ -307,32 +324,32 @@ export function ErpDocumentsPage({
     setError('');
     setMessage('');
     try {
-      const response = await fetch(`/api/v1/inventory/documents/${doc.id}/convert`, {
+      const response = await apiFetch(`/api/v1/inventory/documents/${doc.id}/convert`, {
         method: 'POST',
         headers: authHeaders,
       });
       const result = (await response.json()) as { document?: ErpDocument; message?: string };
-      if (!response.ok) throw new Error(result.message ?? 'Conversion failed.');
+      if (!response.ok) throw new Error(errorMessageFromBody(result, 'Conversion failed.'));
       const next = result.document;
       setMessage(`Converted ${doc.doc_number} → ${next?.doc_number ?? 'new document'}.`);
       if (next?.doc_type === 'sales_order') setActiveTab('sales_order');
       if (next?.doc_type === 'delivery_challan') setActiveTab('delivery_challan');
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Conversion failed.');
+      setError(errorMessage(err, 'Conversion failed.'));
     }
   }
 
   async function handleOpenDetail(doc: ErpDocument): Promise<void> {
     try {
-      const response = await fetch(`/api/v1/inventory/documents/${doc.id}`, {
+      const response = await apiFetch(`/api/v1/inventory/documents/${doc.id}`, {
         headers: { authorization: `Bearer ${accessToken}` },
       });
       if (!response.ok) throw new Error('Could not load document details.');
       const result = (await response.json()) as { document?: ErpDocument };
       setSelectedDoc(result.document ?? doc);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load document details.');
+      setError(errorMessage(err, 'Could not load document details.'));
     }
   }
 
@@ -343,11 +360,18 @@ export function ErpDocumentsPage({
       setError('Select a product to transfer.');
       return;
     }
+    const qtyError = validateQuantity(transferQty);
+    setTransferQtyError(qtyError);
+    if (qtyError) {
+      document.getElementById('transfer-qty')?.focus();
+      return;
+    }
+    if (saving) return; // busy guard
     setSaving(true);
     setError('');
     setMessage('');
     try {
-      const response = await fetch('/api/v1/inventory/transfers', {
+      const response = await apiFetch('/api/v1/inventory/transfers', {
         method: 'POST',
         headers: authHeaders,
         body: JSON.stringify({
@@ -366,13 +390,13 @@ export function ErpDocumentsPage({
         }),
       });
       const result = (await response.json()) as { transfer?: WarehouseTransfer; message?: string };
-      if (!response.ok) throw new Error(result.message ?? 'Transfer failed.');
+      if (!response.ok) throw new Error(errorMessageFromBody(result, 'Transfer failed.'));
       setMessage(`Transferred via ${result.transfer?.transfer_number ?? 'challan'}.`);
       setTransferNotes('');
       setTransferQty('1');
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Transfer failed.');
+      setError(errorMessage(err, 'Transfer failed.'));
     } finally {
       setSaving(false);
     }
@@ -442,12 +466,12 @@ export function ErpDocumentsPage({
         ))}
       </div>
 
-      {error && <div className="live-form-message error" role="alert">{error}</div>}
+      {error && <ErrorState title="This needs attention" description={error} onRetry={() => void loadData()} retrying={loading} />}
       {message && <div className="live-form-message success" role="status">{message}</div>}
 
       {activeTab === 'transfers' ? (
         <div className="erp-transfer-layout">
-          <form className="panel live-form-card" onSubmit={(e) => void handleCreateTransfer(e)}>
+          <form className="panel live-form-card" noValidate onSubmit={(e) => void handleCreateTransfer(e)}>
             <div className="live-form-heading">
               <span className="metric-icon metric-icon-stock"><ArrowRightLeft size={16} /></span>
               <div>
@@ -471,7 +495,8 @@ export function ErpDocumentsPage({
                 </CustomSelect>
               </label>
               <label>Quantity
-                <input type="number" min="0.0001" step="any" value={transferQty} onChange={(e) => setTransferQty(e.target.value)} required />
+                <input id="transfer-qty" inputMode="decimal" value={transferQty} aria-invalid={transferQtyError ? true : undefined} aria-describedby={transferQtyError ? 'transfer-qty-error' : undefined} onChange={(e) => { setTransferQty(e.target.value); setTransferQtyError(''); }} />
+                <FieldError id="transfer-qty-error">{transferQtyError}</FieldError>
               </label>
             </div>
             <label className="erp-full-field">Notes / vehicle / driver
@@ -490,11 +515,11 @@ export function ErpDocumentsPage({
               </div>
             </div>
             {transfers.length === 0 ? (
-              <div className="overview-empty">
-                <span className="overview-empty-icon"><ArrowRightLeft size={18} /></span>
-                <strong>No godown transfers yet</strong>
-                <p>Post your first transfer challan to track movement across stores or godowns.</p>
-              </div>
+              <EmptyState
+                title="No godown transfers yet"
+                description="Post your first transfer challan to track movement across stores or godowns."
+                action={<button type="button" className="primary-action" onClick={() => document.getElementById('transfer-qty')?.focus()}>Post transfer</button>}
+              />
             ) : (
               <div className="table-scroll">
                 <table className="preview-table">
@@ -526,7 +551,7 @@ export function ErpDocumentsPage({
       ) : (
         <>
           {composerOpen && (
-            <form className="panel live-form-card erp-composer" onSubmit={(e) => void handleCreateDocument(e)}>
+            <form className="panel live-form-card erp-composer" noValidate onSubmit={(e) => void handleCreateDocument(e)}>
               <div className="live-form-heading">
                 <span className="metric-icon metric-icon-sales"><FileText size={16} /></span>
                 <div>
@@ -584,19 +609,23 @@ export function ErpDocumentsPage({
                       ))}
                     </CustomSelect>
                     <input
+                      id={`doc-line-${index}-product`}
+                      aria-label={`Item description for line ${index + 1}`}
+                      aria-invalid={fieldErrors.lines[`${index}.product`] ? true : undefined}
+                      aria-describedby={fieldErrors.lines[`${index}.product`] ? `doc-line-${index}-product-error` : undefined}
                       value={line.productName}
                       onChange={(e) => setLines((c) => c.map((l, i) => i === index ? { ...l, productName: e.target.value } : l))}
                       placeholder="Item description"
-                      required
                     />
                     <input
-                      type="number"
-                      min="0.0001"
-                      step="any"
+                      id={`doc-line-${index}-quantity`}
+                      aria-label={`Quantity for line ${index + 1}`}
+                      aria-invalid={fieldErrors.lines[`${index}.quantity`] ? true : undefined}
+                      aria-describedby={fieldErrors.lines[`${index}.quantity`] ? `doc-line-${index}-quantity-error` : undefined}
+                      inputMode="decimal"
                       value={line.quantity}
                       onChange={(e) => setLines((c) => c.map((l, i) => i === index ? { ...l, quantity: e.target.value } : l))}
                       placeholder="Qty"
-                      required
                     />
                     <input
                       value={line.unitCode}
@@ -605,13 +634,14 @@ export function ErpDocumentsPage({
                       required
                     />
                     <input
-                      type="number"
-                      min="0"
-                      step="0.01"
+                      id={`doc-line-${index}-rate`}
+                      aria-label={`Rate in NPR for line ${index + 1}`}
+                      aria-invalid={fieldErrors.lines[`${index}.rate`] ? true : undefined}
+                      aria-describedby={fieldErrors.lines[`${index}.rate`] ? `doc-line-${index}-rate-error` : undefined}
+                      inputMode="decimal"
                       value={line.unitPriceNpr}
                       onChange={(e) => setLines((c) => c.map((l, i) => i === index ? { ...l, unitPriceNpr: e.target.value } : l))}
                       placeholder="Rate NPR"
-                      required
                     />
                     <button
                       type="button"
@@ -622,6 +652,9 @@ export function ErpDocumentsPage({
                     >
                       <Trash2 size={14} />
                     </button>
+                    <FieldError id={`doc-line-${index}-product-error`}>{fieldErrors.lines[`${index}.product`]}</FieldError>
+                    <FieldError id={`doc-line-${index}-quantity-error`}>{fieldErrors.lines[`${index}.quantity`]}</FieldError>
+                    <FieldError id={`doc-line-${index}-rate-error`}>{fieldErrors.lines[`${index}.rate`]}</FieldError>
                   </div>
                 ))}
               </div>
@@ -670,11 +703,11 @@ export function ErpDocumentsPage({
             </div>
 
             {filteredDocs.length === 0 ? (
-              <div className="overview-empty">
-                <span className="overview-empty-icon"><FileText size={20} /></span>
-                <strong>No documents yet</strong>
-                <p>Click “New document” to create your first {tabs.find((t) => t.id === activeTab)?.label.toLowerCase()} record.</p>
-              </div>
+              <EmptyState
+                title="No documents yet"
+                description={`Create your first ${tabs.find((t) => t.id === activeTab)?.label.toLowerCase()} record.`}
+                action={<button type="button" className="primary-action" onClick={() => setComposerOpen(true)}>Create document</button>}
+              />
             ) : (
               <div className="table-scroll">
                 <table className="preview-table">

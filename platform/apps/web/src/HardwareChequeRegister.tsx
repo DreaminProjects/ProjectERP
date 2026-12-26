@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Banknote, Plus } from 'lucide-react';
 import { CustomSelect, DateField } from './controls';
+import { apiFetch, errorMessage, errorMessageFromBody } from './api-client';
+import { EmptyState, ErrorState } from './ui-states';
 
 interface ChequeRecord {
   id: string;
@@ -42,7 +44,7 @@ export function HardwareChequeRegister({ accessToken }: { accessToken: string })
 
   async function loadCheques(): Promise<void> {
     try {
-      const res = await fetch('/api/v1/inventory/cheques', {
+      const res = await apiFetch('/api/v1/inventory/cheques', {
         headers: { authorization: `Bearer ${accessToken}` },
       });
       if (res.ok) {
@@ -50,7 +52,7 @@ export function HardwareChequeRegister({ accessToken }: { accessToken: string })
         setCheques(Array.isArray(data.cheques) ? data.cheques : []);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load cheque register.');
+      setError(errorMessage(err, 'Could not load cheque register.'));
     }
   }
 
@@ -64,7 +66,7 @@ export function HardwareChequeRegister({ accessToken }: { accessToken: string })
     setError('');
     setMessage('');
     try {
-      const res = await fetch('/api/v1/inventory/cheques', {
+      const res = await apiFetch('/api/v1/inventory/cheques', {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -79,7 +81,7 @@ export function HardwareChequeRegister({ accessToken }: { accessToken: string })
         }),
       });
       const result = (await res.json()) as { message?: string };
-      if (!res.ok) throw new Error(result.message ?? 'Could not save cheque.');
+      if (!res.ok) throw new Error(errorMessageFromBody(result, 'Could not save cheque.'));
       setMessage('PDC cheque recorded.');
       setPartyName('');
       setSiteName('');
@@ -89,7 +91,7 @@ export function HardwareChequeRegister({ accessToken }: { accessToken: string })
       setNotes('');
       await loadCheques();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save cheque.');
+      setError(errorMessage(err, 'Could not save cheque.'));
     } finally {
       setSaving(false);
     }
@@ -98,7 +100,7 @@ export function HardwareChequeRegister({ accessToken }: { accessToken: string })
   async function handleStatus(id: string, status: ChequeRecord['status']): Promise<void> {
     setError('');
     try {
-      const res = await fetch(`/api/v1/inventory/cheques/${id}/status`, {
+      const res = await apiFetch(`/api/v1/inventory/cheques/${id}/status`, {
         method: 'PATCH',
         headers,
         body: JSON.stringify({ status }),
@@ -106,7 +108,7 @@ export function HardwareChequeRegister({ accessToken }: { accessToken: string })
       if (!res.ok) throw new Error('Could not update cheque status.');
       setCheques((current) => current.map((c) => (c.id === id ? { ...c, status } : c)));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update cheque status.');
+      setError(errorMessage(err, 'Could not update cheque status.'));
     }
   }
 
@@ -143,7 +145,7 @@ export function HardwareChequeRegister({ accessToken }: { accessToken: string })
         </div>
       </div>
 
-      {error && <div className="live-form-message error" role="alert">{error}</div>}
+      {error && <ErrorState title="This needs attention" description={error} onRetry={() => void loadCheques()} />}
       {message && <div className="live-form-message success" role="status">{message}</div>}
 
       <form className="panel live-form-card" onSubmit={(e) => void handleAdd(e)}>
@@ -196,10 +198,7 @@ export function HardwareChequeRegister({ accessToken }: { accessToken: string })
           </div>
         </div>
         {cheques.length === 0 ? (
-          <div className="overview-empty">
-            <strong>No cheques recorded yet</strong>
-            <p>Log received or issued post-dated cheques above to track clearing dates and bounces.</p>
-          </div>
+          <EmptyState title="No cheques recorded yet" description="Log received or issued post-dated cheques above to track clearing dates and bounces." action={<button type="button" className="primary-action" onClick={() => document.querySelector<HTMLInputElement>('.live-form-card input, form input')?.focus()}>Log first cheque</button>} />
         ) : (
           <div className="table-scroll">
             <table className="preview-table">

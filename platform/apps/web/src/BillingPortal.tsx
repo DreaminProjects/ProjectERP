@@ -4,6 +4,7 @@ import { TurnstileWidget, turnstileSiteKey } from './Turnstile';
 import { CustomSelect } from './controls';
 import { apiErrorFromBody } from './api-error';
 import { ConfirmButton } from './ui-states';
+import { apiFetchRaw, errorMessage } from './api-client';
 
 interface Plan {
   code: string;
@@ -82,7 +83,7 @@ export function TrialRequestPage() {
 
   useEffect(() => {
     let active = true;
-    void fetch('/api/v1/auth/billing/plans')
+    void apiFetchRaw('/api/v1/auth/billing/plans')
       .then(async (response) => {
         const result = await readJson<Plan[]>(response);
         if (active) {
@@ -106,7 +107,7 @@ export function TrialRequestPage() {
     setError('');
     const form = new FormData(event.currentTarget);
     try {
-      await readJson(await fetch('/api/v1/auth/billing/trial-requests', {
+      await readJson(await apiFetchRaw('/api/v1/auth/billing/trial-requests', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -209,7 +210,7 @@ export function ActivationPage() {
       return;
     }
     try {
-      const response = await fetch('/api/v1/auth/billing/activate', {
+      const response = await apiFetchRaw('/api/v1/auth/billing/activate', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ token, password }),
@@ -267,7 +268,7 @@ export function AdminPortal() {
   const [activationSlug, setActivationSlug] = useState('');
 
   useEffect(() => {
-    void fetch('/api/v1/auth/billing/admin/refresh', { method: 'POST', credentials: 'include' })
+    void apiFetchRaw('/api/v1/auth/billing/admin/refresh', { method: 'POST', credentials: 'include' })
       .then(async (response) => {
         if (response.status === 401) return;
         const result = await readJson<{ accessToken: string; admin: { displayName: string } }>(response);
@@ -309,7 +310,7 @@ export function AdminPortal() {
     setBusy(true);
     const form = new FormData(event.currentTarget);
     try {
-      const response = await fetch('/api/v1/auth/billing/admin/login', {
+      const response = await apiFetchRaw('/api/v1/auth/billing/admin/login', {
         method: 'POST',
         credentials: 'include',
         headers: { 'content-type': 'application/json' },
@@ -447,7 +448,7 @@ export function AdminPortal() {
 
   async function downloadReceipt(paymentId: string, fileName: string): Promise<void> {
     try {
-      const response = await fetch(`/api/v1/auth/billing/admin/payments/${paymentId}/receipt`, {
+      const response = await apiFetchRaw(`/api/v1/auth/billing/admin/payments/${paymentId}/receipt`, {
         headers: { authorization: `Bearer ${accessToken}` },
       });
       if (!response.ok) throw new Error(await responseError(response));
@@ -465,7 +466,7 @@ export function AdminPortal() {
   async function logout(): Promise<void> {
     setError('');
     try {
-      const response = await fetch('/api/v1/auth/billing/admin/logout', { method: 'POST', credentials: 'include' });
+      const response = await apiFetchRaw('/api/v1/auth/billing/admin/logout', { method: 'POST', credentials: 'include' });
       if (!response.ok) throw new Error(await responseError(response));
     } catch (cause) {
       setError(errorMessage(cause));
@@ -570,7 +571,7 @@ export function OwnerBillingPage({ accessToken, displayName, onBack, onLogout }:
   const [submitting, setSubmitting] = useState(false);
 
   async function loadBilling(): Promise<void> {
-    const response = await fetch('/api/v1/auth/billing/me', {
+    const response = await apiFetchRaw('/api/v1/auth/billing/me', {
       headers: { authorization: `Bearer ${accessToken}` },
     });
     setBilling(await readJson<Record<string, unknown>>(response));
@@ -578,7 +579,7 @@ export function OwnerBillingPage({ accessToken, displayName, onBack, onLogout }:
 
   useEffect(() => {
     let active = true;
-    void fetch('/api/v1/auth/billing/me', { headers: { authorization: `Bearer ${accessToken}` } })
+    void apiFetchRaw('/api/v1/auth/billing/me', { headers: { authorization: `Bearer ${accessToken}` } })
       .then((response) => readJson<Record<string, unknown>>(response))
       .then((result) => {
         if (active) setBilling(result);
@@ -609,7 +610,7 @@ export function OwnerBillingPage({ accessToken, displayName, onBack, onLogout }:
     }
     try {
       const receiptBase64 = await fileToBase64(file);
-      const result = await readJson<{ payableAmountNpr: string }>(await fetch('/api/v1/auth/billing/me/payments', {
+      const result = await readJson<{ payableAmountNpr: string }>(await apiFetchRaw('/api/v1/auth/billing/me/payments', {
         method: 'POST',
         headers: {
           authorization: `Bearer ${accessToken}`,
@@ -741,13 +742,13 @@ function PortalShell({ title, children }: { title: string; children: React.React
 }
 
 async function adminGet<T>(token: string, path: string): Promise<T> {
-  return readJson<T>(await fetch(`/api/v1/auth/billing/admin/${path}`, {
+  return readJson<T>(await apiFetchRaw(`/api/v1/auth/billing/admin/${path}`, {
     headers: { authorization: `Bearer ${token}` },
   }));
 }
 
 async function adminPost<T = undefined>(token: string, path: string, body?: unknown): Promise<T | undefined> {
-  const response = await fetch(`/api/v1/auth/billing/admin/${path}`, {
+  const response = await apiFetchRaw(`/api/v1/auth/billing/admin/${path}`, {
     method: 'POST',
     headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
@@ -757,7 +758,7 @@ async function adminPost<T = undefined>(token: string, path: string, body?: unkn
 }
 
 async function adminPatch(token: string, path: string, body: unknown): Promise<void> {
-  await readJson(await fetch(`/api/v1/auth/billing/admin/${path}`, {
+  await readJson(await apiFetchRaw(`/api/v1/auth/billing/admin/${path}`, {
     method: 'PATCH',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     body: JSON.stringify(body),
@@ -776,9 +777,6 @@ async function responseError(response: Response): Promise<string> {
 }
 
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'The request could not be completed.';
-}
 
 function formatMoney(value: string): string {
   const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(value);

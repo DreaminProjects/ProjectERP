@@ -1,0 +1,114 @@
+/* Redesign 2026-12-27 — simple clean system. Loaded LAST, wins everywhere.
+   Warm neutral + one deep-green accent. No gradients/glow/glass/purple. */
+:root{
+  --bg:#FAFAF9; --surface:#fff; --ink:#1C1917; --ink2:#57534E; --muted:#6B6660;
+  --line:#E7E5E4; --line2:#D6D3D1; --accent:#166534; --accent-dark:#14532D;
+  --accent-soft:#F0FDF4; --accent-line:#BBF7D0; --danger:#B42318;
+  --bg-canvas:var(--bg); --bg-surface:#fff; --bg-subtle:#F5F5F4; --border:var(--line);
+  --border-strong:var(--line2); --text-primary:var(--ink); --text-secondary:var(--ink2);
+  --text-muted:var(--muted); --ink-secondary:var(--ink2); --ink-muted:var(--muted);
+  --focus-ring:0 0 0 3px rgba(22,101,52,.22);
+  --shadow-card:none; --shadow-pop:0 16px 40px rgba(28,25,23,.14);
+}
+*{box-shadow:none!important}
+body{background:var(--bg);color:var(--ink);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+h1,h2,h3{letter-spacing:-.02em;color:var(--ink)}
+a{color:var(--accent)}
+button{font-family:inherit}
+:focus-visible{outline:2px solid var(--accent)!important;outline-offset:2px}
+
+/* Buttons: one green primary, neutral secondary (Von Restorff/Hick) */
+.primary-action,.portal-primary,.sign-in-button,.soft-button-primary,.soft-nav-cta{
+  background:var(--accent)!important;color:#fff!important;border:1px solid var(--accent)!important;
+  border-radius:8px;font-weight:600;min-height:40px;padding:0 16px}
+.primary-action:hover,.portal-primary:hover,.sign-in-button:hover,.soft-button-primary:hover{background:var(--accent-dark)!important}
+.secondary-action,.soft-button-quiet,.soft-button:not(.soft-button-primary){
+  background:#fff!important;color:var(--ink)!important;border:1px solid var(--line2)!important;border-radius:8px;font-weight:600;min-height:40px}
+.secondary-action:hover,.soft-button-quiet:hover{background:#F5F5F4!important}
+.row-action,.icon-button{color:var(--ink2);border-radius:6px;min-height:36px}
+.row-action:hover{background:#F5F5F4;color:var(--ink)}
+.brand-mark,.soft-brand-mark,.soft-mini-mark{background:var(--accent)!important;border-radius:8px;color:#fff}
+
+/* App shell: light sidebar, calm topbar (Linear/Mercury) */
+.app-shell{background:var(--bg)}
+.sidebar{background:#fff!important;border-right:1px solid var(--line);color:var(--ink)}
+.sidebar .workspace-label,.nav-label{color:var(--muted)!important;font-size:11px;letter-spacing:.08em;text-transform:uppercase;font-weight:700}
+.nav-item{color:var(--ink2)!important;border-radius:8px;min-height:38px;font-size:13.5px;font-weight:550}
+.nav-item:hover{background:#F5F5F4!important;color:var(--ink)!important}
+.nav-item.active{background:var(--accent-soft)!important;color:var(--accent-dark)!important;font-weight:700}
+.nav-count{background:var(--accent);color:#fff;border-radius:999px}
+.topbar{background:rgba(250,250,249,.92)!important;border-bottom:1px solid var(--line);backdrop-filter:blur(8px)}
+.sidebar-bottom{border-top:1px solid var(--line)}
+
+/* Cards/panels: border only, 12px radius, generous padding */
+.panel,.metric-card,.preview-summary-card,.live-form-card,.preview-table-panel,.admin-section,.portal-card,.workshop-summary-card{
+  background:#fff!important;border:1px solid var(--line)!important;border-radius:12px}
+.metric-card{padding:18px}
+.metric-label,.eyebrow,.soft-kicker{color:var(--muted)!important;font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase}
+.metric-value{color:var(--ink);font-size:26px;font-weight:750;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.metric-icon{background:var(--accent-soft)!important;color:var(--accent-dark)!important;border-radius:8px}
+.page-title-row h1,.preview-page h1{font-size:24px;font-weight:750}
+.eyebrow-line{background:var(--accent)!important}
+
+/* Tables: Stripe/Ramp ledger clarity */
+table{border-collapse:collapse;width:100%}
+thead th,.preview-table th{font-size:11px!important;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)!important;
+  font-weight:700;text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);background:#FAFAF9}
+tbody td,.preview-table td{padding:12px 14px;border-bottom:1px solid #F5F5F4;color:var(--ink);font-size:13.5px;font-variant-numeric:tabular-nums}
+tbody tr:hover{background:#FAFAF9}
+.record-primary{font-weight:650;color:var(--ink)}
+.record-id{color:var(--muted);font-size:12px}
+.live-record-pill,.record-status{border-radius:999px;font-size:11px;font-weight:700;padding:3px 9px;background:#F5F5F4;color:var(--ink2);border:1px solid var(--line)}
+.record-status.success,.live-record-pill.success{background:var(--accent-soft);color:var(--accent-dark);border-color:var(--accent-line)}
+
+/* Forms */
+input,textarea,.input-wrap,.custom-select-trigger,.date-field-trigger{
+  background:#fff;border:1px solid var(--line2);border-radius:8px;color:var(--ink);min-height:42px;font-size:14px}
+input:focus,textarea:focus{border-color:var(--accent);outline:none;box-shadow:var(--focus-ring)}
+label{font-size:12.5px;font-weight:650;color:var(--ink2)}
+.live-form-heading h2,.preview-table-title{font-size:16px;font-weight:700}
+.live-form-message.success{background:var(--accent-soft);color:var(--accent-dark);border:1px solid var(--accent-line);border-radius:8px}
+.live-form-message.error,.portal-error{background:#FEF3F2;color:var(--danger);border:1px solid #FECDCA;border-radius:8px}
+.ratio-fill,.bar-fill{background:var(--accent)!important}
+.ratio-track{background:#F5F5F4;border-radius:999px}
+
+/* Landing: white, ink type, green CTA, product window as proof */
+.softvisory-site{background:#fff;color:var(--ink)}
+.soft-header{background:rgba(255,255,255,.94);border-bottom:1px solid var(--line)}
+.soft-brand-name{color:var(--ink)} .soft-brand-name small{color:var(--muted);font-size:8px}
+.soft-nav>a:not(.soft-nav-cta){color:var(--ink2);font-size:13.5px;font-weight:550}
+.soft-nav>a:not(.soft-nav-cta):hover{color:var(--ink)}
+.soft-hero{background:#fff!important}
+.soft-hero-glow,.soft-orbit{display:none!important}
+.soft-eyebrow{background:var(--accent-soft);color:var(--accent-dark);border:1px solid var(--accent-line);border-radius:999px;font-weight:650}
+.soft-eyebrow-dot{background:var(--accent)}
+.soft-hero-copy h1{color:var(--ink);letter-spacing:-.035em;font-weight:800}
+.soft-hero-copy p{color:var(--ink2)}
+.soft-hero-trust{color:var(--muted)}
+.soft-product-window{background:#fff;border:1px solid var(--line2);border-radius:14px;box-shadow:0 24px 60px rgba(28,25,23,.10)!important}
+.soft-window-top{border-bottom:1px solid var(--line);background:#FAFAF9}
+.soft-window-side{background:#fff;border-right:1px solid var(--line)}
+.soft-side-active{background:var(--accent-soft)!important;color:var(--accent-dark)!important;border-radius:6px}
+.soft-float-card{background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(28,25,23,.10)!important;color:var(--ink)}
+.softvisory-site section h2{letter-spacing:-.03em;color:var(--ink)}
+.softvisory-site [class*="card"]{border-color:var(--line)}
+.soft-service-icon{background:var(--accent-soft)!important;color:var(--accent-dark)!important;border-radius:10px}
+
+/* Assistant + popovers: elevation only here (Figure-Ground) */
+.floating-assistant-panel,.assistant-panel,.custom-select-menu,.date-field-popover{
+  background:#fff;border:1px solid var(--line2);border-radius:14px;box-shadow:var(--shadow-pop)!important}
+.floating-assistant-button,.assistant-fab{background:var(--accent)!important;color:#fff!important;border-radius:999px;box-shadow:0 10px 28px rgba(22,101,52,.28)!important}
+.assistant-choices button{border:1px solid var(--line2);background:#fff;border-radius:999px;color:var(--ink2);min-height:36px}
+.assistant-choices button:hover{border-color:var(--accent);color:var(--accent-dark);background:var(--accent-soft)}
+
+/* Login/portal */
+.login-backdrop,.portal-page{background:var(--bg)!important}
+.login-card,.portal-card{border:1px solid var(--line);border-radius:14px;background:#fff}
+.ui-empty-icon{background:#F5F5F4;color:var(--muted)}
+.ui-skeleton-line{background:#F0EFED;animation:none}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media (max-width:760px){
+  .metric-value{font-size:22px}.page-title-row h1{font-size:20px}
+  thead th,tbody td{padding:10px}
+  .primary-action,.secondary-action{min-height:44px}
+}

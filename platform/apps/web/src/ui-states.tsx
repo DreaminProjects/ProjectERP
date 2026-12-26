@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AlertCircle, Inbox, RotateCw } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Inbox, RotateCw, X } from 'lucide-react';
 
 /**
  * Shared page states so every module answers three questions the same way:
@@ -133,5 +133,37 @@ export function ConfirmButton({
         Keep
       </button>
     </span>
+  );
+}
+
+/**
+ * Success toast (Peak-End): posting a sale/purchase ends with a clear,
+ * auto-dismissing confirmation instead of a banner the owner must hunt for.
+ * role="status" announces it without stealing focus.
+ */
+export function SuccessToast({
+  message,
+  onDismiss,
+  durationMs = 4500,
+}: {
+  message: string;
+  onDismiss: () => void;
+  durationMs?: number;
+}) {
+  useEffect(() => {
+    if (!message) return;
+    const timer = window.setTimeout(onDismiss, durationMs);
+    return () => window.clearTimeout(timer);
+  }, [message, onDismiss, durationMs]);
+
+  if (!message) return null;
+  return (
+    <div className="ui-toast" role="status">
+      <CheckCircle2 size={18} aria-hidden />
+      <span>{message}</span>
+      <button type="button" className="ui-toast-close" aria-label="Dismiss confirmation" onClick={onDismiss}>
+        <X size={15} aria-hidden />
+      </button>
+    </div>
   );
 }

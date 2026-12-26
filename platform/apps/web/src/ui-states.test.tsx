@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { ConfirmButton, EmptyState, ErrorState, FieldError, Skeleton } from './ui-states';
+import { ConfirmButton, EmptyState, ErrorState, FieldError, Skeleton, SuccessToast } from './ui-states';
 
 describe('ui-states', () => {
   it('ConfirmButton needs two clicks and can be disarmed', () => {
@@ -26,6 +26,14 @@ describe('ui-states', () => {
     expect(screen.getByText('No sales yet')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Try again/ }));
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('SuccessToast announces via role=status and dismisses', () => {
+    const onDismiss = vi.fn();
+    render(<SuccessToast message="Sale saved — NPR 65,000.00." onDismiss={onDismiss} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Sale saved');
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss confirmation' }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
   it('FieldError is announced and Skeleton holds a loading label', () => {

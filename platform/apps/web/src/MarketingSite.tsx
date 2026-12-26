@@ -23,6 +23,7 @@ import {
   Store,
   X,
 } from 'lucide-react';
+import { apiFetchRaw } from './api-client';
 
 interface Plan {
   code: string;
@@ -49,7 +50,7 @@ export function MarketingSite() {
 
   useEffect(() => {
     let active = true;
-    void fetch('/api/v1/auth/billing/plans')
+    void apiFetchRaw('/api/v1/auth/billing/plans')
       .then(async (response) => {
         if (!response.ok) throw new Error('Pricing is temporarily unavailable.');
         const result: unknown = await response.json();

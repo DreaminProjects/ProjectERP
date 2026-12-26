@@ -70,7 +70,7 @@ describe('persisted business transactions', () => {
     fireEvent.change(screen.getByLabelText('Paid now (NPR)'), { target: { value: '1000' } });
     fireEvent.click(screen.getByRole('button', { name: 'Receive purchase' }));
 
-    await screen.findByText('Purchase received and supplier balance updated.');
+    await screen.findByText(/Purchase received — NPR .*Supplier balance updated\./);
     const call = fetchMock.mock.calls.find(([input, init]) =>
       String(input).endsWith('/inventory/transactions/purchase') && init?.method === 'POST',
     );
@@ -166,7 +166,7 @@ describe('persisted business transactions', () => {
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2' } });
     fireEvent.change(screen.getByLabelText('Price per unit (NPR)'), { target: { value: '700' } });
     fireEvent.click(screen.getByRole('button', { name: 'Receive purchase' }));
-    await screen.findByText('Purchase received and supplier balance updated.');
+    await screen.findByText(/Purchase received — NPR .*Supplier balance updated\./);
 
     const purchaseCall = fetchMock.mock.calls.find(([input, init]) =>
       String(input).endsWith('/inventory/transactions/purchase') && init?.method === 'POST',
@@ -223,7 +223,7 @@ describe('persisted business transactions', () => {
     fireEvent.change(screen.getByLabelText('Paid now (NPR)'), { target: { value: '1200' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save sales receipt' }));
 
-    await screen.findByText('Sales receipt saved and customer balance updated.');
+    await screen.findByText(/Sale saved — NPR .*Customer balance updated\./);
     expect(fetchMock.mock.calls.some(([input, init]) =>
       String(input).endsWith('/inventory/transactions/sale') && init?.method === 'POST',
     )).toBe(true);

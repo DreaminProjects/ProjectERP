@@ -249,7 +249,7 @@ function WorkspaceSettings({ businessType, workspace }: { businessType: Business
   return (
     <section className="preview-page" aria-label="Workspace settings">
       <header className="page-title-row"><div><div className="eyebrow"><span className="eyebrow-line" /> WORKSPACE</div>
-        <h1>Workspace settings</h1><p>Your business profile, plan and workspace preferences.</p></div></header>
+        <h1>Workspace settings</h1><p>Read-only business profile and plan. Only the attendance preference below can be changed, and it is saved on this device.</p></div><span className="live-record-pill">READ-ONLY PROFILE</span></header>
       <div className="payments-due-cards">
         <div className="reports-stat"><small>Business</small><strong>{workspace?.tenantName || 'Your workspace'}</strong>
           <p>{businessType.replace('_', ' ')} workspace</p></div>
@@ -280,7 +280,7 @@ function IrdSyncCenter() {
   return (
     <section className="preview-page" aria-label="IRD and sync center">
       <header className="page-title-row"><div><div className="eyebrow"><span className="eyebrow-line" /> COMPLIANCE</div>
-        <h1>IRD &amp; sync center</h1><p>Nepal tax sync status for this workspace.</p></div>
+        <h1>IRD &amp; sync center</h1><p>Guidance only — this workspace is not connected to IRD and nothing is submitted from here.</p></div>
         <span className="live-record-pill">NOT CONNECTED</span></header>
       <div className="payments-due-cards">
         <div className="reports-stat"><small>IRD CBMS sync</small><strong>Not connected</strong>

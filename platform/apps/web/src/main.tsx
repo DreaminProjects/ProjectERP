@@ -8,6 +8,7 @@ import './styles.css';
 import './clean-ui.css';
 import './marketing-site.css';
 import './professional.css';
+import './redesign.css';
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

@@ -23,6 +23,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { apiFetchRaw } from './api-client';
 import { ActivationPage, AdminPortal, OwnerBillingPage, TrialRequestPage } from './BillingPortal';
 import { BusinessTransactionsPage } from './BusinessTransactionsPage';
 import { PeoplePage } from './PeoplePage';
@@ -39,6 +40,7 @@ import { ErpDocumentsPage } from './ErpDocumentsPage';
 import { FloatingAssistant } from './FloatingAssistant';
 import { TurnstileWidget, turnstileSiteKey } from './Turnstile';
 import { FieldError } from './ui-states';
+import { canSeeFeatureReview, hashForPage, resolvePage, type AppPage } from './routing';
 
 const MarketingSite = lazy(() => import('./MarketingSite').then((module) => ({ default: module.MarketingSite })));
 
@@ -68,7 +70,7 @@ const reviewChoices: { value: ReviewChoice; label: string }[] = [
   { value: 'remove', label: 'Remove' },
 ];
 
-type PageId = 'overview' | 'orders' | 'review' | PreviewPageId;
+type PageId = AppPage;
 
 const navigationGroups: {
   label: string;
@@ -99,8 +101,8 @@ const navigationGroups: {
     label: 'MANAGE',
     items: [
       { id: 'reports', label: 'Reports & insights', icon: ClipboardList },
-      { id: 'compliance', label: 'IRD & sync center', icon: ShieldCheck },
-      { id: 'settings', label: 'Settings', icon: Store },
+      { id: 'compliance', label: 'IRD sync (not connected)', icon: ShieldCheck },
+      { id: 'settings', label: 'Settings (read-only)', icon: Store },
       { id: 'review', label: 'Feature review', icon: ClipboardList },
     ],
   },
@@ -115,7 +117,7 @@ export function App() {
   const [captchaToken, setCaptchaToken] = useState('');
   const [captchaReset, setCaptchaReset] = useState(0);
   const [previewType, setPreviewType] = useState<BusinessType>('furniture');
-  const [activePage, setActivePage] = useState<PageId>('overview');
+  const [activePage, setActivePage] = useState<PageId>(() => resolvePage(window.location.hash, undefined));
   const [review, setReview] = useState<Record<string, ReviewChoice>>({});
   const [reviewMessage, setReviewMessage] = useState('');
   const [billingOpen, setBillingOpen] = useState(false);
@@ -139,6 +141,21 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    const onHashChange = () => setActivePage(resolvePage(window.location.hash, user?.role));
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [user?.role]);
+
+  // A staff/member deep-linking to #/review lands on overview, not the
+  // internal proposal cards.
+  useEffect(() => {
+    if (user && activePage === 'review' && !canSeeFeatureReview(user.role)) {
+      setActivePage('overview');
+      window.history.replaceState(null, '', hashForPage('overview'));
+    }
+  }, [user, activePage]);
+
+  useEffect(() => {
     const onSession = (event: Event) => {
       const session = (event as CustomEvent<AuthResponse>).detail;
       if (session?.accessToken) setAccessToken(session.accessToken);
@@ -156,7 +173,7 @@ export function App() {
         active = false;
       };
     }
-    void fetch('/api/v1/auth/refresh', {
+    void apiFetchRaw('/api/v1/auth/refresh', {
       method: 'POST',
       credentials: 'include',
     })
@@ -198,8 +215,15 @@ export function App() {
     () => groupReviewFeatures(reviewFeatures),
     [reviewFeatures],
   );
+  const visibleNavGroups = useMemo(
+    () => navigationGroups.map((group) => ({
+      ...group,
+      items: group.items.filter((item) => item.id !== 'review' || canSeeFeatureReview(user?.role)),
+    })),
+    [user?.role],
+  );
   const allNavItems = useMemo(
-    () => navigationGroups.flatMap((group) =>
+    () => visibleNavGroups.flatMap((group) =>
       group.items.map((item) => ({
         ...item,
         group: group.label,
@@ -208,7 +232,7 @@ export function App() {
           : item.label,
       })),
     ),
-    [previewType],
+    [previewType, visibleNavGroups],
   );
   const filteredCommands = useMemo(() => {
     const q = commandQuery.trim().toLowerCase();
@@ -230,7 +254,7 @@ export function App() {
     };
 
     try {
-      const response = await fetch('/api/v1/auth/login', {
+      const response = await apiFetchRaw('/api/v1/auth/login', {
         method: 'POST',
         credentials: 'include',
         headers: { 'content-type': 'application/json' },
@@ -255,7 +279,7 @@ export function App() {
 
   async function handleLogout(): Promise<void> {
     try {
-      const response = await fetch('/api/v1/auth/logout', {
+      const response = await apiFetchRaw('/api/v1/auth/logout', {
         method: 'POST',
         credentials: 'include',
       });
@@ -265,6 +289,7 @@ export function App() {
       setReview({});
       setReviewMessage('');
       setActivePage('overview');
+      window.history.replaceState(null, '', window.location.pathname);
     } catch (error) {
       setAuthError(error instanceof Error ? error.message : 'Sign-out failed.');
     }
@@ -353,7 +378,11 @@ export function App() {
   }
 
   function navigateTo(page: PageId): void {
-    setActivePage(page);
+    const target = page === 'review' && !canSeeFeatureReview(user?.role) ? 'overview' : page;
+    setActivePage(target);
+    if (window.location.hash !== hashForPage(target)) {
+      window.location.hash = hashForPage(target);
+    }
     setMobileNavOpen(false);
     setCommandOpen(false);
     setCommandQuery('');
@@ -387,7 +416,7 @@ export function App() {
         </div>
 
         <nav className="primary-nav" aria-label="Main navigation">
-          {navigationGroups.map((group) => (
+          {visibleNavGroups.map((group) => (
             <div className="nav-group" key={group.label}>
               <span className="workspace-label nav-label">{group.label}</span>
               {group.items.map((item) => {
@@ -465,6 +494,7 @@ export function App() {
           {activePage === 'overview' && (
             <OverviewDashboard
               accessToken={accessToken}
+              tenantId={user.tenantId}
               businessType={previewType}
               displayName={user.displayName}
               onNavigate={(page) => navigateTo(page)}
