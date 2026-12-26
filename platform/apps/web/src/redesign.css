@@ -112,3 +112,17 @@ label{font-size:12.5px;font-weight:650;color:var(--ink2)}
   thead th,tbody td{padding:10px}
   .primary-action,.secondary-action{min-height:44px}
 }
+
+/* Legacy marketing/portal purple remnants: root-cause specificity fixes.
+   Hero h1 is NOT inside .soft-hero-copy (that class is the paragraph). */
+.soft-hero h1{color:var(--ink)!important;letter-spacing:-.035em;font-weight:800}
+.soft-hero h1 span{color:var(--accent)!important}
+.soft-hero-copy{color:var(--ink2)!important}
+.soft-chart span,.demo-chart span{background:var(--accent)!important;opacity:.85}
+.soft-window-side .soft-side-active,.soft-mini-mark{background:var(--accent-soft)!important;color:var(--accent-dark)!important}
+.portal-icon{color:var(--accent-dark)!important;background:var(--accent-soft)!important}
+.portal-plan.selected{border-color:var(--accent)!important;background:var(--accent-soft)!important}
+.portal-plan input{accent-color:var(--accent)}
+.login-links a,.portal-back{color:var(--accent-dark)!important}
+.softvisory-site a{color:inherit}
+.soft-kicker,.soft-section-kicker{color:var(--accent-dark)!important}

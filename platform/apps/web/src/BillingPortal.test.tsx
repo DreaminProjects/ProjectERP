@@ -31,10 +31,10 @@ describe('billing onboarding pages', () => {
     render(<TrialRequestPage />);
 
     await screen.findByText('Starter');
-    fireEvent.change(screen.getByLabelText('Business name'), { target: { value: 'Krishna Furnitures' } });
-    fireEvent.change(screen.getByLabelText('Location'), { target: { value: 'Kathmandu' } });
-    fireEvent.change(screen.getByLabelText('Owner name'), { target: { value: 'Krishna Bhandari' } });
-    fireEvent.change(screen.getByLabelText('Owner email'), { target: { value: 'owner@example.test' } });
+    fireEvent.change(screen.getByLabelText(/^Business name/), { target: { value: 'Krishna Furnitures' } });
+    fireEvent.change(screen.getByLabelText(/^Location/), { target: { value: 'Kathmandu' } });
+    fireEvent.change(screen.getByLabelText(/^Owner name/), { target: { value: 'Krishna Bhandari' } });
+    fireEvent.change(screen.getByLabelText(/^Owner email/), { target: { value: 'owner@example.test' } });
     fireEvent.click(screen.getByRole('button', { name: 'Submit trial request' }));
 
     expect(await screen.findByRole('heading', { name: 'Your trial request is in review' })).toBeInTheDocument();
@@ -54,8 +54,8 @@ describe('billing onboarding pages', () => {
     const fetchMock = vi.fn().mockResolvedValue(response({ tenantSlug: 'krishna-furnitures' }));
     vi.stubGlobal('fetch', fetchMock);
     render(<ActivationPage />);
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'SecurePass123!' } });
-    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'SecurePass123!' } });
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: 'SecurePass123!' } });
+    fireEvent.change(screen.getByLabelText(/^Confirm password/), { target: { value: 'SecurePass123!' } });
     fireEvent.click(screen.getByRole('button', { name: 'Activate workspace' }));
 
     expect(await screen.findByRole('heading', { name: 'You can now sign in' })).toBeInTheDocument();
@@ -98,5 +98,28 @@ describe('platform admin dashboard', () => {
     fireEvent.click(screen.getByLabelText('AI business assistant'));
     expect(screen.getByLabelText('AI business assistant')).toBeChecked();
     expect(screen.getByText('2 of 2 features included')).toBeInTheDocument();
+  });
+});
+
+describe('trial form hints, inline errors and toasts', () => {
+  it('shows what to type before typing, and plain inline errors instead of native tooltip', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(response([{
+      code: 'starter', name: 'Starter', monthly_price_npr: '900.00', max_users: 1, features: [],
+    }]));
+    vi.stubGlobal('fetch', fetchMock);
+    const { container } = render(<TrialRequestPage />);
+    await screen.findByText('Starter');
+    // Hints visible before typing
+    expect(screen.getByText(/Numbers only, e\.g\. 500000/)).toBeInTheDocument();
+    expect(screen.getAllByText(/or leave it blank/).length).toBeGreaterThan(0);
+    expect(container.querySelector('form')).toHaveAttribute('novalidate');
+    expect(container.querySelector('input[name="expectedMonthlySalesNpr"]')).not.toHaveAttribute('pattern');
+    fireEvent.change(screen.getByLabelText(/^Business domain/), { target: { value: 'furniture' } });
+    fireEvent.change(screen.getByLabelText(/^Expected monthly sales/), { target: { value: '10000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit trial request' }));
+    expect(await screen.findByText('Enter a valid company domain or leave it blank.')).toBeInTheDocument();
+    // 10000 is valid: no sales error, and nothing was submitted
+    expect(screen.queryByText(/numbers only/)).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
