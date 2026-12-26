@@ -1,3 +1,4 @@
+import { BrandLogo } from './brand';
 import { useEffect, useState } from 'react';
 import { ArrowLeft, BadgeCheck, Building2, CheckCircle, Clock3, CreditCard, Inbox, LockKeyhole, LogOut, ReceiptText, ShieldCheck, Store, TimerOff, Users } from 'lucide-react';
 import { TurnstileWidget, turnstileSiteKey } from './Turnstile';
@@ -582,7 +583,7 @@ export function AdminPortal() {
   return (
     <main className="admin-page">
       <header className="admin-header">
-        <div className="admin-header-brand"><span className="brand-mark">sb</span><div><strong>Platform control center</strong><small>Signed in as {adminName}</small></div></div>
+        <div className="admin-header-brand"><BrandLogo className="brand-logo-admin" /><div><strong>Platform control center</strong><small>Signed in as {adminName}</small></div></div>
         <button className="portal-secondary" type="button" onClick={() => void logout()}><LogOut size={15} /> Sign out</button>
       </header>
       {error && <p className="portal-error admin-error" role="alert">{error}</p>}
@@ -728,7 +729,7 @@ export function OwnerBillingPage({ accessToken, displayName, onBack, onLogout }:
   return (
     <main className="billing-page">
       <header className="admin-header">
-        <div><span className="brand-mark">sb</span><div><strong>Workspace billing</strong><small>{displayName}</small></div></div>
+        <div><BrandLogo className="brand-logo-admin" /><div><strong>Workspace billing</strong><small>{displayName}</small></div></div>
         <div className="billing-header-actions">
           {onBack && <button className="portal-secondary" type="button" onClick={onBack}><ArrowLeft size={15} /> Dashboard</button>}
           <button className="portal-secondary" type="button" onClick={onLogout}>Sign out</button>
@@ -824,7 +825,7 @@ function PortalShell({ title, children }: { title: string; children: React.React
   return (
     <main className="portal-page">
       <section className="portal-card">
-        <a className="brand portal-brand" href="/"><span className="brand-mark">sv</span><span><strong>softvisory</strong><small>BUSINESS TECHNOLOGY</small></span></a>
+        <a className="brand portal-brand" href="/" aria-label="Softvisory home"><BrandLogo className="brand-logo-portal" /></a>
         <div className="portal-heading"><span className="portal-icon"><Store size={18} /></span><h1>{title}</h1></div>
         {children}
         <a className="portal-back" href="/"><ArrowLeft size={14} /> Back to Softvisory</a>

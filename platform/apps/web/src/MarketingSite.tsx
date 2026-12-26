@@ -1,3 +1,4 @@
+import { BrandLogo } from './brand';
 import { useEffect, useState } from 'react';
 import {
   ArrowDown,
@@ -95,8 +96,7 @@ export function MarketingSite() {
     <main className="softvisory-site">
       <header className="soft-header">
         <a className="soft-brand" href="/" aria-label="Softvisory home">
-          <span className="soft-brand-mark"><span /></span>
-          <span className="soft-brand-name">softvisory<small>SOFTWARE THAT MOVES YOU FORWARD</small></span>
+          <BrandLogo className="brand-logo-header" />
         </a>
         <button
           className="soft-mobile-toggle"
@@ -261,7 +261,7 @@ export function MarketingSite() {
       </section>
 
       <section className="soft-about" id="about">
-        <div className="soft-about-mark"><span className="soft-brand-mark"><span /></span><span>SOFTVISORY<br /><small>YOUR TECHNOLOGY PARTNER</small></span></div>
+        <div className="soft-about-mark"><BrandLogo className="brand-logo-about" /></div>
         <div className="soft-about-copy">
           <span className="soft-kicker">ABOUT SOFTVISORY</span>
           <h2>Good technology should<br />make business feel easier.</h2>
@@ -281,7 +281,7 @@ export function MarketingSite() {
 
       <footer className="soft-footer">
         <a className="soft-brand" href="/" aria-label="Softvisory home">
-          <span className="soft-brand-mark"><span /></span><span className="soft-brand-name">softvisory<small>SOFTWARE THAT MOVES YOU FORWARD</small></span>
+          <BrandLogo className="brand-logo-footer" />
         </a>
         <span>Thoughtful software. Better business.</span>
         <div><a href="/login">Client sign in</a><a href="/request-trial">Request a trial</a><a href="mailto:contact.softvisory@gmail.com">Contact</a></div>
