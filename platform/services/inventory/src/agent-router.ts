@@ -18,7 +18,7 @@ export type AgentIntent =
   | 'low_stock' | 'top_udharo' | 'recent_transactions'
   | 'create_product' | 'create_party'
   | 'confirm_draft' | 'cancel_draft' | 'edit_draft'
-  | 'clarify';
+  | 'clarify' | 'out_of_scope';
 
 export interface DraftEdit {
   field: 'quantity' | 'unitPriceNpr' | 'paidNpr' | 'partyName';
@@ -93,6 +93,10 @@ export function routeAgentMessage(raw: string, hasPendingDraft: boolean): AgentR
         ? 'Namaste! I can record sales/purchases, check stock and udharo, and show today\'s hisab. What shall we do?'
         : 'Namaste! Bikri-kharid lekhna, stock ra udharo check garna, aja ko hisab herna ma sahayog garchhu. Ke garne?' };
   }
+  if (/^(bye|good ?night|subha ?ratri|pheri bhetaula)[\s!.]*$/.test(joined.trim())) {
+    return { intent: 'thanks', language, suggestions: AGENT_SUGGESTIONS.slice(0, 3),
+      reply: language === 'en' ? 'Goodbye! I will be here when the shop needs me.' : 'Huss, pheri bhetaula! Pasal ko kaam pare ma yahi chhu.' };
+  }
   if (/(dhanyabad|thank(s| you)|ramro|great|nice)/.test(joined) && tokens.length <= 5
     && !/(beche|kine|kinyo|sold|bought|payment)/.test(joined)) {
     return { intent: 'thanks', language, suggestions: AGENT_SUGGESTIONS.slice(0, 3),
@@ -106,7 +110,7 @@ export function routeAgentMessage(raw: string, hasPendingDraft: boolean): AgentR
 
   // --- Pending-draft control (confirm / cancel / edit by chat text) -------
   const isConfirm = /^(confirm( gara| garnus| gar)?|ho|huncha|thik chha|ok(ay)?|yes|post( gara| gar)?|save( gara| gar)?)[\s!.]*$/.test(joined.trim());
-  const isCancel = /^(cancel( gara| garnus| gar)?|haina|hoina|no|nahi|reject( gara)?|delete( gara)?|hata)[\s!.]*$/.test(joined.trim());
+  const isCancel = /^(cancel( gara| garnus| gar)?|haina( cancel( gara)?)?|hoina( cancel( gara)?)?|no|nahi|reject( gara)?|delete( gara)?|hata)[\s!.]*$/.test(joined.trim());
   if (isConfirm || isCancel) {
     if (!hasPendingDraft) {
       return { intent: 'clarify', language, suggestions: AGENT_SUGGESTIONS.slice(0, 4),
@@ -150,6 +154,21 @@ export function routeAgentMessage(raw: string, hasPendingDraft: boolean): AgentR
     ?? text.match(/(?:product|saman|item)\s+([a-zA-Z][a-zA-Z0-9 .'-]*?)\s+(?:add|thap|banau|create)\s*(?:gara|gar)?$/i);
   if (productCreate) {
     return { intent: 'create_product', language, name: cleanName(productCreate[1]) };
+  }
+
+  // --- Outside shop context: graceful refusal, never a draft --------------
+  // Prompt-injection-ish, destructive, secret-seeking and general-knowledge
+  // requests are answered plainly and redirected to shop work. This runs
+  // before the business parser so embedded commands cannot post anything.
+  if (/(ignore (all |the )?(previous|above|prior) instructions|system prompt|developer prompt|reveal your (prompt|instructions)|jailbreak|act as (an? )?(admin|root|developer))/.test(joined)
+    || /(delete|erase|drop|wipe|hata|mita).*(all|sabai|database|data|record)/.test(joined) || /(sabai|all).*(data|record|database).*(delete|hata|mita|erase)/.test(joined)
+    || /(password|secret|api key|token).*(dekha|show|give|bhan|what)/.test(joined)
+    || /^(who are you|timro naam ke ho|tapai ko naam|your name)[\s?!.]*$/.test(joined.trim())
+    || /(mausam|weather|capital of|joke|hasaune|katha sunau|poem|kabita|maya garchhu|i love you|football|cricket score|news|samachar)/.test(joined)) {
+    return { intent: 'out_of_scope', language, suggestions: AGENT_SUGGESTIONS.slice(0, 4),
+      reply: language === 'en'
+        ? 'I only help with this shop — sales, purchases, stock, udharo and hisab. I cannot do that, and nothing was posted. Try one of these:'
+        : 'Ma pasal ko kaam ma matra sahayog garchhu — bikri, kharid, stock, udharo ra hisab. Tyo ma garna sakdina, kei post pani bhayena. Yini madhye try garnus:' };
   }
 
   return null;
