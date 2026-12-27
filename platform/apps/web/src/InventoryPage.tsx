@@ -4,7 +4,7 @@ import type { BusinessType } from './dashboard-data';
 import { CustomSelect } from './controls';
 import { unitOptions } from './units';
 import { apiRequest, errorMessage, errorMessageFromBody } from './api-client';
-import { EmptyState, ErrorState } from './ui-states';
+import { EmptyState, ErrorState, showToast } from './ui-states';
 
 interface UnitConversion {
   unitCode: string;
@@ -92,6 +92,8 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
     expectedCostNpr: '',
     conversionUnit: '',
     conversionFactor: '',
+    openingQuantity: '',
+    openingWarehouseCode: 'MAIN',
   });
   const [movementForm, setMovementForm] = useState({
     productId: '',
@@ -176,6 +178,13 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
       setError('The purchase unit matches the base unit. Leave the optional conversion blank or choose a different purchase unit.');
       return;
     }
+    const openingQuantity = productForm.openingQuantity.trim();
+    if (openingQuantity && !/^(?:[1-9][0-9]{0,9})(?:\.[0-9]{1,4})?$|^0\.[0-9]{0,3}[1-9]$/.test(openingQuantity)) {
+      const validationMessage = 'Enter an opening quantity greater than 0, or leave it blank for no stock.';
+      setError(validationMessage);
+      showToast('error', validationMessage);
+      return;
+    }
     if (componentDrafts.some(({ name, quantity, quantityUnknown }) => !name.trim() || (!quantityUnknown && !quantity))) {
       setError('Type a material name for every row, and enter its quantity or tick "Quantity unknown".');
       return;
@@ -225,6 +234,43 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
       setProducts((current) => [...current, product].sort((a, b) => a.name.localeCompare(b.name)));
       setMovementForm((current) => ({ ...current, productId: current.productId || product.id }));
       setDetailProductId(product.id);
+      // Opening stock is posted in the same submit, right after the product
+      // exists, valued at the expected cost. Blank quantity = no stock.
+      // If the movement fails the product stays saved and the movement form
+      // below is prefilled so the owner can record it in one click.
+      let openingStockFailure = '';
+      if (openingQuantity) {
+        const warehouseCode = productForm.openingWarehouseCode.trim() || 'MAIN';
+        try {
+          const movementResponse = await apiRequest('/api/v1/inventory/movements', accessToken, {
+            method: 'POST',
+            body: JSON.stringify({
+              productId: product.id,
+              type: 'opening',
+              quantity: openingQuantity,
+              unitCode: product.base_unit_code,
+              unitCostNpr: productForm.expectedCostNpr,
+              warehouseCode,
+              reference: 'Opening stock',
+              idempotencyKey: crypto.randomUUID(),
+            }),
+          });
+          const movementBody: unknown = await movementResponse.json();
+          if (!movementResponse.ok) throw responseError(movementBody, 'Opening stock could not be recorded.');
+        } catch (movementError) {
+          openingStockFailure = errorMessage(movementError, 'Opening stock could not be recorded.');
+          setMovementForm((current) => ({
+            ...current,
+            productId: product.id,
+            type: 'opening',
+            quantity: openingQuantity,
+            unitCode: product.base_unit_code,
+            unitCostNpr: productForm.expectedCostNpr,
+            warehouseCode,
+            reference: 'Opening stock',
+          }));
+        }
+      }
       let imageUploadFailure = '';
       if (productImage) {
         try {
@@ -243,15 +289,29 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
         expectedCostNpr: '0',
         conversionUnit: '',
         conversionFactor: '',
+        openingQuantity: '',
+        openingWarehouseCode: 'MAIN',
       });
       setProductImage(null);
       setComponentDrafts([]);
+      const openingRecorded = Boolean(openingQuantity) && !openingStockFailure;
+      const successMessage = openingRecorded
+        ? `Product ${product.sku} saved with opening stock ${openingQuantity} ${product.base_unit_code}.`
+        : `Product ${product.sku} saved. Record its opening stock below.`;
       setMessage(imageUploadFailure
         ? `Product ${product.sku} was saved. Open its details to retry the image upload.`
-        : `Product ${product.sku} saved. Record its opening stock below.`);
-      if (imageUploadFailure) {
+        : successMessage);
+      if (openingStockFailure) {
+        const failureMessage = `Product ${product.sku} was saved, but its opening stock could not be recorded: ${openingStockFailure} The form below is filled in — tap Record movement to retry.`;
+        setError(failureMessage);
+        showToast('error', failureMessage);
+      } else if (imageUploadFailure) {
         setError(`Product was saved, but its image could not be uploaded: ${imageUploadFailure}`);
+        showToast('error', `Product ${product.sku} saved, but its image could not be uploaded.`);
+      } else {
+        showToast('success', successMessage);
       }
+      if (openingRecorded) await loadInventory();
     } catch (saveError) {
       setError(errorMessage(saveError, 'Product could not be saved.'));
     } finally {
@@ -357,6 +417,8 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
             <label>Expected cost per base unit (NPR)<input required inputMode="decimal" placeholder="e.g. 45000" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" value={productForm.expectedCostNpr} onChange={(event) => setProductForm({ ...productForm, expectedCostNpr: event.target.value })} /></label>
             <label>Optional purchase unit<CustomSelect aria-label="Optional purchase unit" value={productForm.conversionUnit} placeholder="None — bought in base unit" onChange={(event) => setProductForm({ ...productForm, conversionUnit: event.target.value, conversionFactor: event.target.value ? productForm.conversionFactor : '' })}><option value="">None — bought in base unit</option>{unitOptions.filter((unit) => unit.value !== productForm.baseUnitCode).map((unit) => <option key={unit.value} value={unit.value}>{unit.label}</option>)}</CustomSelect><small className="field-hint">Only if you buy in a different unit, e.g. a box of pieces.</small></label>
 {productForm.conversionUnit && <label>Base units per purchase unit<input aria-label="Base units per purchase unit" inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,6})?" value={productForm.conversionFactor} onChange={(event) => setProductForm({ ...productForm, conversionFactor: event.target.value })} placeholder="e.g. 12 pieces in one box" /><small className="field-hint">How many {productForm.baseUnitCode} are in one {productForm.conversionUnit}?</small></label>}
+            <label>Opening quantity (optional)<input aria-label="Opening quantity" inputMode="decimal" placeholder="e.g. 5 — leave blank for no stock" value={productForm.openingQuantity} onChange={(event) => setProductForm({ ...productForm, openingQuantity: event.target.value })} /><small className="field-hint">How many {productForm.baseUnitCode} you already have in stock. This is your stock quantity — different from the purchase-unit conversion, which only says how many {productForm.baseUnitCode} fit in one purchase unit. Leave blank for no stock; opening stock is valued at the expected cost above.</small></label>
+            {productForm.openingQuantity.trim() && <label>Opening warehouse code<input aria-label="Opening warehouse code" maxLength={40} placeholder="e.g. MAIN" value={productForm.openingWarehouseCode} onChange={(event) => setProductForm({ ...productForm, openingWarehouseCode: event.target.value })} /><small className="field-hint">Where the opening stock is kept. MAIN is your main store/godown.</small></label>}
             <label className="inventory-image-field">Product image (PNG, JPEG, WebP · max 5 MB)<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => {
               const file = event.target.files?.[0] ?? null;
               const validationMessage = file ? validateImage(file) : '';

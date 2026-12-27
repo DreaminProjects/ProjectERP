@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InventoryPage } from './InventoryPage';
+import { ToastHost } from './ui-states';
 
 afterEach(() => {
   cleanup();
@@ -367,5 +368,108 @@ describe('live inventory workspace', () => {
       components: [{ name: 'Imported foam', quantity: null }],
     });
     expect(within(screen.getByRole('dialog')).getByText('Quantity unknown')).toBeInTheDocument();
+  });
+
+  it('posts opening stock in the same submit when opening quantity is entered', async () => {
+    const product = {
+      id: '550e8400-e29b-41d4-a716-446655440040', sku: 'SOF-001', name: 'Sofa',
+      category: 'Furniture', business_type: 'furniture', description: '', image_url: null,
+      base_unit_code: 'piece', sale_price_npr: '65000.00', expected_cost_npr: '45000.00',
+      conversions: [{ unitCode: 'piece', toBaseFactor: '1.000000' }], components: [],
+    };
+    let productCreated = false;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/catalog/products') && init?.method === 'POST') { productCreated = true; return response(product, 201); }
+      if (url.endsWith('/catalog/products')) return response({ products: productCreated ? [product] : [] });
+      if (url.endsWith('/inventory/movements') && init?.method === 'POST') return response({ movement: { id: 'm1' }, duplicate: false }, 201);
+      if (url.endsWith('/inventory/movements')) return response({ movements: [] });
+      if (url.endsWith('/inventory/balances')) return response({ balances: productCreated ? [{ product_id: product.id, warehouse_code: 'MAIN', quantity: '5.0000', inventory_value_npr: '225000.00', average_unit_cost_npr: '45000.000000' }] : [] });
+      return response({ message: 'Unexpected request.' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<><ToastHost /><InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory & materials" /></>);
+    await screen.findByRole('heading', { name: 'Inventory & materials' });
+    expect(screen.getByText(/different from the purchase-unit conversion/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'SOF-001' } });
+    fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Sofa' } });
+    fireEvent.change(screen.getByLabelText('Sale price per base unit (NPR)'), { target: { value: '65000' } });
+    fireEvent.change(screen.getByLabelText('Expected cost per base unit (NPR)'), { target: { value: '45000' } });
+    fireEvent.change(screen.getByLabelText('Opening quantity'), { target: { value: '5' } });
+    expect(screen.getByLabelText('Opening warehouse code')).toHaveValue('MAIN');
+    fireEvent.click(screen.getByRole('button', { name: 'Save product' }));
+
+    expect((await screen.findAllByText('Product SOF-001 saved with opening stock 5 piece.')).length).toBeGreaterThanOrEqual(2); // inline message + toast
+    const movementRequest = fetchMock.mock.calls.find(([input, init]) =>
+      String(input).endsWith('/inventory/movements') && init?.method === 'POST');
+    expect(JSON.parse(String(movementRequest?.[1]?.body))).toMatchObject({
+      productId: product.id, type: 'opening', quantity: '5', unitCode: 'piece',
+      unitCostNpr: '45000', warehouseCode: 'MAIN', reference: 'Opening stock',
+    });
+    await waitFor(() => expect(screen.getByText('5.0000 piece')).toBeInTheDocument());
+  });
+
+  it('blank opening quantity saves the product with no stock movement', async () => {
+    const product = {
+      id: '550e8400-e29b-41d4-a716-446655440041', sku: 'CHR-001', name: 'Chair',
+      category: 'Furniture', business_type: 'furniture', description: '', image_url: null,
+      base_unit_code: 'piece', sale_price_npr: '750.00', expected_cost_npr: '500.00',
+      conversions: [{ unitCode: 'piece', toBaseFactor: '1.000000' }], components: [],
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/catalog/products') && init?.method === 'POST') return response(product, 201);
+      if (url.endsWith('/catalog/products')) return response({ products: [] });
+      if (url.endsWith('/inventory/balances')) return response({ balances: [] });
+      if (url.endsWith('/inventory/movements')) return response({ movements: [] });
+      return response({ message: 'Unexpected request.' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory & materials" />);
+    await screen.findByRole('heading', { name: 'Inventory & materials' });
+    fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'CHR-001' } });
+    fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Chair' } });
+    fireEvent.change(screen.getByLabelText('Sale price per base unit (NPR)'), { target: { value: '750' } });
+    fireEvent.change(screen.getByLabelText('Expected cost per base unit (NPR)'), { target: { value: '500' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save product' }));
+    expect(await screen.findByText('Product CHR-001 saved. Record its opening stock below.')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([input, init]) =>
+      String(input).endsWith('/inventory/movements') && init?.method === 'POST')).toBe(false);
+  });
+
+  it('rejects zero opening quantity and prefills retry when the movement fails', async () => {
+    const product = {
+      id: '550e8400-e29b-41d4-a716-446655440042', sku: 'BED-001', name: 'Bed',
+      category: 'Furniture', business_type: 'furniture', description: '', image_url: null,
+      base_unit_code: 'piece', sale_price_npr: '30000.00', expected_cost_npr: '20000.00',
+      conversions: [{ unitCode: 'piece', toBaseFactor: '1.000000' }], components: [],
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/catalog/products') && init?.method === 'POST') return response(product, 201);
+      if (url.endsWith('/catalog/products')) return response({ products: [] });
+      if (url.endsWith('/inventory/movements') && init?.method === 'POST') return response({ message: 'Inventory unavailable.' }, 503);
+      if (url.endsWith('/inventory/balances')) return response({ balances: [] });
+      if (url.endsWith('/inventory/movements')) return response({ movements: [] });
+      return response({ message: 'Unexpected request.' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<><ToastHost /><InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory & materials" /></>);
+    await screen.findByRole('heading', { name: 'Inventory & materials' });
+    fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'BED-001' } });
+    fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Bed' } });
+    fireEvent.change(screen.getByLabelText('Sale price per base unit (NPR)'), { target: { value: '30000' } });
+    fireEvent.change(screen.getByLabelText('Expected cost per base unit (NPR)'), { target: { value: '20000' } });
+    fireEvent.change(screen.getByLabelText('Opening quantity'), { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save product' }));
+    expect((await screen.findAllByText('Enter an opening quantity greater than 0, or leave it blank for no stock.')).length).toBeGreaterThanOrEqual(2); // inline error + toast
+    expect(fetchMock.mock.calls.some(([input, init]) =>
+      String(input).endsWith('/catalog/products') && init?.method === 'POST')).toBe(false);
+
+    fireEvent.change(screen.getByLabelText('Opening quantity'), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save product' }));
+    expect((await screen.findAllByText(/opening stock could not be recorded/)).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByLabelText('Quantity')).toHaveValue('3');
+    expect(screen.getByLabelText('Warehouse code')).toHaveValue('MAIN');
   });
 });
