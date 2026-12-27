@@ -4,7 +4,6 @@ import {
   ArrowRight,
   Boxes,
   CalendarCheck2,
-  ChartColumn,
   ClipboardList,
   Check,
   CircleHelp,
@@ -13,7 +12,6 @@ import {
   Gauge,
   Hammer,
   HandCoins,
-  Landmark,
   LayoutDashboard,
   LockKeyhole,
   LogOut,
@@ -22,7 +20,6 @@ import {
   PackageSearch,
   ReceiptText,
   Search,
-  Settings,
   ShieldCheck,
   Store,
   Truck,
@@ -99,8 +96,6 @@ const navigationGroups: {
       { id: 'workflow', label: 'Custom orders & workshop', icon: Hammer },
       { id: 'orders', label: 'Orders & quotes', icon: FileSpreadsheet },
       { id: 'adjustments', label: 'Returns & adjustments', icon: Undo2 },
-      { id: 'reports', label: 'Reports & insights', icon: ChartColumn },
-      { id: 'compliance', label: 'IRD sync (not connected)', icon: Landmark },
     ],
   },
 ];
@@ -425,7 +420,7 @@ export function App() {
                     key={item.id}
                     onClick={() => navigateTo(item.id)}
                   >
-                    <Icon size={22} strokeWidth={2.4} />
+                    <Icon size={26} strokeWidth={2.6} />
                     <span>{label}</span>
                   </button>
                 );
@@ -435,7 +430,6 @@ export function App() {
         </nav>
 
         <div className="sidebar-bottom">
-          {user.role === 'owner' && <button className="nav-item" type="button" onClick={() => navigateTo('settings')}><Settings size={20} strokeWidth={2.4} /><span>Settings</span></button>}
           <div className="security-note"><ShieldCheck size={16} /><span>Secure workspace</span></div>
           <button className="profile-button" type="button" onClick={() => void handleLogout()}>
             <span className="avatar">{initials(user.displayName)}</span>

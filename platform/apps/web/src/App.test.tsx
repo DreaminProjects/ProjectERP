@@ -135,21 +135,17 @@ describe('industry dashboard review', () => {
       ['Employees & attendance', 'Employees & attendance'],
       ['Payments due', 'Payments due'],
       ['Accounting & cashbook', 'Accounting & cashbook'],
-      ['Reports & insights', 'Reports & insights'],
-      ['IRD sync (not connected)', 'IRD & sync center'],
     ];
     const navigation = screen.getByRole('navigation', { name: 'Main navigation' });
     // Krishna-approved ranking 2026-12-27, exact order.
     const navLabels = within(navigation).getAllByRole('button').map((b) => b.textContent?.trim()).filter(Boolean);
-    expect(navLabels.slice(0, 13)).toEqual(['Overview','Sales & invoices','Customers & credit','Inventory & materials','Purchases & suppliers','Payments due','Accounting & cashbook','Employees & attendance','Custom orders & workshop','Orders & quotes','Returns & adjustments','Reports & insights','IRD sync (not connected)']);
+    expect(navLabels).toEqual(['Overview','Sales & invoices','Customers & credit','Inventory & materials','Purchases & suppliers','Payments due','Accounting & cashbook','Employees & attendance','Custom orders & workshop','Orders & quotes','Returns & adjustments']);
+    expect(screen.queryByRole('button', { name: /Reports & insights|IRD sync|Settings/ })).not.toBeInTheDocument();
     for (const [navigationLabel, heading] of pages) {
       fireEvent.click(within(navigation).getByRole('button', { name: navigationLabel }));
       expect((await screen.findAllByRole('heading', { name: heading })).length).toBeGreaterThan(0);
       if (navigationLabel === 'Accounting & cashbook') {
         expect(await screen.findByRole('heading', { name: 'Record cashbook income or expense' })).toBeInTheDocument();
-      }
-      if (navigationLabel === 'Reports & insights') {
-        expect(await screen.findByRole('heading', { name: 'Current operational summary' })).toBeInTheDocument();
       }
     }
 
@@ -165,8 +161,10 @@ describe('industry dashboard review', () => {
 
     expect(within(navigation).queryByRole('button', { name: /Feature review|Settings/ })).not.toBeInTheDocument();
     expect(within(navigation).queryByText('MANAGE')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    window.location.hash = '#/settings'; fireEvent(window, new HashChangeEvent('hashchange'));
     expect((await screen.findAllByRole('heading', { name: 'Workspace settings' })).length).toBeGreaterThan(0);
+    window.location.hash = '#/reports'; fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(await screen.findByRole('heading', { name: 'Current operational summary' })).toBeInTheDocument();
     window.location.hash = '#/review'; fireEvent(window, new HashChangeEvent('hashchange'));
     expect(await screen.findByRole('heading', { name: 'Which features should we build?' })).toBeInTheDocument();
   });
