@@ -3,7 +3,7 @@ import { Boxes, Plus, RotateCw, Warehouse } from 'lucide-react';
 import type { BusinessType } from './dashboard-data';
 import { CustomSelect } from './controls';
 import { unitOptions } from './units';
-import { CategorySelect, productTypeLabel, productTypeOptions, type ProductType } from './categories';
+import { CategorySelect, normalizeProductType, productTypeLabel, productTypeOptions, type ProductType } from './categories';
 import { EquipmentSection } from './EquipmentSection';
 import { apiRequest, errorMessage, errorMessageFromBody } from './api-client';
 import { EmptyState, ErrorState, showToast } from './ui-states';
@@ -429,12 +429,12 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
 
       <div className="live-inventory-forms">
         <form className="live-form-card panel" onSubmit={(event) => void createProduct(event)}>
-          <div className="live-form-heading"><span className="metric-icon metric-icon-stock"><Plus size={18} /></span><div><h2>Add product</h2><p>The base unit is included automatically. Add a different purchase unit only when its conversion differs.</p></div></div>
+          <div className="live-form-heading"><span className="metric-icon metric-icon-stock"><Plus size={18} /></span><div><h2>Add product</h2></div></div>
           <div className="live-form-grid">
             <label>SKU<input required maxLength={64} placeholder="e.g. SOF-001" value={productForm.sku} onChange={(event) => setProductForm({ ...productForm, sku: event.target.value })} /></label>
             <label>Product name<input required maxLength={160} placeholder="e.g. Sofa 4 seated pink" value={productForm.name} onChange={(event) => setProductForm({ ...productForm, name: event.target.value })} /></label>
             <CategorySelect value={productForm.category} existingCategories={products.map((product) => product.category)} onChange={(category) => setProductForm({ ...productForm, category })} />
-            <label>Product type<CustomSelect required aria-label="Product type" value={productForm.productType} onChange={(event) => setProductForm({ ...productForm, productType: event.target.value as ProductType })}>{productTypeOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</CustomSelect><small className="field-hint">Raw/consumable never sold.</small></label>
+            <label>Product type<CustomSelect required aria-label="Product type" value={productForm.productType} onChange={(event) => setProductForm({ ...productForm, productType: event.target.value as ProductType })}>{productTypeOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</CustomSelect><small className="field-hint">Raw material never sold.</small></label>
             <label className="inventory-description-field">Description<textarea maxLength={2000} rows={3} value={productForm.description} onChange={(event) => setProductForm({ ...productForm, description: event.target.value })} placeholder="Details that help staff identify the exact item" /></label>
             <label>Base unit code<CustomSelect required aria-label="Base unit code" value={productForm.baseUnitCode} placeholder="Select unit, e.g. Piece" onChange={(event) => setProductForm({ ...productForm, baseUnitCode: event.target.value })}>{unitOptions.map((unit) => <option key={unit.value} value={unit.value}>{unit.label}</option>)}</CustomSelect><small className="field-hint">Counted/sold unit.</small></label>
             <label>Sale price per base unit (NPR)<input required inputMode="decimal" placeholder="e.g. 65000" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" value={productForm.salePriceNpr} onChange={(event) => setProductForm({ ...productForm, salePriceNpr: event.target.value })} /></label>
@@ -458,8 +458,8 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
           </div>
           {imagePreviewUrl && <div className="inventory-image-preview"><img src={imagePreviewUrl} alt="Selected product preview" /><span>Image preview · saved with the product</span></div>}
           <div className="inventory-materials-editor">
-            <div className="inventory-materials-heading"><div><h3>Materials / components</h3><p>Type each material name — catalog items are linked automatically when the name matches. Tick "Quantity unknown" when the amount is not known, e.g. imported or homemade products.</p></div><button className="secondary-action" type="button" onClick={() => setComponentDrafts((current) => [...current, { name: '', quantity: '', quantityUnknown: false }])}>Add material</button></div>
-            {componentDrafts.length === 0 && <p className="inventory-no-materials">No composition added. You can add materials such as timber, fittings, tile adhesive, or marble slabs — or leave this empty.</p>}
+            <div className="inventory-materials-heading"><div><h3>Materials / components</h3></div><button className="secondary-action" type="button" onClick={() => setComponentDrafts((current) => [...current, { name: '', quantity: '', quantityUnknown: false }])}>Add material</button></div>
+            
             {componentDrafts.map((component, index) => (
               <div className="inventory-material-row" key={`component-${index}`}>
                 <label>Material<input required maxLength={160} list="material-suggestions" value={component.name} onChange={(event) => setComponentDrafts((current) => current.map((item, row) => row === index ? { ...item, name: event.target.value } : item))} placeholder="e.g. Teak wood, foam, fabric" /></label>
@@ -474,7 +474,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
         </form>
 
         <form className="live-form-card panel" onSubmit={(event) => void createMovement(event)}>
-          <div className="live-form-heading"><span className="metric-icon metric-icon-sales"><RotateCw size={18} /></span><div><h2>Record stock movement</h2><p>Weighted-average valuation; movements that cause negative stock are blocked.</p></div></div>
+          <div className="live-form-heading"><span className="metric-icon metric-icon-sales"><RotateCw size={18} /></span><div><h2>Record stock movement</h2></div></div>
           <div className="live-form-grid">
             <label>Product<CustomSelect required value={movementForm.productId} onChange={(event) => setMovementForm({ ...movementForm, productId: event.target.value, unitCode: '' })}><option value="">Select a product</option>{products.map((product) => <option key={product.id} value={product.id}>{product.sku} · {product.name}</option>)}</CustomSelect></label>
             <label>Movement<CustomSelect value={movementForm.type} onChange={(event) => setMovementForm({ ...movementForm, type: event.target.value as MovementType })}>{movementOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</CustomSelect></label>
@@ -495,7 +495,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
 
       <section className="inventory-products panel" aria-label="Product catalog">
         <div className="preview-table-toolbar">
-          <div className="preview-table-title"><h2>Product catalog</h2><p>Search products and open a record to review its image, pricing, units, and materials.</p></div>
+          <div className="preview-table-title"><h2>Product catalog</h2></div>
           <span className="live-record-pill"><Boxes size={14} /> {loading ? 'Loading…' : `${products.length} products`}</span>
         </div>
         <label className="inventory-product-search">Search catalog<input value={productSearch} onChange={(event) => setProductSearch(event.target.value)} placeholder="Search by SKU, product, or category" /></label>
@@ -522,7 +522,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
 
       <section className="preview-table-panel panel" aria-label="Live stock balances">
         <div className="preview-table-toolbar">
-          <div className="preview-table-title"><h2>Stock balances</h2><p>Tenant-scoped records · quantities shown in each product’s base unit</p></div>
+          <div className="preview-table-title"><h2>Stock balances</h2></div>
           <span className="live-record-pill"><Warehouse size={14} /> {loading ? 'Loading…' : `${visibleBalances.length} balances`}</span>
         </div>
         <div className="preview-table-scroll">
@@ -732,7 +732,7 @@ function parseProduct(value: unknown): Product {
     sku: value.sku,
     name: value.name,
     category: value.category,
-    product_type: ('product_type' in value && (value.product_type === 'raw_material' || value.product_type === 'consumable')) ? value.product_type : 'finished_good',
+    product_type: normalizeProductType('product_type' in value ? value.product_type : undefined),
     description,
     image_url: imageUrl,
     components,
