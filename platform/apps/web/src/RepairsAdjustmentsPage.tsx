@@ -453,15 +453,15 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
               </label>
               <label>
                 Warehouse (for spare parts)
-                <input required maxLength={40} value={warehouseCode} onChange={(event) => setWarehouseCode(event.target.value)} />
+                <input placeholder="e.g. MAIN" required maxLength={40} value={warehouseCode} onChange={(event) => setWarehouseCode(event.target.value)} />
               </label>
               <label>
                 Labor / service charge (NPR)
-                <input required inputMode="decimal" value={laborChargeNpr} onChange={(event) => setLaborChargeNpr(event.target.value)} />
+                <input placeholder="e.g. 5000" required inputMode="decimal" value={laborChargeNpr} onChange={(event) => setLaborChargeNpr(event.target.value)} />
               </label>
               <label>
                 Paid now (NPR)
-                <input required inputMode="decimal" value={paidNpr} onChange={(event) => setPaidNpr(event.target.value)} />
+                <input placeholder="e.g. 65000" required inputMode="decimal" value={paidNpr} onChange={(event) => setPaidNpr(event.target.value)} />
               </label>
               <label>
                 Promised completion date
@@ -503,19 +503,19 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
                   </label>
                   <label>
                     Part name
-                    <input required maxLength={160} value={part.partName} onChange={(event) => updatePartLine(index, { partName: event.target.value })} />
+                    <input placeholder="e.g. Hinge" required maxLength={160} value={part.partName} onChange={(event) => updatePartLine(index, { partName: event.target.value })} />
                   </label>
                   <label>
                     Qty
-                    <input required inputMode="decimal" value={part.quantity} onChange={(event) => updatePartLine(index, { quantity: event.target.value })} />
+                    <input placeholder="e.g. 5" required inputMode="decimal" value={part.quantity} onChange={(event) => updatePartLine(index, { quantity: event.target.value })} />
                   </label>
                   <label>
                     Unit
-                    <input required maxLength={16} value={part.unitCode} onChange={(event) => updatePartLine(index, { unitCode: event.target.value })} />
+                    <input placeholder="e.g. piece" required maxLength={16} value={part.unitCode} onChange={(event) => updatePartLine(index, { unitCode: event.target.value })} />
                   </label>
                   <label>
                     Unit cost (NPR)
-                    <input required inputMode="decimal" value={part.unitCostNpr} onChange={(event) => updatePartLine(index, { unitCostNpr: event.target.value })} />
+                    <input placeholder="e.g. 65000" required inputMode="decimal" value={part.unitCostNpr} onChange={(event) => updatePartLine(index, { unitCostNpr: event.target.value })} />
                   </label>
                   <button
                     type="button"
@@ -708,7 +708,7 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
               </label>
               <label>
                 Quantity
-                <input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,4})?" value={adjQuantity} onChange={(event) => setAdjQuantity(event.target.value)} />
+                <input placeholder="e.g. 5" required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,4})?" value={adjQuantity} onChange={(event) => setAdjQuantity(event.target.value)} />
               </label>
               <label>
                 Unit
@@ -721,12 +721,12 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
               {selectedReasonMeta.incoming && (
                 <label>
                   Return / restock unit cost (NPR)
-                  <input required inputMode="decimal" value={adjUnitCostNpr} onChange={(event) => setAdjUnitCostNpr(event.target.value)} />
+                  <input placeholder="e.g. 65000" required inputMode="decimal" value={adjUnitCostNpr} onChange={(event) => setAdjUnitCostNpr(event.target.value)} />
                 </label>
               )}
               <label>
                 Warehouse
-                <input required maxLength={40} value={adjWarehouseCode} onChange={(event) => setAdjWarehouseCode(event.target.value)} />
+                <input placeholder="e.g. MAIN" required maxLength={40} value={adjWarehouseCode} onChange={(event) => setAdjWarehouseCode(event.target.value)} />
               </label>
               {(adjReason === 'customer_return' || adjReason === 'supplier_return') && (
                 <>
@@ -741,7 +741,7 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
                   </label>
                   <label>
                     Balance credit reduction (NPR)
-                    <input inputMode="decimal" value={adjCreditNpr} onChange={(event) => setAdjCreditNpr(event.target.value)} disabled={!adjPartyId} />
+                    <input placeholder="e.g. 65000" inputMode="decimal" value={adjCreditNpr} onChange={(event) => setAdjCreditNpr(event.target.value)} disabled={!adjPartyId} />
                   </label>
                 </>
               )}

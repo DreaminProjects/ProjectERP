@@ -208,10 +208,10 @@ export function TilesLotBreakagePanel({ accessToken }: { accessToken: string }) 
               <input value={dimensions} onChange={(e) => setDimensions(e.target.value)} placeholder="e.g. 9ft x 5ft" />
             </label>
             <label>Warehouse
-              <input value={warehouseCode} onChange={(e) => setWarehouseCode(e.target.value)} required />
+              <input placeholder="e.g. MAIN" value={warehouseCode} onChange={(e) => setWarehouseCode(e.target.value)} required />
             </label>
             <label>Available quantity
-              <input type="number" min="0.0001" step="any" value={qty} onChange={(e) => setQty(e.target.value)} required />
+              <input placeholder="e.g. 5" type="number" min="0.0001" step="any" value={qty} onChange={(e) => setQty(e.target.value)} required />
             </label>
             <label>Unit
               <input value={unitCode} onChange={(e) => setUnitCode(e.target.value)} placeholder="box / slab / set" required />
@@ -243,15 +243,15 @@ export function TilesLotBreakagePanel({ accessToken }: { accessToken: string }) 
             </label>
             {!breakLotId && (
               <label>Product / item name
-                <input value={breakProduct} onChange={(e) => setBreakProduct(e.target.value)} required />
+                <input placeholder="e.g. Sofa 4 seated pink" value={breakProduct} onChange={(e) => setBreakProduct(e.target.value)} required />
               </label>
             )}
             <label>Quantity broken
-              <input type="number" min="0.0001" step="any" value={breakQty} onChange={(e) => setBreakQty(e.target.value)} required />
+              <input placeholder="e.g. 5" type="number" min="0.0001" step="any" value={breakQty} onChange={(e) => setBreakQty(e.target.value)} required />
             </label>
             {!breakLotId && (
               <label>Unit
-                <input value={breakUnit} onChange={(e) => setBreakUnit(e.target.value)} required />
+                <input placeholder="e.g. piece" value={breakUnit} onChange={(e) => setBreakUnit(e.target.value)} required />
               </label>
             )}
             <label>Reason
@@ -265,7 +265,7 @@ export function TilesLotBreakagePanel({ accessToken }: { accessToken: string }) 
               </CustomSelect>
             </label>
             <label>Estimated loss (NPR)
-              <input type="number" min="0" step="0.01" value={breakLoss} onChange={(e) => setBreakLoss(e.target.value)} />
+              <input placeholder="e.g. 65000" type="number" min="0" step="0.01" value={breakLoss} onChange={(e) => setBreakLoss(e.target.value)} />
             </label>
           </div>
           <label className="erp-full-field">Notes

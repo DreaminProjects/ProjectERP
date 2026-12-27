@@ -481,10 +481,10 @@ export function ErpDocumentsPage({
             </div>
             <div className="live-form-grid">
               <label>From warehouse
-                <input value={fromWarehouse} onChange={(e) => setFromWarehouse(e.target.value)} required />
+                <input placeholder="e.g. MAIN" value={fromWarehouse} onChange={(e) => setFromWarehouse(e.target.value)} required />
               </label>
               <label>To warehouse
-                <input value={toWarehouse} onChange={(e) => setToWarehouse(e.target.value)} required />
+                <input placeholder="e.g. MAIN" value={toWarehouse} onChange={(e) => setToWarehouse(e.target.value)} required />
               </label>
               <label>Product
                 <CustomSelect value={transferProductId} onChange={(e) => setTransferProductId(e.target.value)} required>
@@ -495,7 +495,7 @@ export function ErpDocumentsPage({
                 </CustomSelect>
               </label>
               <label>Quantity
-                <input id="transfer-qty" inputMode="decimal" value={transferQty} aria-invalid={transferQtyError ? true : undefined} aria-describedby={transferQtyError ? 'transfer-qty-error' : undefined} onChange={(e) => { setTransferQty(e.target.value); setTransferQtyError(''); }} />
+                <input placeholder="e.g. 5" id="transfer-qty" inputMode="decimal" value={transferQty} aria-invalid={transferQtyError ? true : undefined} aria-describedby={transferQtyError ? 'transfer-qty-error' : undefined} onChange={(e) => { setTransferQty(e.target.value); setTransferQtyError(''); }} />
                 <FieldError id="transfer-qty-error">{transferQtyError}</FieldError>
               </label>
             </div>
@@ -583,7 +583,7 @@ export function ErpDocumentsPage({
                   <input value={partyName} onChange={(e) => setPartyName(e.target.value)} placeholder="Leave blank if selected above" />
                 </label>
                 <label>Warehouse
-                  <input value={warehouseCode} onChange={(e) => setWarehouseCode(e.target.value)} required />
+                  <input placeholder="e.g. MAIN" value={warehouseCode} onChange={(e) => setWarehouseCode(e.target.value)} required />
                 </label>
                 <label>External reference
                   <input value={externalRef} onChange={(e) => setExternalRef(e.target.value)} placeholder="PO / site / quote ref" />
@@ -662,7 +662,7 @@ export function ErpDocumentsPage({
               <div className="erp-totals-row">
                 <div className="erp-totals-controls">
                   <label>Document discount (NPR)
-                    <input type="number" min="0" step="0.01" value={discountNpr} onChange={(e) => setDiscountNpr(e.target.value)} />
+                    <input placeholder="e.g. 65000" type="number" min="0" step="0.01" value={discountNpr} onChange={(e) => setDiscountNpr(e.target.value)} />
                   </label>
                   <label className="checkbox-inline">
                     <input type="checkbox" checked={vatEnabled} onChange={(e) => setVatEnabled(e.target.checked)} />

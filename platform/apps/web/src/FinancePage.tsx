@@ -105,9 +105,9 @@ export function FinancePage({ accessToken, page }: { accessToken: string; page: 
         <h2>Record cashbook income or expense</h2><div className="live-form-grid">
           <label>Direction<CustomSelect name="direction"><option value="in">Cash in</option><option value="out">Cash out</option></CustomSelect></label>
           <label>Category<input name="category" required maxLength={80} placeholder="e.g. delivery expense" /></label>
-          <label>Amount (NPR)<input name="amountNpr" required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
+          <label>Amount (NPR)<input placeholder="e.g. 65000" name="amountNpr" required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
           <label>Date<DateField name="entryDate" required defaultValue={todayIso()} /></label>
-          <label>Reference<input name="reference" maxLength={120} /></label>
+          <label>Reference<input placeholder="e.g. BILL-1024 or note" name="reference" maxLength={120} /></label>
         </div><button className="primary-action" disabled={saving}>{saving ? 'Saving…' : 'Save cashbook entry'}</button>
       </form>
       <section className="preview-table-panel panel"><h2>Cashbook</h2><div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Date</th><th>Type</th><th>Category</th><th>Amount</th><th>Reference</th><th>Source</th></tr></thead><tbody>

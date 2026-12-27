@@ -213,9 +213,9 @@ export function MarketingSite() {
                   <strong>Tile box calculator</strong>
                   <p>Enter the floor area and one box coverage. We add 10% for cutting and wastage.</p>
                   <label>Floor area (sq. ft)<span className="ledger-hint">Numbers only, e.g. 240</span>
-                    <input inputMode="decimal" value={tileArea} onChange={(e) => setTileArea(e.target.value)} /></label>
+                    <input placeholder="e.g. 120" inputMode="decimal" value={tileArea} onChange={(e) => setTileArea(e.target.value)} /></label>
                   <label>Coverage per box (sq. ft)<span className="ledger-hint">Printed on the box, e.g. 16</span>
-                    <input inputMode="decimal" value={tileCoverage} onChange={(e) => setTileCoverage(e.target.value)} /></label>
+                    <input placeholder="e.g. 16" inputMode="decimal" value={tileCoverage} onChange={(e) => setTileCoverage(e.target.value)} /></label>
                   <p className="ledger-calc-result" role="status">
                     {tileBoxes === null ? 'Enter valid numbers to calculate boxes.' : `You need about ${tileBoxes} boxes (including 10% wastage).`}
                   </p>

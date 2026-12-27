@@ -521,35 +521,35 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
           </label>
           <label>
             Quantity (units)
-            <input type="number" min={1} max={500} step={1} required value={quantity} onChange={(event) => setQuantity(event.target.value)} />
+            <input placeholder="e.g. 5" type="number" min={1} max={500} step={1} required value={quantity} onChange={(event) => setQuantity(event.target.value)} />
           </label>
           <label>
             Length (ft)
-            <input type="number" min={0.01} step="0.01" inputMode="decimal" value={lengthFt} onChange={(event) => setLengthFt(event.target.value)} />
+            <input placeholder="e.g. 5" type="number" min={0.01} step="0.01" inputMode="decimal" value={lengthFt} onChange={(event) => setLengthFt(event.target.value)} />
           </label>
           <label>
             Width / Depth (ft)
-            <input type="number" min={0.01} step="0.01" inputMode="decimal" value={widthFt} onChange={(event) => setWidthFt(event.target.value)} />
+            <input placeholder="e.g. 10" type="number" min={0.01} step="0.01" inputMode="decimal" value={widthFt} onChange={(event) => setWidthFt(event.target.value)} />
           </label>
           <label>
             Height (ft)
-            <input type="number" min={0.01} step="0.01" inputMode="decimal" value={heightFt} onChange={(event) => setHeightFt(event.target.value)} />
+            <input placeholder="e.g. 65000" type="number" min={0.01} step="0.01" inputMode="decimal" value={heightFt} onChange={(event) => setHeightFt(event.target.value)} />
           </label>
           <label>
             Cutting wastage (%)
-            <input type="number" min={0} max={50} value={wastagePercent} onChange={(event) => setWastagePercent(event.target.value)} />
+            <input placeholder="e.g. 65000" type="number" min={0} max={50} value={wastagePercent} onChange={(event) => setWastagePercent(event.target.value)} />
           </label>
           <label>
             Warehouse
-            <input required maxLength={40} value={warehouseCode} onChange={(event) => setWarehouseCode(event.target.value)} />
+            <input placeholder="e.g. MAIN" required maxLength={40} value={warehouseCode} onChange={(event) => setWarehouseCode(event.target.value)} />
           </label>
           <label>
             Quoted price (NPR)
-            <input type="number" min="0" step="0.01" required inputMode="decimal" value={quotedPriceNpr} onChange={(event) => setQuotedPriceNpr(event.target.value)} />
+            <input placeholder="e.g. 65000" type="number" min="0" step="0.01" required inputMode="decimal" value={quotedPriceNpr} onChange={(event) => setQuotedPriceNpr(event.target.value)} />
           </label>
           <label>
             Customer deposit (NPR)
-            <input type="number" min="0" step="0.01" required inputMode="decimal" value={depositNpr} onChange={(event) => setDepositNpr(event.target.value)} />
+            <input placeholder="e.g. 65000" type="number" min="0" step="0.01" required inputMode="decimal" value={depositNpr} onChange={(event) => setDepositNpr(event.target.value)} />
           </label>
           <label>
             Assigned artisan / team
@@ -640,11 +640,11 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
               </label>
               <label>
                 Qty needed
-                <input required inputMode="decimal" value={line.requiredQuantity} onChange={(event) => updateMaterial(index, { requiredQuantity: event.target.value })} />
+                <input placeholder="e.g. 5" required inputMode="decimal" value={line.requiredQuantity} onChange={(event) => updateMaterial(index, { requiredQuantity: event.target.value })} />
               </label>
               <label>
                 Unit
-                <input required maxLength={16} value={line.unitCode} onChange={(event) => updateMaterial(index, { unitCode: event.target.value })} />
+                <input placeholder="e.g. 5" required maxLength={16} value={line.unitCode} onChange={(event) => updateMaterial(index, { unitCode: event.target.value })} />
               </label>
               <label>
                 Est. unit cost (NPR)
