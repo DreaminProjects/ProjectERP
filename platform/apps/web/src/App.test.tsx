@@ -126,12 +126,12 @@ describe('industry dashboard review', () => {
     await screen.findByRole('heading', { name: 'Furniture store' });
 
     const pages = [
-      ['Sales & invoices', 'Sales receipts'],
+      ['Sales & invoices', 'Sales & invoices'],
       ['Inventory & materials', 'Inventory & materials'],
       ['Custom orders & workshop', 'Custom orders & workshop'],
       ['Returns & adjustments', 'Returns & adjustments'],
       ['Customers & credit', 'Customers & balances'],
-      ['Purchases & suppliers', 'Purchase receiving & suppliers'],
+      ['Purchases & suppliers', 'Purchases & suppliers'],
       ['Employees & attendance', 'Employees & attendance'],
       ['Payments due', 'Payments due'],
       ['Accounting & cashbook', 'Accounting & cashbook'],
@@ -140,6 +140,9 @@ describe('industry dashboard review', () => {
       ['Settings (read-only)', 'Workspace settings'],
     ];
     const navigation = screen.getByRole('navigation', { name: 'Main navigation' });
+    // Krishna-approved ranking 2026-12-27, exact order.
+    const navLabels = within(navigation).getAllByRole('button').map((b) => b.textContent?.trim()).filter(Boolean);
+    expect(navLabels.slice(0, 13)).toEqual(['Overview','Sales & invoices','Customers & credit','Inventory & materials','Purchases & suppliers','Payments due','Accounting & cashbook','Employees & attendance','Custom orders & workshop','Orders & quotes','Returns & adjustments','Reports & insights','IRD sync (not connected)']);
     for (const [navigationLabel, heading] of pages) {
       fireEvent.click(within(navigation).getByRole('button', { name: navigationLabel }));
       expect((await screen.findAllByRole('heading', { name: heading })).length).toBeGreaterThan(0);

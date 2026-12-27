@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BriefcaseBusiness, Eye, Plus, ReceiptText, Trash2, X } from 'lucide-react';
+import { BriefcaseBusiness, Download, Eye, Plus, Printer, ReceiptText, Trash2, X } from 'lucide-react';
+import { ReceiptDocument } from './ReceiptDocument';
 import { PartySelectorWithCreate, type InlineNewParty, type PartyOption } from './PartySelectorWithCreate';
 import { CustomSelect, DateField, todayIso } from './controls';
 import { unitOptions } from './units';
@@ -105,9 +106,10 @@ interface Props {
   accessToken: string;
   mode: Mode;
   title: string;
+  businessName?: string;
 }
 
-export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
+export function BusinessTransactionsPage({ accessToken, mode, title, businessName = 'Your business' }: Props) {
   const isDocument = mode === 'purchase' || mode === 'sale';
   const partyType = mode === 'purchase' || mode === 'supplier' ? 'supplier' : 'customer';
   const [products, setProducts] = useState<Product[]>([]);
@@ -531,17 +533,17 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
                       updateLine(index, { productId: event.target.value });
                       setProductSearch((current) => ({ ...current, [index]: '' }));
                     }}><option value="">Select product</option>{matchingProducts.map((item) => <option key={item.id} value={item.id}>{item.sku} · {item.name}{mode === 'sale' ? ` · Available ${availableStock(item.id)} ${item.base_unit_code}` : ''}</option>)}</CustomSelect><FieldError id={`txn-line-${index}-product-error`}>{fieldErrors.lines[`${index}.product`]}</FieldError></label>
-                    {mode === 'purchase' && (
+                    {(
                       <button
                         type="button"
-                        className="secondary-action product-create-trigger"
+                        className="product-create-link"
                         aria-expanded={quickProductLine === index}
                         aria-label={quickProductLine === index ? 'Close new product form' : 'Create new product'}
                         disabled={quickProductSaving}
                         onClick={() => quickProductLine === index ? closeQuickProduct() : openQuickProduct(index)}
                       >
                         {quickProductLine === index ? <X size={14} /> : <Plus size={14} />}
-                        {quickProductLine === index ? 'Close product form' : 'Create new product'}
+                        {quickProductLine === index ? 'Close' : '+ New product'}
                       </button>
                     )}
                   </div>
@@ -551,12 +553,12 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
                   <output className="transaction-line-total" aria-label={`Line total for item ${index + 1}`}>Line total<br /><strong>{formatNprCents(lineTotalCents(line))}</strong></output>
                   <button className="remove-line" type="button" aria-label={`Remove item ${index + 1}`} disabled={lines.length === 1 || savingQuickProduct} onClick={() => setLines((current) => current.filter((_, lineIndex) => lineIndex !== index))}><Trash2 size={16} /></button>
                 </div>
-                {mode === 'purchase' && quickProductLine === index && (
-                  <div className="product-quick-create" role="group" aria-label="Create product for this purchase">
+                {quickProductLine === index && (
+                  <div className="product-quick-create" role="group" aria-label="Create product for this document">
                     <div className="product-quick-create-heading">
                       <div>
                         <h4>New catalog product</h4>
-                        <p>Creates the product and selects it for this receipt. Stock is added when you receive the purchase.</p>
+                        <p>Quick-create only — full product setup lives in Inventory &amp; materials. Stock is added when you receive a purchase; for a sale, add opening stock in Inventory first.</p>
                       </div>
                       <button type="button" className="row-action" aria-label="Close product form" disabled={savingQuickProduct} onClick={closeQuickProduct}><X size={14} /></button>
                     </div>
@@ -621,25 +623,27 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
             </div>
             <button type="button" className="row-action" aria-label="Close receipt breakdown" onClick={() => setSelectedDetail(null)}><X size={15} /></button>
           </div>
-          <div className="preview-table-scroll">
-            <table className="preview-table">
-              <thead><tr><th>Product</th><th>Qty</th><th>Unit</th><th>Unit price</th><th>Line total</th></tr></thead>
-              <tbody>
-                {selectedDetail.lines.map((line) => {
-                  const prod = products.find((p) => p.id === line.product_id);
-                  return (
-                    <tr key={line.id}>
-                      <td><strong className="record-primary">{prod ? `${prod.sku} · ${prod.name}` : line.product_id}</strong></td>
-                      <td>{line.quantity}</td>
-                      <td>{line.unit_code}</td>
-                      <td>{formatNpr(line.unit_price_npr)}</td>
-                      <td>{formatNpr(line.line_total_npr)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <div className="receipt-actions">
+            <button type="button" className="secondary-action" onClick={() => window.print()}><Printer size={14} /> Print</button>
+            <button type="button" className="primary-action" onClick={() => window.print()}><Download size={14} /> Download PDF</button>
           </div>
+          <ReceiptDocument data={{
+            kind: selectedDetail.transaction_type,
+            businessName,
+            invoiceNo: selectedDetail.reference || selectedDetail.id.slice(0, 8),
+            dateIso: selectedDetail.created_at,
+            partyName: selectedDetail.party_name,
+            partyPhone: selectedDetail.party_phone,
+            partyEmail: selectedDetail.party_email,
+            warehouseCode: selectedDetail.warehouse_code,
+            totalNpr: selectedDetail.total_npr,
+            paidNpr: selectedDetail.paid_npr,
+            balanceNpr: selectedDetail.balance_npr,
+            lines: selectedDetail.lines.map((line) => {
+              const prod = products.find((item) => item.id === line.product_id);
+              return { sku: prod?.sku ?? '—', name: prod?.name ?? line.product_id, quantity: line.quantity, unitCode: line.unit_code, unitPriceNpr: line.unit_price_npr, lineTotalNpr: line.line_total_npr };
+            }),
+          }} />
         </section>
       )}
       {isDocument && <section className="live-form-card panel">
