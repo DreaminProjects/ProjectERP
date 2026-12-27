@@ -42,6 +42,8 @@ interface NewPartyInput {
   name: string;
   phone: string;
   email: string;
+  pan: string;
+  address: string;
 }
 
 interface TransactionInput {
@@ -292,10 +294,14 @@ export class InventoryController {
       throw new ForbiddenException('Your role does not allow access to account parties.');
     }
     const result = await this.database.query(
-      `SELECT id, party_type, name, phone, email, balance_npr::text, created_at, updated_at
-       FROM account_parties
-       WHERE tenant_id = $1 AND active = true
-       ORDER BY party_type, lower(name), id`,
+      `SELECT p.id, p.party_type, p.name, p.phone, p.email, p.pan, p.address, p.balance_npr::text,
+              p.created_at, p.updated_at,
+              count(t.id)::int AS transaction_count, max(t.created_at) AS last_transaction_at
+       FROM account_parties p
+       LEFT JOIN inventory_transactions t ON t.tenant_id = p.tenant_id AND t.party_id = p.id
+       WHERE p.tenant_id = $1 AND p.active = true
+       GROUP BY p.id
+       ORDER BY p.party_type, lower(p.name), p.id`,
       [context.tenantId],
     );
     return { parties: result.rows };
@@ -315,11 +321,24 @@ export class InventoryController {
       input.type === 'supplier' ? 'purchases:write' : 'customers:write',
     );
     try {
+      // Repeat customer: same name + phone links to the existing account
+      // instead of creating a duplicate with split balance/history.
+      if (input.phone) {
+        const existing = await this.database.query(
+          `SELECT id, party_type, name, phone, email, pan, address, balance_npr::text, created_at, updated_at
+           FROM account_parties
+           WHERE tenant_id = $1 AND party_type = $2 AND active = true
+             AND lower(name) = lower($3) AND phone = $4
+           ORDER BY created_at LIMIT 1`,
+          [context.tenantId, input.type, input.name, input.phone],
+        );
+        if (existing.rowCount === 1) return { party: existing.rows[0], duplicate: true };
+      }
       const result = await this.database.query(
-        `INSERT INTO account_parties (id, tenant_id, party_type, name, phone, email, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
-         RETURNING id, party_type, name, phone, email, balance_npr::text, created_at, updated_at`,
-        [randomUUID(), context.tenantId, input.type, input.name, input.phone, input.email, context.userId],
+        `INSERT INTO account_parties (id, tenant_id, party_type, name, phone, email, pan, address, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         RETURNING id, party_type, name, phone, email, pan, address, balance_npr::text, created_at, updated_at`,
+        [randomUUID(), context.tenantId, input.type, input.name, input.phone, input.email, input.pan, input.address, context.userId],
       );
       return { party: result.rows[0] };
     } catch (error) {
@@ -366,7 +385,7 @@ export class InventoryController {
     const header = await this.database.query(
       `SELECT t.id, t.transaction_type, t.reference, t.warehouse_code,
               t.total_npr::text, t.paid_npr::text, t.balance_npr::text, t.created_at,
-              p.id AS party_id, p.name AS party_name, p.phone AS party_phone, p.email AS party_email
+              p.id AS party_id, p.name AS party_name, p.phone AS party_phone, p.email AS party_email, p.pan AS party_pan, p.address AS party_address
        FROM inventory_transactions t
        JOIN account_parties p ON p.tenant_id = t.tenant_id AND p.id = t.party_id
        WHERE t.tenant_id = $1 AND t.id = $2 AND t.transaction_type = $3`,
@@ -427,6 +446,24 @@ export class InventoryController {
     if (!paidCheck.rows[0].valid) {
       throw new BadRequestException('Amount paid cannot exceed the transaction total.');
     }
+    // Udharo/advance: paid less than total leaves a balance, which must
+    // belong to a named party. Fully-paid sale may be walk-in (no customer).
+    const balanceDue = Number(totalNpr) - Number(input.paidNpr);
+    if (!input.partyId && !input.newParty) {
+      if (transactionType === 'purchase') {
+        throw new BadRequestException('Select a supplier or add a new supplier contact.');
+      }
+      if (balanceDue > 0) {
+        throw new BadRequestException(
+          'Udharo balance needs a customer: select or add the customer (name and phone) so the balance is tracked.',
+        );
+      }
+    }
+    if (input.newParty && balanceDue > 0 && !input.newParty.phone) {
+      throw new BadRequestException(
+        'Udharo balance needs the customer phone number so the balance can be followed up.',
+      );
+    }
 
     const client = await this.database.connect();
     const transactionId = randomUUID();
@@ -454,25 +491,35 @@ export class InventoryController {
       }
 
       let resolvedPartyId = input.partyId;
-      if (!resolvedPartyId && input.newParty) {
+      if (!resolvedPartyId) {
         requirePermission(
           context.permissions,
           expectedPartyType === 'supplier' ? 'purchases:write' : 'customers:write',
         );
-        resolvedPartyId = randomUUID();
-        await client.query(
-          `INSERT INTO account_parties (id, tenant_id, party_type, name, phone, email, created_by)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-          [
-            resolvedPartyId,
-            context.tenantId,
-            expectedPartyType,
-            input.newParty.name,
-            input.newParty.phone,
-            input.newParty.email,
-            context.userId,
-          ],
+        // Walk-in fully-paid sale: shared walk-in account, no customer needed.
+        const partyInput: NewPartyInput = input.newParty ?? {
+          name: 'Walk-in customer', phone: '', email: '', pan: '', address: '',
+        };
+        const existing = await client.query(
+          `SELECT id FROM account_parties
+           WHERE tenant_id = $1 AND party_type = $2 AND active = true
+             AND lower(name) = lower($3) AND phone = $4
+           ORDER BY created_at LIMIT 1 FOR UPDATE`,
+          [context.tenantId, expectedPartyType, partyInput.name, partyInput.phone],
         );
+        if (existing.rowCount === 1 && (partyInput.phone || !input.newParty)) {
+          resolvedPartyId = existing.rows[0].id;
+        } else {
+          resolvedPartyId = randomUUID();
+          await client.query(
+            `INSERT INTO account_parties (id, tenant_id, party_type, name, phone, email, pan, address, created_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+            [
+              resolvedPartyId, context.tenantId, expectedPartyType, partyInput.name,
+              partyInput.phone, partyInput.email, partyInput.pan, partyInput.address, context.userId,
+            ],
+          );
+        }
       } else {
         const partyResult = await client.query(
           `SELECT id, party_type FROM account_parties
@@ -795,7 +842,7 @@ function parseMovement(value: unknown): MovementInput {
   };
 }
 
-function parseParty(value: unknown): { type: 'supplier' | 'customer'; name: string; phone: string; email: string } {
+function parseParty(value: unknown): { type: 'supplier' | 'customer'; name: string; phone: string; email: string; pan: string; address: string } {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new BadRequestException('Account details are required.');
   }
@@ -806,15 +853,33 @@ function parseParty(value: unknown): { type: 'supplier' | 'customer'; name: stri
   return {
     type: body.type,
     name: readText(body.name, 'Account name', 160),
-    phone: body.phone === undefined ? '' : readText(body.phone, 'Phone', 40, true),
+    phone: readPhone(body.phone),
     email: readEmail(body.email),
+    pan: readPan(body.pan),
+    address: body.address === undefined ? '' : readText(body.address, 'Address', 300, true),
   };
+}
+
+function readPhone(value: unknown): string {
+  if (value === undefined || value === '') return '';
+  if (typeof value !== 'string' || !/^[+0-9][0-9\s-]{6,19}$/.test(value.trim())) {
+    throw new BadRequestException('Enter a valid phone number, e.g. 98XXXXXXXX, or leave it blank.');
+  }
+  return value.trim();
+}
+
+function readPan(value: unknown): string {
+  if (value === undefined || value === '') return '';
+  if (typeof value !== 'string' || !/^[0-9]{9}$/.test(value.trim())) {
+    throw new BadRequestException('Enter a valid 9-digit PAN, e.g. 601234567, or leave it blank.');
+  }
+  return value.trim();
 }
 
 function readEmail(value: unknown): string {
   if (value === undefined || value === '') return '';
   if (typeof value !== 'string' || value.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())) {
-    throw new BadRequestException('Email must be a valid address of at most 254 characters.');
+    throw new BadRequestException('Enter a valid email, e.g. ram@example.com, or leave it blank.');
   }
   return value.trim().toLowerCase();
 }
@@ -839,12 +904,13 @@ function parseTransaction(value: unknown): TransactionInput {
     const candidate = body.newParty as Record<string, unknown>;
     newParty = {
       name: readText(candidate.name, 'Account name', 160),
-      phone: candidate.phone === undefined ? '' : readText(candidate.phone, 'Phone', 40, true),
+      phone: readPhone(candidate.phone),
       email: readEmail(candidate.email),
+      pan: readPan(candidate.pan),
+      address: candidate.address === undefined ? '' : readText(candidate.address, 'Address', 300, true),
     };
-  } else {
-    throw new BadRequestException('A valid customer or supplier is required.');
   }
+  // No party is allowed here; createTransaction enforces udharo/walk-in rules.
   if (!isUuid(body.idempotencyKey)) throw new BadRequestException('A valid idempotency key is required.');
   if (!Array.isArray(body.lines) || body.lines.length === 0 || body.lines.length > 100) {
     throw new BadRequestException('A transaction must contain between 1 and 100 lines.');

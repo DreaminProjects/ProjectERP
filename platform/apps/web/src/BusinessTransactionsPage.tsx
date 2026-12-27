@@ -26,7 +26,11 @@ interface Party {
   name: string;
   phone: string;
   email: string;
+  pan: string;
+  address: string;
   balance_npr: string;
+  transaction_count: number;
+  last_transaction_at: string | null;
 }
 
 interface StockBalance {
@@ -59,6 +63,8 @@ interface TransactionDetail {
   party_name: string;
   party_phone: string;
   party_email: string;
+  party_pan?: string;
+  party_address?: string;
   lines: {
     id: string;
     product_id: string;
@@ -120,6 +126,10 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
+  const [pan, setPan] = useState('');
+  const [address, setAddress] = useState('');
+  const [partyModalOpen, setPartyModalOpen] = useState(false);
+  const [partyFieldErrors, setPartyFieldErrors] = useState<Record<string, string>>({});
   const [productSearch, setProductSearch] = useState<Record<number, string>>({});
   const [quickProductLine, setQuickProductLine] = useState<number | null>(null);
   const [quickProductDraft, setQuickProductDraft] = useState<QuickProductDraft>(emptyQuickProductDraft());
@@ -191,25 +201,39 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
 
   async function createParty(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    const errors: Record<string, string> = {};
+    if (!name.trim()) errors.name = `Enter the ${partyType} name, e.g. Ram Sharma.`;
+    if (phone.trim() && !/^[+0-9][0-9\s-]{6,19}$/.test(phone.trim())) errors.phone = 'Enter a valid phone number, e.g. 98XXXXXXXX, or leave it blank.';
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errors.email = 'Enter a valid email, e.g. ram@example.com, or leave it blank.';
+    if (pan.trim() && !/^[0-9]{9}$/.test(pan.trim())) errors.pan = 'Enter a valid 9-digit PAN, e.g. 601234567, or leave it blank.';
+    setPartyFieldErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      setToast('Please fix the highlighted fields and save again.');
+      document.getElementById(`party-${Object.keys(errors)[0]}`)?.focus();
+      return;
+    }
     setSubmitting(true);
     setError('');
     setMessage('');
     try {
       const response = await apiRequest('/api/v1/inventory/parties', accessToken, {
         method: 'POST',
-        body: JSON.stringify({ type: partyType, name, phone, email }),
+        body: JSON.stringify({ type: partyType, name: name.trim(), phone: phone.trim(), email: email.trim(), pan: pan.trim(), address: address.trim() }),
       });
       const result: unknown = await response.json();
       if (!response.ok) throw toError(result, 'Party could not be saved.');
       const createdParty = readCreatedParty(result);
-      setName('');
-      setPhone('');
-      setEmail('');
-      setMessage(`${partyType === 'supplier' ? 'Supplier' : 'Customer'} saved.`);
+      setName(''); setPhone(''); setEmail(''); setPan(''); setAddress('');
+      setPartyModalOpen(false);
+      setToast(isRecord(result) && result.duplicate
+        ? `${createdParty.name} already exists — linked to the existing account, balance and history kept together.`
+        : `${partyType === 'supplier' ? 'Supplier' : 'Customer'} ${createdParty.name} saved.`);
       await load();
       setPartyId(createdParty.id);
     } catch (saveError) {
-      setError(errorMessage(saveError, 'Party could not be saved.'));
+      const msg = errorMessage(saveError, 'Party could not be saved.');
+      setError(msg);
+      setToast(`${partyType === 'supplier' ? 'Supplier' : 'Customer'} not saved: ${msg}`);
     } finally {
       setSubmitting(false);
     }
@@ -320,16 +344,25 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
   async function createTransaction(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     if (submitting) return; // busy guard: a double tap must not post twice
+    const paidValue = Number(paidNpr || 0);
+    const balanceDueCents = totalCents - BigInt(Math.round(paidValue * 100));
     const errors = validateMoneyForm({
       lines,
-      partyRequired: true,
+      // Walk-in fully-paid sale needs no customer; udharo/advance does.
+      partyRequired: mode === 'purchase' || balanceDueCents > 0n,
       partySelected: Boolean(partyId || inlineNewParty?.name),
       partyLabel: partyType,
       productRequired: true,
       paidNpr,
     });
     setFieldErrors(errors);
+    if (mode === 'sale' && balanceDueCents > 0n && !partyId && inlineNewParty?.name && !inlineNewParty.phone) {
+      errors.party = 'Udharo balance needs the customer phone number so the balance can be followed up.';
+    }
     if (hasMoneyFormErrors(errors)) {
+      if (errors.party && mode === 'sale' && balanceDueCents > 0n) {
+        errors.party = 'Udharo balance needs a customer: select or add the customer (name and phone) so the balance is tracked.';
+      }
       const firstId = firstInvalidFieldId(errors, 'txn');
       if (firstId) document.getElementById(firstId)?.focus();
       return;
@@ -349,9 +382,8 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
         payload.partyId = partyId;
       } else if (inlineNewParty?.name) {
         payload.newParty = inlineNewParty;
-      } else {
-        throw new Error(`Select a ${partyType} or add a new ${partyType} contact.`);
       }
+      // No party + fully paid sale = walk-in; backend links walk-in account.
       const response = await apiRequest(`/api/v1/inventory/transactions/${mode}`, accessToken, {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -360,7 +392,9 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
       if (!response.ok) throw toError(result, 'Transaction could not be saved.');
       setToast(mode === 'purchase'
         ? `Purchase received — ${formatNprCents(totalCents)}. Supplier balance updated.`
-        : `Sale saved — ${formatNprCents(totalCents)}. Customer balance updated.`);
+        : balanceDueCents > 0n
+          ? `Sale saved — ${formatNprCents(totalCents)}. Udharo balance ${formatNprCents(balanceDueCents)} tracked on the customer.`
+          : `Sale saved — ${formatNprCents(totalCents)}. Fully paid${partyId || inlineNewParty?.name ? ', customer history updated' : ' walk-in sale'}.`);
       setReference('');
       setPaidNpr('0');
       setInlineNewParty(null);
@@ -391,7 +425,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
   }
 
   function handleQuickPartyCreated(created: PartyOption): void {
-    setParties((current) => [...current, created].sort((a, b) => a.name.localeCompare(b.name)));
+    setParties((current) => [...current, { ...created, pan: '', address: '', transaction_count: 0, last_transaction_at: null }].sort((a, b) => a.name.localeCompare(b.name)));
     setPartyId(created.id);
     setInlineNewParty(null);
     setMessage(`${partyType === 'supplier' ? 'Supplier' : 'Customer'} ${created.name} created and selected.`);
@@ -513,7 +547,9 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
           <div className="live-form-grid">
             <label>Reference<input maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Supplier bill / receipt reference" /></label>
             <label>Warehouse<input placeholder="e.g. MAIN" required maxLength={40} value={warehouseCode} onChange={(event) => setWarehouseCode(event.target.value)} /></label>
-            <label>Paid now (NPR)<input placeholder="e.g. 10000" id="txn-paid" inputMode="decimal" value={paidNpr} aria-invalid={fieldErrors.paidNpr ? true : undefined} aria-describedby={fieldErrors.paidNpr ? 'txn-paid-error' : undefined} onChange={(event) => { setPaidNpr(event.target.value); setFieldErrors((c) => ({ ...c, paidNpr: undefined })); }} /><FieldError id="txn-paid-error">{fieldErrors.paidNpr}</FieldError></label>
+            <label>Paid now (NPR)<input placeholder="e.g. 10000" id="txn-paid" inputMode="decimal" value={paidNpr} aria-invalid={fieldErrors.paidNpr ? true : undefined} aria-describedby={fieldErrors.paidNpr ? 'txn-paid-error' : undefined} onChange={(event) => { setPaidNpr(event.target.value); setFieldErrors((c) => ({ ...c, paidNpr: undefined })); }} /><FieldError id="txn-paid-error">{fieldErrors.paidNpr}</FieldError><small className="field-hint">{mode === 'sale'
+              ? 'Paid less than total = udharo/advance balance, tracked on the customer (name + phone required). Paid in full = walk-in, no customer needed.'
+              : 'Paid less than total = supplier payable balance tracked automatically.'}</small></label>
           </div>
           <div className="transaction-lines">
             <div className="transaction-lines-heading"><h3>Items</h3><button className="secondary-action" type="button" onClick={() => setLines((current) => [...current, emptyLine(products[0])])}><Plus size={14} /> Add item</button></div>
@@ -586,23 +622,39 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
         </form>
         </>
       ) : (
-        <div className="live-inventory-forms">
-          <form className="live-form-card panel" onSubmit={(event) => void createParty(event)}>
-            <div className="live-form-heading"><span className="metric-icon metric-icon-stock"><BriefcaseBusiness size={18} /></span><div><h2>Add {partyType}</h2><p>New records are private to this tenant workspace.</p></div></div>
-            <div className="live-form-grid">
-              <label>Name<input placeholder="e.g. Ram Sharma" required maxLength={160} value={name} onChange={(event) => setName(event.target.value)} /></label>
-              <label>Phone<input placeholder="e.g. 98XXXXXXXX" maxLength={40} value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
-                <label>Email<input placeholder="e.g. 98XXXXXXXX" type="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} /></label>
-            </div>
-            <button className="primary-action" type="submit" disabled={submitting}>{submitting ? 'Saving…' : `Save ${partyType}`}</button>
-          </form>
+        <div className="party-page">
+          <div className="party-page-actions">
+            <p className="field-hint">Add a {partyType} for udharo/advance balances, custom orders, repeat history or a VAT invoice with buyer PAN. Fully-paid walk-in sales need no customer.</p>
+            <button type="button" className="primary-action" onClick={() => { setPartyFieldErrors({}); setPartyModalOpen(true); }}>
+              <Plus size={16} /> Add {partyType}
+            </button>
+          </div>
           <section className="preview-table-panel panel">
-            <div className="preview-table-toolbar"><div className="preview-table-title"><h2>{partyType === 'supplier' ? 'Supplier balances' : 'Customer balances'}</h2><p>Outstanding balance created by saved purchases and sales receipts</p></div><span className="live-record-pill">{loading ? 'Loading…' : `${parties.length} accounts`}</span></div>
-            <div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Outstanding (NPR)</th></tr></thead><tbody>
-              {parties.map((party) => <tr key={party.id}><td><strong className="record-primary">{party.name}</strong></td><td>{party.phone || '—'}</td><td>{party.email || '—'}</td><td>{formatNpr(party.balance_npr)}</td></tr>)}
-              {!loading && parties.length === 0 && <tr><td colSpan={4}><EmptyState title={`No ${partyType} accounts yet`} description={`Add your first ${partyType} above to start tracking balances.`} action={<button type="button" className="primary-action" onClick={() => document.querySelector<HTMLInputElement>('.live-inventory-forms input')?.focus()}>Add {partyType}</button>} /></td></tr>}
+            <div className="preview-table-toolbar"><div className="preview-table-title"><h2>{partyType === 'supplier' ? 'Supplier balances' : 'Customer balances'}</h2><p>Outstanding balance, history and PAN from saved purchases and sales receipts</p></div><span className="live-record-pill">{loading ? 'Loading…' : `${parties.length} accounts`}</span></div>
+            <div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>PAN</th><th>History</th><th>Outstanding (NPR)</th></tr></thead><tbody>
+              {parties.map((party) => <tr key={party.id}><td><strong className="record-primary">{party.name}</strong>{party.address && <small className="record-sub">{party.address}</small>}</td><td>{party.phone || '—'}</td><td>{party.email || '—'}</td><td>{party.pan || '—'}</td><td>{party.transaction_count > 0 ? `${party.transaction_count} record${party.transaction_count === 1 ? '' : 's'}${party.last_transaction_at ? ` · last ${new Date(party.last_transaction_at).toLocaleDateString('en-NP')}` : ''}` : 'No records yet'}</td><td>{formatNpr(party.balance_npr)}</td></tr>)}
+              {!loading && parties.length === 0 && <tr><td colSpan={6}><EmptyState title={`No ${partyType} accounts yet`} description={`Add your first ${partyType} to track udharo, advances and history.`} action={<button type="button" className="primary-action" onClick={() => setPartyModalOpen(true)}>Add {partyType}</button>} /></td></tr>}
             </tbody></table></div>
           </section>
+          {partyModalOpen && (
+            <div className="command-overlay" role="dialog" aria-modal="true" aria-label={`Add ${partyType}`} onClick={() => !submitting && setPartyModalOpen(false)}>
+              <form className="party-modal-card panel" noValidate onClick={(event) => event.stopPropagation()} onSubmit={(event) => void createParty(event)}>
+                <div className="live-form-heading"><span className="metric-icon metric-icon-stock"><BriefcaseBusiness size={18} /></span><div><h2>Add {partyType}</h2><p>For udharo, advance, custom order, repeat history or VAT invoice. Same name + phone links to the existing account.</p></div>
+                <button type="button" className="row-action" aria-label="Close" disabled={submitting} onClick={() => setPartyModalOpen(false)}><X size={16} /></button></div>
+                <div className="live-form-grid">
+                  <label>Name<input id="party-name" placeholder="e.g. Ram Sharma" maxLength={160} value={name} aria-invalid={partyFieldErrors.name ? true : undefined} onChange={(event) => setName(event.target.value)} /><small className="field-hint">Full name as on the invoice.</small><FieldError id="party-name-error">{partyFieldErrors.name}</FieldError></label>
+                  <label>Phone<input id="party-phone" placeholder="e.g. 98XXXXXXXX" inputMode="tel" maxLength={40} value={phone} aria-invalid={partyFieldErrors.phone ? true : undefined} onChange={(event) => setPhone(event.target.value)} /><small className="field-hint">Needed for udharo follow-up and custom-order updates — or leave blank.</small><FieldError id="party-phone-error">{partyFieldErrors.phone}</FieldError></label>
+                  <label>Email<input id="party-email" placeholder="e.g. ram@example.com" type="email" maxLength={254} value={email} aria-invalid={partyFieldErrors.email ? true : undefined} onChange={(event) => setEmail(event.target.value)} /><small className="field-hint">Optional, for sending invoices.</small><FieldError id="party-email-error">{partyFieldErrors.email}</FieldError></label>
+                  <label>PAN (VAT invoice)<input id="party-pan" placeholder="e.g. 601234567" inputMode="numeric" maxLength={9} value={pan} aria-invalid={partyFieldErrors.pan ? true : undefined} onChange={(event) => setPan(event.target.value.replace(/[^0-9]/g, ''))} /><small className="field-hint">Optional 9-digit buyer PAN for VAT invoices — or leave blank.</small><FieldError id="party-pan-error">{partyFieldErrors.pan}</FieldError></label>
+                  <label>Address<input id="party-address" placeholder="e.g. Kawasoti-3, Nawalpur" maxLength={300} value={address} onChange={(event) => setAddress(event.target.value)} /><small className="field-hint">Optional, for delivery/custom orders.</small></label>
+                </div>
+                <div className="party-modal-actions">
+                  <button type="button" className="secondary-action" disabled={submitting} onClick={() => setPartyModalOpen(false)}>Cancel</button>
+                  <button className="primary-action" type="submit" disabled={submitting}>{submitting ? 'Saving…' : `Save ${partyType}`}</button>
+                </div>
+              </form>
+            </div>
+          )}
         </div>
       )}
 
@@ -635,6 +687,8 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
             partyName: selectedDetail.party_name,
             partyPhone: selectedDetail.party_phone,
             partyEmail: selectedDetail.party_email,
+            partyPan: selectedDetail.party_pan,
+            partyAddress: selectedDetail.party_address,
             warehouseCode: selectedDetail.warehouse_code,
             totalNpr: selectedDetail.total_npr,
             paidNpr: selectedDetail.paid_npr,
@@ -744,6 +798,10 @@ function readParties(value: unknown): Party[] {
       name: item.name,
       phone: item.phone,
       email: typeof item.email === 'string' ? item.email : '',
+      pan: typeof item.pan === 'string' ? item.pan : '',
+      address: typeof item.address === 'string' ? item.address : '',
+      transaction_count: typeof item.transaction_count === 'number' ? item.transaction_count : 0,
+      last_transaction_at: typeof item.last_transaction_at === 'string' ? item.last_transaction_at : null,
       balance_npr: item.balance_npr,
     };
   });
@@ -768,6 +826,10 @@ function readCreatedParty(value: unknown): Party {
     name: party.name,
     phone: party.phone,
     email: typeof party.email === 'string' ? party.email : '',
+    pan: typeof party.pan === 'string' ? party.pan : '',
+    address: typeof party.address === 'string' ? party.address : '',
+    transaction_count: 0,
+    last_transaction_at: null,
     balance_npr: party.balance_npr,
   };
 }
