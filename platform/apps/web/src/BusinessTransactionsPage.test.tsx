@@ -60,7 +60,8 @@ describe('persisted business transactions', () => {
     render(<BusinessTransactionsPage accessToken="test-token" mode="purchase" title="Purchase receiving" />);
 
     await screen.findByRole('heading', { name: 'Receive purchase' });
-    fireEvent.change(screen.getByLabelText('Product'), { target: { value: product.id } });
+    expect(screen.getByText(/Search and select the existing product below/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Existing product (stock will be added)'), { target: { value: product.id } });
     fireEvent.change(screen.getByLabelText('Unit'), { target: { value: 'box' } });
     expect(screen.getByLabelText('Price per unit (NPR)')).toHaveValue('9000.00');
     fireEvent.change(screen.getByPlaceholderText('Supplier bill / receipt reference'), { target: { value: 'BILL-100' } });
@@ -135,7 +136,8 @@ describe('persisted business transactions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create new product' }));
     fireEvent.change(screen.getByLabelText('SKU'), { target: { value: createdProduct.sku } });
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: createdProduct.name } });
-    fireEvent.change(screen.getByLabelText('Category'), { target: { value: createdProduct.category } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Category' }), { target: { value: '__add_new_category__' } });
+    fireEvent.change(screen.getByLabelText('New category'), { target: { value: createdProduct.category } });
     fireEvent.change(screen.getByLabelText('Base unit code'), { target: { value: 'piece' } });
     fireEvent.change(screen.getByLabelText('Sale price per base unit (NPR)'), { target: { value: '750' } });
     fireEvent.change(screen.getByLabelText('Expected cost per base unit (NPR)'), { target: { value: '120' } });

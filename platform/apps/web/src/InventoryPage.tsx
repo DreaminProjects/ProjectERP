@@ -3,6 +3,7 @@ import { Boxes, Plus, RotateCw, Warehouse } from 'lucide-react';
 import type { BusinessType } from './dashboard-data';
 import { CustomSelect } from './controls';
 import { unitOptions } from './units';
+import { CategorySelect } from './categories';
 import { apiRequest, errorMessage, errorMessageFromBody } from './api-client';
 import { EmptyState, ErrorState, showToast } from './ui-states';
 
@@ -414,7 +415,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
           <div className="live-form-grid">
             <label>SKU<input required maxLength={64} placeholder="e.g. SOF-001" value={productForm.sku} onChange={(event) => setProductForm({ ...productForm, sku: event.target.value })} /></label>
             <label>Product name<input required maxLength={160} placeholder="e.g. Sofa 4 seated pink" value={productForm.name} onChange={(event) => setProductForm({ ...productForm, name: event.target.value })} /></label>
-            <label>Category<input maxLength={100} placeholder="e.g. Furniture" value={productForm.category} onChange={(event) => setProductForm({ ...productForm, category: event.target.value })} /></label>
+            <CategorySelect value={productForm.category} existingCategories={products.map((product) => product.category)} onChange={(category) => setProductForm({ ...productForm, category })} />
             <label className="inventory-description-field">Description<textarea maxLength={2000} rows={3} value={productForm.description} onChange={(event) => setProductForm({ ...productForm, description: event.target.value })} placeholder="Details that help staff identify the exact item" /></label>
             <label>Base unit code<CustomSelect required aria-label="Base unit code" value={productForm.baseUnitCode} placeholder="Select unit, e.g. Piece" onChange={(event) => setProductForm({ ...productForm, baseUnitCode: event.target.value })}>{unitOptions.map((unit) => <option key={unit.value} value={unit.value}>{unit.label}</option>)}</CustomSelect><small className="field-hint">How one unit of this product is counted and sold.</small></label>
             <label>Sale price per base unit (NPR)<input required inputMode="decimal" placeholder="e.g. 65000" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" value={productForm.salePriceNpr} onChange={(event) => setProductForm({ ...productForm, salePriceNpr: event.target.value })} /></label>

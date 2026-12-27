@@ -4,6 +4,7 @@ import { ReceiptDocument } from './ReceiptDocument';
 import { PartySelectorWithCreate, type InlineNewParty, type PartyOption } from './PartySelectorWithCreate';
 import { CustomSelect, DateField, todayIso } from './controls';
 import { unitOptions } from './units';
+import { CategorySelect } from './categories';
 import { apiRequest, errorMessage, errorMessageFromBody } from './api-client';
 import { EmptyState, ErrorState, FieldError, SuccessToast } from './ui-states';
 import { firstInvalidFieldId, hasMoneyFormErrors, validateMoneyForm, type MoneyFormErrors } from './validation';
@@ -14,6 +15,7 @@ interface Product {
   id: string;
   sku: string;
   name: string;
+  category: string;
   base_unit_code: string;
   sale_price_npr: string;
   expected_cost_npr: string;
@@ -532,7 +534,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
           </div>
         )}
         <form id="txn-form" className="live-form-card panel transaction-form" noValidate onSubmit={(event) => void createTransaction(event)}>
-          <div className="live-form-heading"><span className="metric-icon metric-icon-sales"><ReceiptText size={18} /></span><div><h2>{mode === 'purchase' ? 'Receive purchase' : 'Create sales receipt'}</h2><p>Document, stock movement, and account entry are committed in one inventory transaction. Select a saved {partyType} or create one below the selector.</p></div></div>
+          <div className="live-form-heading"><span className="metric-icon metric-icon-sales"><ReceiptText size={18} /></span><div><h2>{mode === 'purchase' ? 'Receive purchase' : 'Create sales receipt'}</h2><p>{mode === 'purchase' ? 'Buying more of a product you already have? Search and select the existing product below — stock is added to it, no new product needed. Use “+ New product” only for an item never added before.' : 'Select the product being sold; stock reduces automatically.'} Document, stock movement, and account entry save together.</p></div></div>
           <PartySelectorWithCreate
             accessToken={accessToken}
             partyType={partyType}
@@ -563,12 +565,12 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
               const quickProductSaving = quickProductLine === index && savingQuickProduct;
               return <div className="transaction-line-group" key={index}>
                 <div className="transaction-line">
-                  <label>Search products by name or SKU<input aria-label={`Search products for item ${index + 1}`} type="search" value={productSearch[index] ?? ''} onChange={(event) => setProductSearch((current) => ({ ...current, [index]: event.target.value }))} placeholder="Search SKU or name" /></label>
+                  <label>Search existing products by name or SKU<input aria-label={`Search products for item ${index + 1}`} type="search" value={productSearch[index] ?? ''} onChange={(event) => setProductSearch((current) => ({ ...current, [index]: event.target.value }))} placeholder="e.g. sofa or SOF-001 — existing product adds stock" /></label>
                   <div className="transaction-product-picker">
-                    <label>Product<CustomSelect id={`txn-line-${index}-product`} aria-invalid={fieldErrors.lines[`${index}.product`] ? true : undefined} aria-describedby={fieldErrors.lines[`${index}.product`] ? `txn-line-${index}-product-error` : undefined} required value={line.productId} onChange={(event) => {
+                    <label>{mode === 'purchase' ? 'Existing product (stock will be added)' : 'Product'}<CustomSelect id={`txn-line-${index}-product`} aria-invalid={fieldErrors.lines[`${index}.product`] ? true : undefined} aria-describedby={fieldErrors.lines[`${index}.product`] ? `txn-line-${index}-product-error` : undefined} required value={line.productId} onChange={(event) => {
                       updateLine(index, { productId: event.target.value });
                       setProductSearch((current) => ({ ...current, [index]: '' }));
-                    }}><option value="">Select product</option>{matchingProducts.map((item) => <option key={item.id} value={item.id}>{item.sku} · {item.name}{mode === 'sale' ? ` · Available ${availableStock(item.id)} ${item.base_unit_code}` : ''}</option>)}</CustomSelect><FieldError id={`txn-line-${index}-product-error`}>{fieldErrors.lines[`${index}.product`]}</FieldError></label>
+                    }}><option value="">{mode === 'purchase' ? 'Select existing product' : 'Select product'}</option>{matchingProducts.map((item) => <option key={item.id} value={item.id}>{item.sku} · {item.name}{mode === 'sale' ? ` · Available ${availableStock(item.id)} ${item.base_unit_code}` : ''}</option>)}</CustomSelect><FieldError id={`txn-line-${index}-product-error`}>{fieldErrors.lines[`${index}.product`]}</FieldError></label>
                     {(
                       <button
                         type="button"
@@ -602,7 +604,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
                     <div className="product-quick-create-grid">
                       <label>SKU<input placeholder="e.g. SOF-001" maxLength={64} value={quickProductDraft.sku} onChange={(event) => setQuickProductDraft((current) => ({ ...current, sku: event.target.value }))} /></label>
                       <label>Product name<input placeholder="e.g. Sofa 4 seated pink" maxLength={160} value={quickProductDraft.name} onChange={(event) => setQuickProductDraft((current) => ({ ...current, name: event.target.value }))} /></label>
-                      <label>Category<input placeholder="e.g. Furniture" maxLength={100} value={quickProductDraft.category} onChange={(event) => setQuickProductDraft((current) => ({ ...current, category: event.target.value }))} /></label>
+                      <CategorySelect value={quickProductDraft.category} existingCategories={products.map((product) => product.category)} onChange={(category) => setQuickProductDraft((current) => ({ ...current, category }))} />
                       <label>Base unit code<CustomSelect required aria-label="Base unit code" value={quickProductDraft.baseUnitCode} placeholder="Select unit, e.g. Piece" onChange={(event) => setQuickProductDraft((current) => ({ ...current, baseUnitCode: event.target.value }))}>{unitOptions.map((unit) => <option key={unit.value} value={unit.value}>{unit.label}</option>)}</CustomSelect></label>
                       <label>Sale price per base unit (NPR)<input placeholder="e.g. 65000" inputMode="decimal" value={quickProductDraft.salePriceNpr} onChange={(event) => setQuickProductDraft((current) => ({ ...current, salePriceNpr: event.target.value }))} /></label>
                       <label>Expected cost per base unit (NPR)<input placeholder="e.g. 65000" inputMode="decimal" value={quickProductDraft.expectedCostNpr} onChange={(event) => setQuickProductDraft((current) => ({ ...current, expectedCostNpr: event.target.value }))} /></label>
@@ -770,6 +772,7 @@ function readProducts(value: unknown): Product[] {
       id: item.id,
       sku: item.sku,
       name: item.name,
+      category: typeof item.category === 'string' ? item.category : '',
       base_unit_code: item.base_unit_code,
       sale_price_npr: item.sale_price_npr,
       expected_cost_npr: item.expected_cost_npr,
