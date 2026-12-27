@@ -1,31 +1,16 @@
 import { BrandLogo } from './brand';
-import { useEffect, useState } from 'react';
-import {
-  ArrowDown,
-  ArrowRight,
-  ArrowUpRight,
-  Bot,
-  Boxes,
-  Check,
-  CheckCircle2,
-  ChevronRight,
-  CirclePlay,
-  Code2,
-  Layers3,
-  Mail,
-  Menu,
-  MessageSquareText,
-  Phone,
-  Play,
-  Pause,
-  ReceiptText,
-  ShieldCheck,
-  Sparkles,
-  Store,
-  X,
-} from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, Menu, X } from 'lucide-react';
 import { apiFetchRaw } from './api-client';
 
+/**
+ * Softvisory landing — ledger design supplied by Krishna (Google Sites
+ * reference, 2026-12-27): cream paper, ink, one deep-green accent, mono
+ * uppercase labels, hairline borders. Demo numbers are illustrative and
+ * labelled DEMO; pricing comes from the real plans API with an honest
+ * fallback to the published 900 / 1,900 / 2,900 monthly plans. Billing
+ * is monthly only, so there is no annual toggle.
+ */
 interface Plan {
   code: string;
   name: string;
@@ -34,286 +19,311 @@ interface Plan {
   features: { code: string; name: string; enabled?: boolean }[];
 }
 
-const demoSteps = [
-  { title: 'Know your business at a glance', copy: 'See sales, stock, customer balances, and daily priorities in one calm workspace.' },
-  { title: 'Keep every order moving', copy: 'Connect customers, quotations, purchases, and inventory without duplicate entry.' },
-  { title: 'Make smarter decisions', copy: 'Use AI-assisted conversations and clear business reports to move with confidence.' },
+const FALLBACK_PLANS: Plan[] = [
+  { code: 'starter', name: 'Starter', monthly_price_npr: '900', max_users: 1, features: [
+    { code: 'credit', name: 'Customer credit' }, { code: 'supplier', name: 'Supplier credit' },
+    { code: 'workshop', name: 'Furniture workshop' }, { code: 'inventory', name: 'Inventory & stock' },
+    { code: 'purchases', name: 'Purchases & suppliers' } ] },
+  { code: 'business', name: 'Business', monthly_price_npr: '1900', max_users: 5, features: [
+    { code: 'credit', name: 'Customer credit' }, { code: 'supplier', name: 'Supplier credit' },
+    { code: 'accounting', name: 'Accounting & cashbook' }, { code: 'workshop', name: 'Furniture workshop' },
+    { code: 'reports', name: 'Business reports' } ] },
+  { code: 'enterprise', name: 'Enterprise', monthly_price_npr: '2900', max_users: 10, features: [
+    { code: 'credit', name: 'Customer credit' }, { code: 'supplier', name: 'Supplier credit' },
+    { code: 'accounting', name: 'Accounting & cashbook' }, { code: 'workshop', name: 'Furniture workshop' },
+    { code: 'hardware', name: 'Hardware units' } ] },
 ];
+
+type Category = 'All' | 'Tiles' | 'Hardware' | 'Furniture';
+const CATEGORIES: Category[] = ['All', 'Tiles', 'Hardware', 'Furniture'];
+
+const DEMO_STOCK = [
+  { code: 'TL-606', item: 'Kajaria Vitrified 60×60 Tiles', category: 'Tiles', qty: '420 Sq.Ft (26 Box)', godown: 'Kalanki Godown', status: 'IN STOCK' },
+  { code: 'FR-204', item: 'Teak Wood 6-Seater Dining Set', category: 'Furniture', qty: '4 Sets', godown: 'Lalitpur Showroom', status: 'LOW STOCK' },
+  { code: 'HW-112', item: 'Brass Door Hinges 4"', category: 'Hardware', qty: '640 Pcs (32 Box)', godown: 'Kathmandu Main', status: 'IN STOCK' },
+  { code: 'HW-401', item: 'Shivam Cement 50kg', category: 'Hardware', qty: '58 Bag', godown: 'Kalanki Godown', status: 'REORDER' },
+  { code: 'TL-818', item: 'Kohler Ceramic Basin', category: 'Tiles', qty: '19 Pcs', godown: 'Lalitpur Showroom', status: 'IN STOCK' },
+  { code: 'FR-309', item: 'Plywood 18mm Marine Grade', category: 'Furniture', qty: '115 Sheet', godown: 'Kalanki Godown', status: 'IN STOCK' },
+] as const;
+
+const PULSE = [
+  { day: 'Sun', sales: 88, purchases: 52 }, { day: 'Mon', sales: 114, purchases: 68 },
+  { day: 'Tue', sales: 96, purchases: 41 }, { day: 'Wed', sales: 138, purchases: 74 },
+  { day: 'Thu', sales: 110, purchases: 57 }, { day: 'Fri', sales: 161, purchases: 82 },
+  { day: 'Sat', sales: 134, purchases: 49 },
+];
+
+const MODULES = ['Overview', 'Inventory & Stock', 'Tile Calculator', 'Accounting & Udharo'] as const;
 
 export function MarketingSite() {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [plansLoading, setPlansLoading] = useState(true);
-  const [plansError, setPlansError] = useState(false);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [demoOpen, setDemoOpen] = useState(false);
-  const [playing, setPlaying] = useState(true);
-  const [demoStep, setDemoStep] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [category, setCategory] = useState<Category>('All');
+  const [moduleIndex, setModuleIndex] = useState(0);
+  const [tileArea, setTileArea] = useState('240');
+  const [tileCoverage, setTileCoverage] = useState('16');
 
   useEffect(() => {
     let active = true;
     void apiFetchRaw('/api/v1/auth/billing/plans')
       .then(async (response) => {
-        if (!response.ok) throw new Error('Pricing is temporarily unavailable.');
+        if (!response.ok) throw new Error('unavailable');
         const result: unknown = await response.json();
-        if (!Array.isArray(result)) throw new Error('Pricing response was invalid.');
+        if (!Array.isArray(result) || result.length === 0) throw new Error('invalid');
         if (active) setPlans(result as Plan[]);
       })
-      .catch(() => {
-        if (active) setPlansError(true);
-      })
-      .finally(() => {
-        if (active) setPlansLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+      .catch(() => { if (active) setPlans(FALLBACK_PLANS); })
+      .finally(() => { if (active) setPlansLoading(false); });
+    return () => { active = false; };
   }, []);
 
-  useEffect(() => {
-    if (!demoOpen || !playing) return;
-    const timer = window.setInterval(() => {
-      setDemoStep((current) => (current + 1) % demoSteps.length);
-    }, 4200);
-    return () => window.clearInterval(timer);
-  }, [demoOpen, playing]);
-
-  useEffect(() => {
-    if (!demoOpen) return;
-    function closeOnEscape(event: KeyboardEvent): void {
-      if (event.key === 'Escape') setDemoOpen(false);
-    }
-    window.addEventListener('keydown', closeOnEscape);
-    return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [demoOpen]);
-
-  function openDemo(): void {
-    setDemoStep(0);
-    setPlaying(true);
-    setDemoOpen(true);
-  }
+  const stock = useMemo(
+    () => DEMO_STOCK.filter((row) => category === 'All' || row.category === category),
+    [category],
+  );
+  const tileBoxes = useMemo(() => {
+    const area = Number(tileArea); const coverage = Number(tileCoverage);
+    if (!Number.isFinite(area) || !Number.isFinite(coverage) || area <= 0 || coverage <= 0) return null;
+    return Math.ceil((area * 1.1) / coverage); // +10% cutting/wastage allowance
+  }, [tileArea, tileCoverage]);
 
   return (
-    <main className="softvisory-site">
-      <header className="soft-header">
-        <a className="soft-brand" href="/" aria-label="Softvisory home">
-          <BrandLogo className="brand-logo-header" />
-        </a>
-        <button
-          className="soft-mobile-toggle"
-          type="button"
-          aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
-          aria-expanded={mobileMenuOpen}
-          onClick={() => setMobileMenuOpen((open) => !open)}
-        >
-          {mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
+    <main className="ledger-site">
+      <header className="ledger-header">
+        <a className="ledger-brand" href="/" aria-label="Softvisory home"><BrandLogo className="brand-logo-header" /></a>
+        <button className="ledger-menu-toggle" type="button" aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+          aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>
+          {menuOpen ? <X size={20} /> : <Menu size={20} />}
         </button>
-        <nav className={`soft-nav ${mobileMenuOpen ? 'is-open' : ''}`} aria-label="Main navigation">
-          <a href="#services" onClick={() => setMobileMenuOpen(false)}>Services</a>
-          <a href="#solutions" onClick={() => setMobileMenuOpen(false)}>Solutions</a>
-          <a href="#pricing" onClick={() => setMobileMenuOpen(false)}>Pricing</a>
-          <a href="#about" onClick={() => setMobileMenuOpen(false)}>About</a>
-          <a href="#contact" onClick={() => setMobileMenuOpen(false)}>Contact</a>
-          <a className="soft-login-link" href="/login">Client sign in <ArrowUpRight size={14} /></a>
-          <a className="soft-nav-cta" href="/request-trial">Start free trial <ArrowRight size={15} /></a>
+        <nav className={`ledger-nav ${menuOpen ? 'is-open' : ''}`} aria-label="Main navigation">
+          <a href="#solutions" onClick={() => setMenuOpen(false)}>Solutions</a>
+          <a href="#workspace" onClick={() => setMenuOpen(false)}>Workspace</a>
+          <a href="#modules" onClick={() => setMenuOpen(false)}>Modules</a>
+          <a href="#pricing" onClick={() => setMenuOpen(false)}>Pricing</a>
+          <a className="ledger-signin" href="/login">Client sign in</a>
+          <a className="ledger-cta" href="/request-trial">Start 15-day trial <ArrowRight size={15} /></a>
         </nav>
       </header>
 
-      <section className="soft-hero">
-        <div className="soft-hero-glow soft-hero-glow-one" />
-        <div className="soft-hero-glow soft-hero-glow-two" />
-        <div className="soft-hero-content">
-          <div className="soft-eyebrow"><span className="soft-eyebrow-dot" /> SOFTWARE BUILT FOR WHAT'S NEXT</div>
-          <h1>Make work flow.<br /><span>Make business grow.</span></h1>
-          <p className="soft-hero-copy">
-            Smart ERP, helpful AI, and custom software that bring your business into focus—so your team can spend less time managing work and more time moving forward.
+      <section className="ledger-hero">
+        <div className="ledger-hero-copy">
+          <span className="ledger-badge">NEPAL · RETAIL &amp; DISTRIBUTION ERP</span>
+          <h1>Make work flow.<br />Make business <span className="ledger-underline">grow.</span></h1>
+          <p>
+            Unified inventory, multi-godown stock tracking, IRD/VAT 13% billing, and customer{' '}
+            <strong>udharo</strong> credit accounting — purpose-built for <strong>furniture showrooms</strong>,{' '}
+            <strong>hardware stores</strong>, and <strong>tile distributors</strong> across Nepal.
           </p>
-          <div className="soft-hero-actions">
-            <a className="soft-button soft-button-primary" href="/request-trial">Start your 15-day free trial <ArrowRight size={17} /></a>
-            <button className="soft-button soft-button-quiet" type="button" onClick={openDemo}><CirclePlay size={19} /> Watch product demo</button>
+          <div className="ledger-hero-actions">
+            <a className="ledger-button-primary" href="/request-trial">Start 15-day free trial <ArrowRight size={16} /></a>
+            <a className="ledger-button-quiet" href="#workspace">Open live workspace ↓</a>
           </div>
-          <div className="soft-hero-trust"><ShieldCheck size={16} /><span>Personalized onboarding</span><i /> <span>No payment for your trial</span></div>
+          <dl className="ledger-hero-facts">
+            <div><dt>CURRENCY</dt><dd>NPR (Rs.)</dd></div>
+            <div><dt>TAX FORMAT</dt><dd>IRD / VAT 13%</dd></div>
+            <div><dt>WAREHOUSES</dt><dd>Multi-Godown</dd></div>
+          </dl>
         </div>
 
-        <div className="soft-product-stage" aria-label="Preview of the Smart Business ERP dashboard">
-          <div className="soft-orbit soft-orbit-a" />
-          <div className="soft-orbit soft-orbit-b" />
-          <div className="soft-product-window">
-            <div className="soft-window-top">
-              <span className="soft-window-brand"><span className="soft-mini-mark">sb</span> Smart Business</span>
-              <span className="soft-window-user"><span /> Workspace</span>
-            </div>
-            <div className="soft-window-body">
-              <aside className="soft-window-side">
-                <span className="soft-side-active"><Layers3 size={13} /> Overview</span>
-                <span><ReceiptText size={13} /> Sales</span>
-                <span><Boxes size={13} /> Inventory</span>
-                <span><Store size={13} /> Workshop</span>
-              </aside>
-              <div className="soft-window-main">
-                <div className="soft-window-heading"><div><small>DEMO WORKSPACE</small><strong>Business overview</strong></div><span>Today⌄</span></div>
-                <div className="soft-mini-metrics">
-                  <div><small>Sales this month</small><strong>NPR 8.42L</strong><i>↗ 12.8%</i></div>
-                  <div><small>Stocked products</small><strong>1,284</strong><i className="soft-metric-neutral">Across 4 categories</i></div>
-                  <div><small>Customer credit</small><strong>NPR 2.16L</strong><i className="soft-metric-warn">18 accounts</i></div>
+        <div className="ledger-card" aria-label="Demo ledger card, illustrative numbers">
+          <div className="ledger-card-head"><span>LIVE LEDGER CARD · DEMO</span><span className="ledger-synced">■ SYNCED</span></div>
+          <div className="ledger-card-locations"><span>● Kathmandu Main</span><span>● Lalitpur Showroom</span><span>● Kalanki Godown</span></div>
+          <div className="ledger-card-stats">
+            <div><small>MONTHLY SALES</small><strong>8,42,500</strong><span className="ledger-up">NPR · +12.4%</span></div>
+            <div><small>ACTIVE SKUS</small><strong>1,284</strong><span>3 locations</span></div>
+            <div><small>UDHARO DUE</small><strong className="ledger-due">2,16,000</strong><span>NPR · 18 accts</span></div>
+          </div>
+          <div className="ledger-pulse">
+            <div className="ledger-pulse-head"><span>7-DAY LEDGER PULSE (SALES VS PURCHASES)</span>
+              <span><i className="ledger-swatch-sales" /> Sales <i className="ledger-swatch-purchase" /> Purchase</span></div>
+            <div className="ledger-bars" aria-hidden="true">
+              {PULSE.map((d) => (
+                <div className="ledger-bar-group" key={d.day}>
+                  <span className="ledger-bar-sales" style={{ height: `${(d.sales / 180) * 100}%` }} />
+                  <span className="ledger-bar-purchase" style={{ height: `${(d.purchases / 180) * 100}%` }} />
+                  <small>{d.day}</small>
                 </div>
-                <div className="soft-chart-card"><div><strong>Business pulse</strong><small>Sales & purchases · last 7 days</small></div><div className="soft-chart"><span /><span /><span /><span /><span /><span /><span /></div></div>
-                <div className="soft-window-bottom"><span><CheckCircle2 size={12} /> Inventory synced</span><span>Updated just now</span></div>
-              </div>
+              ))}
             </div>
           </div>
-          <div className="soft-float-card soft-float-stock"><span><Boxes size={14} /></span><div><small>Stock health</small><strong>Looking good</strong></div><i /></div>
-          <div className="soft-float-card soft-float-ai"><span><Sparkles size={14} /></span><div><small>Business assistant</small><strong>Ready when you are</strong></div></div>
+          <div className="ledger-card-foot"><span>Demo data — illustrative only</span><span>VAT Invoice Series: #A-0412</span></div>
         </div>
-        <a className="soft-scroll-cue" href="#services"><span>Explore what we build</span><ArrowDown size={15} /></a>
       </section>
 
-      <section className="soft-proof-strip" aria-label="Softvisory capabilities">
-        <span>ONE PARTNER FOR YOUR DIGITAL OPERATIONS</span>
-        <div><Layers3 size={17} /> Business ERP</div><i />
-        <div><Bot size={17} /> AI assistants</div><i />
-        <div><Code2 size={17} /> Custom software</div>
+      <section className="ledger-workspace" id="workspace">
+        <div className="ledger-section-head">
+          <div>
+            <span className="ledger-kicker">INTERACTIVE SANDBOX · DEMO DATA</span>
+            <h2>Smart Business ERP Workspace</h2>
+            <p>Switch modules, filter trade categories, calculate tile boxes, or review udharo — with demo data.</p>
+          </div>
+          <div className="ledger-filter" role="group" aria-label="Filter by trade category">
+            {CATEGORIES.map((c) => (
+              <button key={c} type="button" aria-pressed={category === c}
+                className={category === c ? 'is-active' : ''} onClick={() => setCategory(c)}>{c.toUpperCase()}</button>
+            ))}
+          </div>
+        </div>
+
+        <div className="ledger-workbench" id="modules">
+          <div className="ledger-workbench-head"><span><strong>SOFTVISORY://WORKBENCH</strong> / Demo Traders Pvt. Ltd.</span>
+            <span>FILTER: {category.toUpperCase()} CATEGORIES</span></div>
+          <div className="ledger-workbench-body">
+            <aside className="ledger-modules" aria-label="Workspace modules">
+              {MODULES.map((name, index) => (
+                <button key={name} type="button" aria-pressed={moduleIndex === index}
+                  className={moduleIndex === index ? 'is-active' : ''} onClick={() => setModuleIndex(index)}>
+                  <small>{String(index + 1).padStart(2, '0')}</small> {name}
+                </button>
+              ))}
+              <div className="ledger-godowns"><strong>GODOWNS ONLINE</strong>
+                <span>KTM-01 · Main Store</span><span>LTP-02 · Showroom</span><span>KLK-03 · Main Godown</span></div>
+            </aside>
+
+            <div className="ledger-module-main">
+              {moduleIndex === 0 && (<>
+                <div className="ledger-stat-row">
+                  <div><small>MONTHLY SALES</small><strong>NPR 8,42,500</strong><span className="ledger-up">↗ +12.4% vs last mo</span></div>
+                  <div><small>STOCK VALUE</small><strong>NPR 42,10,000</strong><span>Across 3 godowns</span></div>
+                  <div><small>TOTAL SKUS</small><strong>1,284</strong><span>Multi-unit tracked</span></div>
+                  <div><small>LOW / REORDER</small><strong className="ledger-due">2</strong><span>Action recommended</span></div>
+                </div>
+                <div className="ledger-panel">
+                  <div className="ledger-panel-head"><div><strong>Business Pulse — 7-Day Sales vs. Purchases</strong>
+                    <small>Filtered by: {category} Categories (NPR)</small></div>
+                    <span><i className="ledger-swatch-sales" /> Sales <i className="ledger-swatch-purchase" /> Purchases</span></div>
+                  <div className="ledger-bars ledger-bars-large" aria-hidden="true">
+                    {PULSE.map((d) => (
+                      <div className="ledger-bar-group" key={d.day}>
+                        <span className="ledger-bar-sales" style={{ height: `${(d.sales / 180) * 100}%` }} />
+                        <span className="ledger-bar-purchase" style={{ height: `${(d.purchases / 180) * 100}%` }} />
+                        <small>{d.day}</small>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <StockTable rows={stock} />
+              </>)}
+
+              {moduleIndex === 1 && <StockTable rows={stock} />}
+
+              {moduleIndex === 2 && (
+                <div className="ledger-panel ledger-calculator">
+                  <strong>Tile box calculator</strong>
+                  <p>Enter the floor area and one box coverage. We add 10% for cutting and wastage.</p>
+                  <label>Floor area (sq. ft)<span className="ledger-hint">Numbers only, e.g. 240</span>
+                    <input inputMode="decimal" value={tileArea} onChange={(e) => setTileArea(e.target.value)} /></label>
+                  <label>Coverage per box (sq. ft)<span className="ledger-hint">Printed on the box, e.g. 16</span>
+                    <input inputMode="decimal" value={tileCoverage} onChange={(e) => setTileCoverage(e.target.value)} /></label>
+                  <p className="ledger-calc-result" role="status">
+                    {tileBoxes === null ? 'Enter valid numbers to calculate boxes.' : `You need about ${tileBoxes} boxes (including 10% wastage).`}
+                  </p>
+                </div>
+              )}
+
+              {moduleIndex === 3 && (
+                <div className="ledger-panel">
+                  <div className="ledger-panel-head"><strong>Udharo — customer credit due (demo)</strong><span>18 ACCOUNTS</span></div>
+                  <table className="ledger-table"><thead><tr><th>Customer</th><th>Due (NPR)</th><th>Oldest bill</th><th>Status</th></tr></thead>
+                    <tbody>
+                      <tr><td>Ram Furniture House</td><td>84,000</td><td>12 days</td><td><span className="ledger-status is-low">FOLLOW UP</span></td></tr>
+                      <tr><td>Sita Hardware</td><td>52,500</td><td>4 days</td><td><span className="ledger-status is-ok">CURRENT</span></td></tr>
+                      <tr><td>Himal Tiles Centre</td><td>79,500</td><td>21 days</td><td><span className="ledger-status is-reorder">OVERDUE</span></td></tr>
+                    </tbody></table>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       </section>
 
-      <section className="soft-section soft-services" id="services">
-        <div className="soft-section-heading">
-          <span className="soft-kicker">WHAT WE DO</span>
-          <h2>Technology that works<br />as hard as you do.</h2>
-          <p>From your first digital workflow to a complete business platform, we make the complicated feel simple.</p>
+      <section className="ledger-build" id="solutions">
+        <div className="ledger-build-head">
+          <div><span className="ledger-kicker">WHAT WE BUILD</span><h2>Systems built around your operations.</h2></div>
+          <p>One partner for your business ERP, practical AI assistants, and custom web or mobile applications.</p>
         </div>
-        <div className="soft-service-grid">
-          <article className="soft-service-card">
-            <span className="soft-service-icon service-erp"><Layers3 size={21} /></span>
-            <span className="soft-card-number">01 / BUSINESS SYSTEMS</span>
-            <h3>ERP for the whole business</h3>
+        <div className="ledger-build-grid">
+          <article><span>01 / BUSINESS SYSTEMS</span><h3>ERP for the whole business</h3>
             <p>Bring sales, inventory, purchasing, finance, people, and production together in one dependable workspace.</p>
-            <a href="#solutions">Explore ERP <ArrowRight size={15} /></a>
-          </article>
-          <article className="soft-service-card">
-            <span className="soft-service-icon service-ai"><MessageSquareText size={21} /></span>
-            <span className="soft-card-number">02 / AI THAT HELPS</span>
-            <h3>AI chatbots for business</h3>
+            <a href="#workspace">Explore ERP →</a></article>
+          <article><span>02 / AI THAT HELPS</span><h3>AI chatbots for business</h3>
             <p>Give customers quick answers and help teams find information, qualify enquiries, and handle repetitive tasks.</p>
-            <a href="#contact">Talk about AI <ArrowRight size={15} /></a>
-          </article>
-          <article className="soft-service-card">
-            <span className="soft-service-icon service-dev"><Code2 size={21} /></span>
-            <span className="soft-card-number">03 / BUILT FOR YOU</span>
-            <h3>Custom software & apps</h3>
+            <a href="mailto:contact.softvisory@gmail.com?subject=AI%20chatbot%20enquiry">Talk about AI →</a></article>
+          <article><span>03 / BUILT FOR YOU</span><h3>Custom software &amp; apps</h3>
             <p>Get a focused web or mobile application shaped around your processes, integrations, and next stage of growth.</p>
-            <a href="#contact">Discuss a project <ArrowRight size={15} /></a>
-          </article>
+            <a href="mailto:contact.softvisory@gmail.com?subject=Custom%20software%20project">Start a project →</a></article>
         </div>
       </section>
 
-      <section className="soft-solutions" id="solutions">
-        <div className="soft-solutions-copy">
-          <span className="soft-kicker soft-kicker-light">A BETTER WAY TO RUN OPERATIONS</span>
-          <h2>From the first order<br />to the final report.</h2>
-          <p>Know what is happening across your business without chasing spreadsheets, messages, and disconnected tools.</p>
-          <a className="soft-button soft-button-light" href="/request-trial">See it in your business <ArrowRight size={16} /></a>
-        </div>
-        <div className="soft-solution-list">
-          {[
-            ['01', 'Sell and serve', 'Quotes, invoices, customers, credit, and clear payment tracking.'],
-            ['02', 'Buy and stock', 'Purchases, suppliers, stock movements, and smarter replenishment.'],
-            ['03', 'Build and deliver', 'Production, material use, labour costs, and finished goods.'],
-            ['04', 'Understand and improve', 'Connected reports and AI assistance to spot what needs attention.'],
-          ].map(([number, title, copy]) => (
-            <article key={number}><span>{number}</span><div><h3>{title}</h3><p>{copy}</p></div><ChevronRight size={17} /></article>
-          ))}
-        </div>
-      </section>
-
-      <section className="soft-pricing soft-section" id="pricing">
-        <div className="soft-section-heading soft-section-heading-center">
-          <span className="soft-kicker">CLEAR, BUSINESS-READY PLANS</span>
-          <h2>Start small. Scale with confidence.</h2>
-          <p>Choose the right workspace for your team. Every trial includes 15 days to explore before you decide.</p>
-        </div>
-        {plansLoading ? (
-          <div className="soft-pricing-note" role="status">Loading current plans…</div>
-        ) : plans.length > 0 ? (
-          <div className="soft-plan-grid">
+      <section className="ledger-pricing" id="pricing">
+        <span className="ledger-kicker">PRICING</span>
+        <h2>Transparent NPR plans</h2>
+        <p className="ledger-pricing-note">Monthly billing. No payment required to request your 15-day trial — access begins after workspace approval.</p>
+        {plansLoading ? <p role="status">Loading current plans…</p> : (
+          <div className="ledger-plan-grid">
             {plans.map((plan, index) => (
-              <article className={`soft-plan-card ${index === 1 ? 'soft-plan-featured' : ''}`} key={plan.code}>
-                {index === 1 && <span className="soft-plan-ribbon">POPULAR CHOICE</span>}
-                <span className="soft-plan-name">{plan.name}</span>
+              <article className={`ledger-plan ${index === 1 ? 'is-popular' : ''}`} key={plan.code}>
+                <div className="ledger-plan-head"><span>{plan.name.toUpperCase()}</span>
+                  {index === 1 && <span className="ledger-popular">POPULAR CHOICE</span>}</div>
                 <p>For businesses ready to bring their operations together.</p>
-                <div className="soft-plan-price"><strong>{formatNpr(plan.monthly_price_npr)}</strong><span>/ month</span></div>
-                <div className="soft-plan-seats">{plan.max_users} team member{plan.max_users === 1 ? '' : 's'} included</div>
+                <div className="ledger-plan-price">{formatNpr(plan.monthly_price_npr)}</div>
+                <div className="ledger-plan-cycle">/ month · billed monthly</div>
                 <ul>
-                  {(plan.features ?? []).filter((feature) => feature.enabled !== false).slice(0, 5).map((feature) => (
-                    <li key={feature.code}><Check size={15} />{feature.name}</li>
-                  ))}
-                  <li><Check size={15} />15-day free trial</li>
+                  <li>— {plan.max_users} team member{plan.max_users === 1 ? '' : 's'} included</li>
+                  {(plan.features ?? []).filter((f) => f.enabled !== false).slice(0, 5)
+                    .map((f) => <li key={f.code}>— {f.name}</li>)}
+                  <li>— 15-day free trial</li>
                 </ul>
-                <a className={`soft-plan-cta ${index === 1 ? 'is-featured' : ''}`} href="/request-trial">Try this plan <ArrowRight size={15} /></a>
+                <a className={`ledger-plan-cta ${index === 1 ? 'is-featured' : ''}`} href="/request-trial">
+                  Try this plan{index === 1 ? ' →' : ''}</a>
               </article>
             ))}
           </div>
-        ) : (
-          <div className="soft-pricing-contact">
-            <div><span className="soft-service-icon service-erp"><Sparkles size={20} /></span><div><strong>{plansError ? 'Let’s find your right-fit plan.' : 'Plans for the way you work.'}</strong><p>Tell us about your team and we’ll help you choose a setup that fits.</p></div></div>
-            <a className="soft-button soft-button-primary" href="mailto:contact.softvisory@gmail.com?subject=Softvisory%20pricing%20enquiry">Get pricing <ArrowRight size={16} /></a>
-          </div>
         )}
-        <p className="soft-pricing-footnote"><ShieldCheck size={14} /> No payment required to request your 15-day trial. Access begins after workspace approval.</p>
       </section>
 
-      <section className="soft-about" id="about">
-        <div className="soft-about-mark"><BrandLogo className="brand-logo-about" /></div>
-        <div className="soft-about-copy">
-          <span className="soft-kicker">ABOUT SOFTVISORY</span>
-          <h2>Good technology should<br />make business feel easier.</h2>
-          <p>Softvisory helps businesses turn everyday operational challenges into thoughtful software. We pair practical business understanding with modern engineering to deliver systems your people can actually use.</p>
-          <div className="soft-about-values"><span><CheckCircle2 size={16} /> Practical by design</span><span><CheckCircle2 size={16} /> Built around your team</span><span><CheckCircle2 size={16} /> Ready to grow with you</span></div>
+      <footer className="ledger-footer">
+        <div className="ledger-footer-grid">
+          <div>
+            <span className="ledger-footer-logo"><BrandLogo className="brand-logo-footer" /></span>
+            <p>Architectural-grade ERP for Furniture Showrooms, Hardware &amp; Building Materials, and Tiles &amp; Sanitary Ware.</p>
+          </div>
+          <nav aria-label="Product"><span>PRODUCT</span><a href="#workspace">Live Workspace</a><a href="/login">Client sign in</a><a href="#modules">Trade Modules</a><a href="#pricing">Pricing (NPR)</a></nav>
+          <nav aria-label="Trades"><span>TRADES</span><a href="#workspace">Tiles &amp; Sanitary</a><a href="#workspace">Hardware Stores</a><a href="#workspace">Furniture Workshops</a></nav>
+          <div className="ledger-footer-contact"><span>CONTACT</span>
+            <a href="mailto:contact.softvisory@gmail.com">contact.softvisory@gmail.com</a>
+            <a href="tel:+9779861544600">9861544600</a>
+            <span>Nepal (NPT +05:45)</span></div>
         </div>
-      </section>
-
-      <section className="soft-contact" id="contact">
-        <div><span className="soft-kicker soft-kicker-light">LET’S MAKE YOUR NEXT MOVE</span><h2>Have a business challenge<br />in mind?</h2><p>Tell us what you’re trying to improve. We’ll help you find a practical next step.</p></div>
-        <div className="soft-contact-actions">
-          <a className="soft-contact-link" href="tel:+9779861544600"><span><Phone size={17} /></span><div><small>CALL US</small><strong>9861544600</strong></div><ArrowUpRight size={16} /></a>
-          <a className="soft-contact-link" href="mailto:contact.softvisory@gmail.com"><span><Mail size={17} /></span><div><small>EMAIL US</small><strong>contact.softvisory@gmail.com</strong></div><ArrowUpRight size={16} /></a>
-          <button className="soft-button soft-button-light" type="button" onClick={openDemo}><CirclePlay size={17} /> Watch the product demo</button>
+        <div className="ledger-footer-base">
+          <span>© {new Date().getFullYear()} Softvisory. All rights reserved.</span>
+          <span>Built for Nepali Retail &amp; Distribution.</span>
         </div>
-      </section>
-
-      <footer className="soft-footer">
-        <a className="soft-brand" href="/" aria-label="Softvisory home">
-          <BrandLogo className="brand-logo-footer" />
-        </a>
-        <span>Thoughtful software. Better business.</span>
-        <div><a href="/login">Client sign in</a><a href="/request-trial">Request a trial</a><a href="mailto:contact.softvisory@gmail.com">Contact</a></div>
-        <small>© {new Date().getFullYear()} Softvisory. All rights reserved.</small>
       </footer>
-
-      {demoOpen && (
-        <div className="soft-demo-backdrop" role="presentation" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setDemoOpen(false);
-        }}>
-          <section className="soft-demo-dialog" role="dialog" aria-modal="true" aria-labelledby="soft-demo-title">
-            <div className="soft-demo-top"><div><span className="soft-demo-live"><i /> PRODUCT WALKTHROUGH</span><h2 id="soft-demo-title">A clearer view of your business.</h2></div><button type="button" className="soft-demo-close" aria-label="Close demo" onClick={() => setDemoOpen(false)}><X size={20} /></button></div>
-            <div className="soft-demo-screen">
-              <div className="soft-demo-screen-header"><span className="soft-mini-mark">sb</span><strong>Smart Business</strong><span className="soft-demo-screen-status"><i /> Demo workspace</span></div>
-              <div className="soft-demo-screen-content">
-                <div className="soft-demo-screen-sidebar"><span className="active"><Layers3 size={14} /> Overview</span><span><ReceiptText size={13} /> Sales</span><span><Boxes size={14} /> Inventory</span><span><Store size={14} /> Workshop</span></div>
-                <div className="soft-demo-screen-main">
-                  <div className="soft-demo-caption"><small>YOUR BUSINESS, CONNECTED</small><strong>{demoSteps[demoStep].title}</strong><p>{demoSteps[demoStep].copy}</p></div>
-                  <div className={`soft-demo-visual demo-scene-${demoStep}`}>
-                    {demoStep === 0 && <><div className="demo-stat"><small>Sales this month</small><strong>NPR 8.42L</strong><span>↗ 12.8%</span></div><div className="demo-stat"><small>Stocked products</small><strong>1,284</strong><span>Across 4 categories</span></div><div className="demo-chart"><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /></div></>}
-                    {demoStep === 1 && <><div className="demo-order"><span className="demo-order-icon"><ReceiptText size={14} /></span><div><small>ORDER · SO-1084</small><strong>Custom dining set</strong><span>Customer · Maya Home</span></div><b>In production</b></div><div className="demo-order"><span className="demo-order-icon"><Boxes size={14} /></span><div><small>INVENTORY CHECK</small><strong>Oak wood · 24.5 ft³</strong><span>Materials reserved for order</span></div><b className="demo-order-green">Ready</b></div></>}
-                    {demoStep === 2 && <><div className="demo-chat-bubble">How did sales do this week?</div><div className="demo-chat-reply"><span><Sparkles size={14} /> Business assistant</span><p>Sales are up <strong>12.8%</strong> from last week. Wardrobes led the increase. Two popular items may need restocking soon.</p></div></>}
-                  </div>
-                </div>
-              </div>
-              <div className="soft-demo-controls"><button type="button" onClick={() => setPlaying((current) => !current)} aria-label={playing ? 'Pause demo' : 'Play demo'}>{playing ? <Pause size={15} /> : <Play size={15} />}</button><div className="soft-demo-progress" aria-label={`Demo scene ${demoStep + 1} of ${demoSteps.length}`}>{demoSteps.map((step, index) => <button key={step.title} type="button" aria-label={`Show scene ${index + 1}: ${step.title}`} aria-current={index === demoStep ? 'step' : undefined} onClick={() => { setDemoStep(index); setPlaying(false); }}><span style={{ width: index === demoStep ? '100%' : index < demoStep ? '100%' : '0%' }} /></button>)}</div><span>{String(demoStep + 1).padStart(2, '0')} / {String(demoSteps.length).padStart(2, '0')}</span></div>
-            </div>
-            <div className="soft-demo-bottom"><span>Explore how a connected workspace could work for your business.</span><a href="mailto:contact.softvisory@gmail.com?subject=Book%20a%20Softvisory%20ERP%20demo">Request a live demo <ArrowRight size={15} /></a></div>
-          </section>
-        </div>
-      )}
     </main>
+  );
+}
+
+function StockTable({ rows }: { rows: readonly (typeof DEMO_STOCK)[number][] }) {
+  return (
+    <div className="ledger-panel ledger-stock">
+      <div className="ledger-panel-head"><strong>LIVE STOCK SNAPSHOT · DEMO</strong><a href="/request-trial">Manage all SKUs →</a></div>
+      <div className="ledger-table-wrap">
+        <table className="ledger-table">
+          <thead><tr><th>Code</th><th>Item Description</th><th>Category</th><th>Unit Qty</th><th>Godown</th><th>Status</th></tr></thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.code}><td className="ledger-mono">{row.code}</td><td>{row.item}</td>
+                <td className="ledger-mono">{row.category}</td><td className="ledger-mono">{row.qty}</td>
+                <td>{row.godown}</td>
+                <td><span className={`ledger-status ${row.status === 'IN STOCK' ? 'is-ok' : row.status === 'LOW STOCK' ? 'is-low' : 'is-reorder'}`}>{row.status}</span></td></tr>
+            ))}
+            {rows.length === 0 && <tr><td colSpan={6}>No demo items in this category.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }
 

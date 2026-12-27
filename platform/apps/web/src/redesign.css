@@ -1,5 +1,5 @@
 /* Redesign 2026-12-27 — simple clean system. Loaded LAST, wins everywhere.
-   Warm neutral + one deep-green accent. No gradients/glow/glass/purple. */
+   Warm neutral + one deep-green accent. No gradients/glow/glass/green. */
 :root{
   --bg:#FAFAF9; --surface:#fff; --ink:#1C1917; --ink2:#57534E; --muted:#6B6660;
   --line:#E7E5E4; --line2:#D6D3D1; --accent:#166534; --accent-dark:#14532D;
@@ -113,7 +113,7 @@ label{font-size:12.5px;font-weight:650;color:var(--ink2)}
   .primary-action,.secondary-action{min-height:44px}
 }
 
-/* Legacy marketing/portal purple remnants: root-cause specificity fixes.
+/* Legacy marketing/portal green remnants: root-cause specificity fixes.
    Hero h1 is NOT inside .soft-hero-copy (that class is the paragraph). */
 .soft-hero h1{color:var(--ink)!important;letter-spacing:-.035em;font-weight:800}
 .soft-hero h1 span{color:var(--accent)!important}
@@ -145,3 +145,9 @@ label{font-size:12.5px;font-weight:650;color:var(--ink2)}
   .brand-logo-sidebar{width:170px}
   .brand-logo-admin{width:120px}
 }
+
+/* Ledger harmonization (Krishna reference 2026-12-27): cream paper + mono labels in app */
+:root{--bg:#FAF8F2;--line:#DDD8C9;--accent:#1E5B33;--accent-dark:#174A29;--accent-soft:#EAF2EA}
+.sidebar .workspace-label,.nav-label,.metric-label,.eyebrow,thead th,.preview-table th{
+  font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace!important}
+.panel,.metric-card,.preview-table-panel{border-radius:8px}

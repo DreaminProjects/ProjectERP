@@ -63,7 +63,12 @@ export class DraftActionsController {
     @Headers('x-user-id') u?: string, @Headers('x-user-permissions') p?: string) {
     const ctx = getContext(t, u, p);
     const input = asObject(body);
-    let transcript = readText(input.transcript, 'Transcript', 2000);
+    let transcript = typeof input.transcript === 'string' ? input.transcript.trim().slice(0, 2000) : '';
+    if (!transcript) { // Empty message: clarify gracefully, never error/post.
+      const fallback = clarify('mixed');
+      return { intent: 'clarify', language: 'mixed', answer: null, reply: fallback.reply,
+        suggestions: fallback.suggestions, understanding: { mode: 'deterministic' }, warnings: [] };
+    }
     // Follow-up answer to our own clarifying question ("सफा kati ota?" ->
     // "दुईवटा"): resume the pending command instead of clarifying again.
     const pendingCommand = typeof input.pendingCommand === 'string'
@@ -336,7 +341,7 @@ export class DraftActionsController {
     const base = { intent: route.intent, language: route.language,
       understanding: { mode: 'deterministic' as const }, warnings: [] as string[] };
     switch (route.intent) {
-      case 'greeting': case 'help': case 'thanks': case 'clarify':
+      case 'greeting': case 'help': case 'thanks': case 'clarify': case 'out_of_scope':
         return { ...base, answer: null, reply: route.reply, suggestions: route.suggestions };
       case 'low_stock': {
         const products = await this.catalogProducts(ctx);

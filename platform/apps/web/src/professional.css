@@ -24,14 +24,14 @@
   --shadow-pop: 0 12px 32px rgba(15, 23, 42, 0.12);
 
   /* Semantic colour (Von Restorff: one accent stands out, rest is neutral) */
-  --ink: #17233b;
-  --ink-secondary: #43536b;
-  --ink-muted: #5b6b82; /* ≥5.9:1 on white — WCAG AA for small text */
-  --line: #e2e8f0;
+  --ink: #173b22;
+  --ink-secondary: #436b4f;
+  --ink-muted: #80745d; /* ≥5.9:1 on white — WCAG AA for small text */
+  --line: #e2f0e6;
   --danger: #b42318; --danger-soft: #fef3f2; --danger-line: #fecdca;
   --success: #067647; --success-soft: #ecfdf3; --success-line: #abefc6;
   --warning: #b54708; --warning-soft: #fffaeb; --warning-line: #fedf89;
-  --focus-ring: 0 0 0 3px rgba(79, 70, 229, 0.28);
+  --focus-ring: 0 0 0 3px rgba(30,91,51,.28);
 }
 
 /* Numbers line up in columns and never jitter while loading (Jakob: ledgers
@@ -44,11 +44,11 @@
    never outline:none without a replacement). */
 button:focus-visible, a:focus-visible, input:focus-visible,
 [role="combobox"]:focus-visible, [role="tab"]:focus-visible {
-  outline: 2px solid var(--accent, #4f46e5);
+  outline: 2px solid var(--accent, #54d77d);
   outline-offset: 2px;
 }
 .input-wrap:focus-within {
-  border-color: var(--accent, #4f46e5);
+  border-color: var(--accent, #54d77d);
   box-shadow: var(--focus-ring);
 }
 
@@ -64,14 +64,14 @@ button { transition: background-color 120ms ease, border-color 120ms ease; }
 
 /* Flat primary action — no gradient, no glow (Aesthetic-Usability). */
 .sign-in-button {
-  background: var(--accent, #4f46e5);
+  background: var(--accent, #54d77d);
   box-shadow: none;
   border-radius: var(--radius-md);
 }
-.sign-in-button:hover:not(:disabled) { background: var(--accent-dark, #4338ca); }
-.brand-mark { background: var(--accent, #4f46e5); box-shadow: none; }
-.bar-fill, .bar-column:nth-child(6) .bar-fill { background: var(--accent, #4f46e5); }
-.login-backdrop, .portal-page { background: #f4f6fa; }
+.sign-in-button:hover:not(:disabled) { background: var(--accent-dark, #38ca65); }
+.brand-mark { background: var(--accent, #54d77d); box-shadow: none; }
+.bar-fill, .bar-column:nth-child(6) .bar-fill { background: var(--accent, #54d77d); }
+.login-backdrop, .portal-page { background: #f4faf6; }
 
 /* Forms: labelled, readable, forgiving (Postel). Errors sit under the field
    they belong to and are wired with aria-describedby in markup. */
@@ -98,7 +98,7 @@ input[aria-invalid="true"], .input-wrap:has(input[aria-invalid="true"]) {
 }
 .ui-empty-icon, .ui-error-icon {
   display: grid; place-items: center; width: 40px; height: 40px;
-  border-radius: 50%; background: #eef2f7; color: var(--ink-muted);
+  border-radius: 50%; background: #eef7f1; color: var(--ink-muted);
 }
 .ui-error-icon { background: var(--danger-soft); color: var(--danger); }
 .ui-empty-title { margin: 4px 0 0; font-size: 15px; font-weight: 700; color: var(--ink); }
@@ -107,7 +107,7 @@ input[aria-invalid="true"], .input-wrap:has(input[aria-invalid="true"]) {
 .ui-skeleton { display: grid; gap: 10px; padding: var(--space-4); }
 .ui-skeleton-line {
   height: 14px; border-radius: 6px;
-  background: linear-gradient(90deg, #e8edf4 25%, #f2f5f9 50%, #e8edf4 75%);
+  background: linear-gradient(90deg, #e8f4ec 25%, #f2f9f4 50%, #e8f4ec 75%);
   background-size: 200% 100%;
   animation: ui-skeleton-shimmer 1.2s ease-in-out infinite;
 }
