@@ -430,7 +430,6 @@ export function App() {
         </nav>
 
         <div className="sidebar-bottom">
-          <div className="security-note"><ShieldCheck size={16} /><span>Secure workspace</span></div>
           <button className="profile-button" type="button" onClick={() => void handleLogout()}>
             <span className="avatar">{initials(user.displayName)}</span>
             <span className="profile-copy"><strong>{user.displayName}</strong><small>{formatRole(user.role)}</small></span>

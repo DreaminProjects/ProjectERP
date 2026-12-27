@@ -141,6 +141,7 @@ describe('industry dashboard review', () => {
     const navLabels = within(navigation).getAllByRole('button').map((b) => b.textContent?.trim()).filter(Boolean);
     expect(navLabels).toEqual(['Overview','Sales & invoices','Customers & credit','Inventory & materials','Purchases & suppliers','Payments due','Accounting & cashbook','Employees & attendance','Custom orders & workshop','Orders & quotes','Returns & adjustments']);
     expect(screen.queryByRole('button', { name: /Reports & insights|IRD sync|Settings/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('Secure workspace')).not.toBeInTheDocument();
     for (const [navigationLabel, heading] of pages) {
       fireEvent.click(within(navigation).getByRole('button', { name: navigationLabel }));
       expect((await screen.findAllByRole('heading', { name: heading })).length).toBeGreaterThan(0);
