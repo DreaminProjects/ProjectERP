@@ -91,7 +91,7 @@ describe('industry dashboard review', () => {
     fireEvent.click(within(supplierCreditCard!).getByRole('button', { name: 'Keep' }));
     expect(within(supplierCreditCard!).getByRole('button', { name: 'Keep' })).toHaveAttribute('aria-pressed', 'true');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Customers & credit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Customers' }));
     expect(await screen.findByRole('heading', { name: 'Customers & balances' })).toBeInTheDocument();
     expect(screen.getAllByText('Live business records').length).toBeGreaterThan(0);
 
@@ -126,26 +126,32 @@ describe('industry dashboard review', () => {
     await screen.findByRole('heading', { name: 'Furniture store' });
 
     const pages = [
-      ['Sales & invoices', 'Sales & invoices'],
-      ['Inventory & materials', 'Inventory & materials'],
-      ['Custom orders & workshop', 'Custom orders & workshop'],
-      ['Returns & adjustments', 'Returns & adjustments'],
-      ['Customers & credit', 'Customers & balances'],
-      ['Purchases & suppliers', 'Purchases & suppliers'],
-      ['Employees & attendance', 'Employees & attendance'],
+      ['Sales', 'Sales & invoices'],
+      ['Inventory', 'Inventory & materials'],
+      ['Custom orders', 'Custom orders & workshop'],
+      ['Returns', 'Returns & adjustments'],
+      ['Customers', 'Customers & balances'],
+      ['Purchases', 'Purchases & suppliers'],
+      ['Employees', 'Employees & attendance'],
       ['Payments due', 'Payments due'],
-      ['Accounting & cashbook', 'Accounting & cashbook'],
+      ['Accounting', 'Accounting & cashbook'],
     ];
     const navigation = screen.getByRole('navigation', { name: 'Main navigation' });
     // Krishna-approved ranking 2026-12-27, exact order.
     const navLabels = within(navigation).getAllByRole('button').map((b) => b.textContent?.trim()).filter(Boolean);
-    expect(navLabels).toEqual(['Overview','Sales & invoices','Customers & credit','Inventory & materials','Purchases & suppliers','Payments due','Accounting & cashbook','Employees & attendance','Custom orders & workshop','Orders & quotes','Returns & adjustments']);
+    expect(navLabels).toEqual(['Overview','Sales','Customers','Inventory','Purchases','Payments due','Accounting','Employees','Custom orders','Orders & quotes','Returns']);
     expect(screen.queryByRole('button', { name: /Reports & insights|IRD sync|Settings/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Secure workspace')).not.toBeInTheDocument();
+    // Profile/logout live in the top-right avatar menu, not the sidebar.
+    expect(within(navigation).queryByText(/Sample Owner/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Account menu for/ }));
+    expect(screen.getByRole('menuitem', { name: /Sign out/ })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /Workspace settings/ })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
     for (const [navigationLabel, heading] of pages) {
       fireEvent.click(within(navigation).getByRole('button', { name: navigationLabel }));
       expect((await screen.findAllByRole('heading', { name: heading })).length).toBeGreaterThan(0);
-      if (navigationLabel === 'Accounting & cashbook') {
+      if (navigationLabel === 'Accounting') {
         expect(await screen.findByRole('heading', { name: 'Record cashbook income or expense' })).toBeInTheDocument();
       }
     }

@@ -1,5 +1,5 @@
 import { BrandLogo } from './brand';
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Boxes,
@@ -20,6 +20,8 @@ import {
   PackageSearch,
   ReceiptText,
   Search,
+  Settings,
+  ChevronDown,
   ShieldCheck,
   Store,
   Truck,
@@ -79,23 +81,25 @@ type PageId = AppPage;
 
 const navigationGroups: {
   label: string;
-  items: { id: PageId; label: string; icon: typeof LayoutDashboard }[];
+  items: { id: PageId; label: string; icon: typeof LayoutDashboard; tone: string }[];
 }[] = [
   {
     // Krishna-approved ranking 2026-12-27: most-used first, exact order.
+    // Short single-line labels; full page titles stay on each page.
+    // Tones: distinct warm/green family per item, no purple/blue dominance.
     label: 'WORKSPACE',
     items: [
-      { id: 'overview', label: 'Overview', icon: Gauge },
-      { id: 'sales', label: 'Sales & invoices', icon: ReceiptText },
-      { id: 'customers', label: 'Customers & credit', icon: HandCoins },
-      { id: 'inventory', label: 'Inventory & materials', icon: PackageSearch },
-      { id: 'suppliers', label: 'Purchases & suppliers', icon: Truck },
-      { id: 'payroll', label: 'Payments due', icon: Wallet },
-      { id: 'accounting', label: 'Accounting & cashbook', icon: NotebookText },
-      { id: 'employees', label: 'Employees & attendance', icon: CalendarCheck2 },
-      { id: 'workflow', label: 'Custom orders & workshop', icon: Hammer },
-      { id: 'orders', label: 'Orders & quotes', icon: FileSpreadsheet },
-      { id: 'adjustments', label: 'Returns & adjustments', icon: Undo2 },
+      { id: 'overview', label: 'Overview', icon: Gauge, tone: 'green' },
+      { id: 'sales', label: 'Sales', icon: ReceiptText, tone: 'emerald' },
+      { id: 'customers', label: 'Customers', icon: HandCoins, tone: 'amber' },
+      { id: 'inventory', label: 'Inventory', icon: PackageSearch, tone: 'teal' },
+      { id: 'suppliers', label: 'Purchases', icon: Truck, tone: 'orange' },
+      { id: 'payroll', label: 'Payments due', icon: Wallet, tone: 'rose' },
+      { id: 'accounting', label: 'Accounting', icon: NotebookText, tone: 'olive' },
+      { id: 'employees', label: 'Employees', icon: CalendarCheck2, tone: 'lime' },
+      { id: 'workflow', label: 'Custom orders', icon: Hammer, tone: 'brown' },
+      { id: 'orders', label: 'Orders & quotes', icon: FileSpreadsheet, tone: 'gold' },
+      { id: 'adjustments', label: 'Returns', icon: Undo2, tone: 'sage' },
     ],
   },
 ];
@@ -116,6 +120,8 @@ export function App() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState('');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent): void {
@@ -126,11 +132,23 @@ export function App() {
       } else if (event.key === 'Escape') {
         setCommandOpen(false);
         setMobileNavOpen(false);
+        setProfileMenuOpen(false);
       }
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
+
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    function onPointerDown(event: MouseEvent): void {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(event.target as Node)) {
+        setProfileMenuOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [profileMenuOpen]);
 
   useEffect(() => {
     const onHashChange = () => setActivePage(resolvePage(window.location.hash, user?.role));
@@ -219,9 +237,7 @@ export function App() {
       group.items.map((item) => ({
         ...item,
         group: group.label,
-        resolvedLabel: item.id === 'inventory' || item.id === 'workflow' || item.id === 'adjustments'
-          ? getPageTitle(item.id, previewType)
-          : item.label,
+        resolvedLabel: item.label,
       })),
     ),
     [previewType, visibleNavGroups],
@@ -406,12 +422,9 @@ export function App() {
         <nav className="primary-nav" aria-label="Main navigation">
           {visibleNavGroups.map((group) => (
             <div className="nav-group" key={group.label}>
-              <span className="workspace-label nav-label">{group.label}</span>
               {group.items.map((item) => {
                 const Icon = item.icon;
-                const label = item.id === 'inventory' || item.id === 'workflow' || item.id === 'adjustments'
-                  ? getPageTitle(item.id, previewType)
-                  : item.label;
+                const label = item.label;
                 return (
                   <button
                     className={`nav-item ${activePage === item.id ? 'active' : ''}`}
@@ -420,8 +433,8 @@ export function App() {
                     key={item.id}
                     onClick={() => navigateTo(item.id)}
                   >
-                    <Icon size={26} strokeWidth={2.6} />
-                    <span>{label}</span>
+                    <span className={`nav-icon nav-tone-${item.tone}`} aria-hidden="true"><Icon size={21} strokeWidth={2.5} /></span>
+                    <span className="nav-label-text">{label}</span>
                   </button>
                 );
               })}
@@ -429,13 +442,6 @@ export function App() {
           ))}
         </nav>
 
-        <div className="sidebar-bottom">
-          <button className="profile-button" type="button" onClick={() => void handleLogout()}>
-            <span className="avatar">{initials(user.displayName)}</span>
-            <span className="profile-copy"><strong>{user.displayName}</strong><small>{formatRole(user.role)}</small></span>
-            <LogOut size={16} aria-label="Sign out" />
-          </button>
-        </div>
       </aside>
 
       <main className="main-content">
@@ -470,9 +476,39 @@ export function App() {
             <button className="icon-button help-button" type="button" aria-label="About workspace data" title="Workspace information">
               <CircleHelp size={18} />
             </button>
-            <button className="top-profile" type="button" onClick={() => void handleLogout()} aria-label="Sign out">
-              <span className="avatar small-avatar">{initials(user.displayName)}</span>
-            </button>
+            <div className="profile-menu-wrap" ref={profileMenuRef}>
+              <button
+                className="top-profile"
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={profileMenuOpen}
+                aria-label={`Account menu for ${user.displayName}`}
+                onClick={() => setProfileMenuOpen((open) => !open)}
+              >
+                <span className="avatar small-avatar">{initials(user.displayName)}</span>
+                <span className="top-profile-copy"><strong>{user.displayName}</strong><small>{formatRole(user.role)}</small></span>
+                <ChevronDown size={15} aria-hidden="true" />
+              </button>
+              {profileMenuOpen && (
+                <div className="profile-menu" role="menu" aria-label="Account">
+                  <div className="profile-menu-head">
+                    <span className="avatar">{initials(user.displayName)}</span>
+                    <span className="profile-copy"><strong>{user.displayName}</strong><small>{user.email}</small><small>{formatRole(user.role)} · {user.tenantName || ''}</small></span>
+                  </div>
+                  <button type="button" role="menuitem" onClick={() => { setProfileMenuOpen(false); navigateTo('settings'); }}>
+                    <Settings size={16} aria-hidden="true" /> Workspace settings
+                  </button>
+                  {user.role === 'owner' && (
+                    <button type="button" role="menuitem" onClick={() => { setProfileMenuOpen(false); setBillingOpen(true); }}>
+                      <CreditCard size={16} aria-hidden="true" /> Billing
+                    </button>
+                  )}
+                  <button type="button" role="menuitem" className="profile-menu-logout" onClick={() => { setProfileMenuOpen(false); void handleLogout(); }}>
+                    <LogOut size={16} aria-hidden="true" /> Sign out
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
