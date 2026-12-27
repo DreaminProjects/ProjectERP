@@ -278,3 +278,24 @@ label{font-size:12.5px;font-weight:650;color:var(--ink2)}
 @media(max-width:560px){.page-wrap{padding:16px 12px 32px}.page-wrap .live-form-card{padding:16px}}
 .nav-tone-coral{background:#FFE1D6;color:#C2410C}
 .page-wrap .preview-table-panel+.preview-table-panel,.page-wrap .live-form-card+.preview-table-panel{margin-top:18px}
+
+/* Ledger forms: flat, no nested cards or numbered steps */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.page-wrap .transaction-form{padding:6px 22px 18px;border-radius:8px;box-shadow:none}
+.ledger-section{padding:16px 0;border-top:1px solid var(--border,#e7e5e4)}
+.ledger-section:first-child{border-top:0}
+.ledger-heading,.transaction-lines-heading h2{margin:0 0 12px;font-size:13px;font-weight:700;letter-spacing:.02em;color:var(--text-primary)}
+.transaction-lines-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.transaction-lines-heading h2{margin:0}
+.transaction-table-head{padding:10px 2px 6px;border-bottom:1px solid var(--border,#e7e5e4);text-transform:none;letter-spacing:0;font-size:12px;font-weight:600}
+.transaction-form .transaction-line{padding:10px 2px;border:0;border-bottom:1px solid var(--border,#e7e5e4);border-radius:0;background:transparent;align-items:center}
+.transaction-form .transaction-line-group+.transaction-line-group{margin-top:0}
+.transaction-line-total{text-align:right;font-variant-numeric:tabular-nums}
+.transaction-line-total strong{font-size:14px}
+.product-create-link{margin-top:4px;padding:0;border:0;background:none;color:#166534;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
+.product-create-link:hover{text-decoration:underline}
+.transaction-sticky-summary{margin-top:0;padding:14px 2px 2px;border:0;border-top:2px solid var(--text-primary,#1c1917);border-radius:0;background:rgba(255,255,255,.97);box-shadow:none;backdrop-filter:none}
+.ledger-meta-row .live-form-grid{max-width:640px}
+.custom-order-bom .transaction-lines{margin:0}
+@media(max-width:900px){.transaction-form .transaction-line{align-items:end}.transaction-line-total{text-align:left}}
+@media(max-width:560px){.page-wrap .transaction-form{padding:4px 14px 14px}.ledger-section{padding:13px 0}}
