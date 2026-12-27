@@ -516,4 +516,28 @@ describe('live inventory workspace', () => {
     });
     expect((await screen.findAllByText(/Image could not be saved for DIN-001/)).length).toBeGreaterThanOrEqual(2);
   });
+
+  it('material issue with quantity unknown linked to custom order', async () => {
+    const plywood = { id: '550e8400-e29b-41d4-a716-446655440020', sku: 'PLY-18', name: 'Plywood 18mm', category: 'Raw material', product_type: 'raw_material', business_type: 'furniture', base_unit_code: 'sheet', sale_price_npr: '0.00', expected_cost_npr: '900.00', conversions: [{ unitCode: 'sheet', toBaseFactor: '1' }] };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/catalog/products')) return response({ products: [plywood] });
+      if (url.endsWith('/inventory/balances')) return response({ balances: [] });
+      if (url.endsWith('/inventory/equipment')) return response({ equipment: [] });
+      if (url.endsWith('/inventory/movements') && init?.method === 'POST') return response({ movement: { id: 'm1' } }, 201);
+      if (url.endsWith('/inventory/movements')) return response({ movements: [{ id: 'm1', product_id: plywood.id, warehouse_code: 'MAIN', movement_type: 'material_issue', quantity_delta: '0', unit_code: 'sheet', unit_cost_npr: '900', source_reference: '', linked_product_id: null, linked_label: '10 lowbeds', quantity_unknown: true, created_at: new Date().toISOString() }] });
+      return response({ message: 'Unexpected request.' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<InventoryPage accessToken="t" businessType="furniture" title="Inventory & materials" />);
+    await screen.findByText('Material consumption');
+    expect(screen.getByText('10 lowbeds')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Movement'), { target: { value: 'material_issue' } });
+    fireEvent.change(screen.getByLabelText('Custom order / batch'), { target: { value: '10 lowbeds' } });
+    fireEvent.click(screen.getByLabelText('Quantity unknown'));
+    fireEvent.click(screen.getByRole('button', { name: 'Record movement' }));
+    await screen.findByText('Stock movement recorded.');
+    const call = fetchMock.mock.calls.find(([input, init]) => String(input).endsWith('/inventory/movements') && init?.method === 'POST');
+    expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ type: 'material_issue', quantityUnknown: true, linkedLabel: '10 lowbeds' });
+  });
 });

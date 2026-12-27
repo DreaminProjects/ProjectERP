@@ -18,7 +18,7 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { createPool } from './database';
 
-type MovementType = 'opening' | 'adjustment_in' | 'adjustment_out';
+type MovementType = 'opening' | 'adjustment_in' | 'adjustment_out' | 'material_issue';
 
 interface RequestContext {
   tenantId: string;
@@ -113,7 +113,7 @@ export class InventoryController {
     const context = getContext(tenantIdHeader, undefined, permissionsHeader, 'inventory:read');
     const result = await this.database.query(
       `SELECT id, product_id, warehouse_code, movement_type, quantity_delta::text,
-              unit_code, unit_cost_npr::text, source_reference, created_at
+              unit_code, unit_cost_npr::text, source_reference, linked_product_id, linked_label, quantity_unknown, created_at
        FROM stock_movements
        WHERE tenant_id = $1
        ORDER BY created_at DESC
@@ -161,7 +161,7 @@ export class InventoryController {
         [input.quantity, conversion.toBaseFactor],
       );
       const baseQuantity = quantityResult.rows[0].base_quantity as string;
-      if (/^0(?:\.0+)?$/.test(baseQuantity)) {
+      if (!input.quantityUnknown && /^0(?:\.0+)?$/.test(baseQuantity)) {
         throw new BadRequestException('The converted quantity is too small to store.');
       }
 
@@ -243,11 +243,13 @@ export class InventoryController {
       const movementResult = await client.query(
         `INSERT INTO stock_movements (
            id, tenant_id, product_id, user_id, warehouse_code, movement_type,
-           quantity_delta, unit_code, unit_cost_npr, source_reference, idempotency_key
+           quantity_delta, unit_code, unit_cost_npr, source_reference, idempotency_key,
+           linked_product_id, linked_label, quantity_unknown
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
          RETURNING id, product_id, warehouse_code, movement_type, quantity_delta::text,
-                   unit_code, unit_cost_npr::text, source_reference, created_at`,
+                   unit_code, unit_cost_npr::text, source_reference, linked_product_id,
+                   linked_label, quantity_unknown, created_at`,
         [
           randomUUID(),
           context.tenantId,
@@ -260,6 +262,9 @@ export class InventoryController {
           baseUnitCost,
           input.reference,
           input.idempotencyKey,
+          input.linkedProductId,
+          input.linkedLabel,
+          input.quantityUnknown,
         ],
       );
       await client.query('COMMIT');
@@ -823,6 +828,9 @@ interface MovementInput {
   unitCostNpr: string;
   warehouseCode: string;
   reference: string;
+  linkedProductId: string | null;
+  linkedLabel: string;
+  quantityUnknown: boolean;
   idempotencyKey: string;
 }
 
@@ -854,12 +862,18 @@ function parseMovement(value: unknown): MovementInput {
     throw new BadRequestException('Stock movement details are required.');
   }
   const body = value as Record<string, unknown>;
-  const types: MovementType[] = ['opening', 'adjustment_in', 'adjustment_out'];
+  const types: MovementType[] = ['opening', 'adjustment_in', 'adjustment_out', 'material_issue'];
   if (!types.includes(body.type as MovementType)) throw new BadRequestException('Invalid stock movement type.');
   if (!isUuid(body.productId)) throw new BadRequestException('A valid product ID is required.');
   if (!isUuid(body.idempotencyKey)) throw new BadRequestException('A valid idempotency key is required.');
   const unitCode = readUnit(body.unitCode);
-  const quantity = readDecimal(body.quantity, 'Quantity', 4, false);
+  const quantityUnknown = body.type === 'material_issue' && body.quantityUnknown === true;
+  const quantity = quantityUnknown ? '0' : readDecimal(body.quantity, 'Quantity', 4, false);
+  const linkedProductId = body.linkedProductId ? (isUuid(body.linkedProductId) ? body.linkedProductId : (() => { throw new BadRequestException('Linked product must be valid.'); })()) : null;
+  const linkedLabel = body.linkedLabel === undefined ? '' : readText(body.linkedLabel, 'Linked product/order', 160, true);
+  if (body.type === 'material_issue' && !linkedProductId && !linkedLabel) {
+    throw new BadRequestException('Material issue needs a linked finished product or custom order.');
+  }
   const isIncoming = body.type === 'opening' || body.type === 'adjustment_in';
   const unitCostNpr = isIncoming
     ? readDecimal(body.unitCostNpr, 'Unit cost', 2, false)
@@ -874,6 +888,9 @@ function parseMovement(value: unknown): MovementInput {
     unitCostNpr,
     warehouseCode,
     reference,
+    linkedProductId,
+    linkedLabel,
+    quantityUnknown,
     idempotencyKey: body.idempotencyKey,
   };
 }

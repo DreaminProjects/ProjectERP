@@ -54,6 +54,9 @@ interface StockMovement {
   unit_code: string;
   unit_cost_npr: string;
   source_reference: string;
+  linked_product_id?: string | null;
+  linked_label?: string;
+  quantity_unknown?: boolean;
   created_at: string;
 }
 
@@ -63,12 +66,13 @@ interface InventoryPageProps {
   title: string;
 }
 
-type MovementType = 'opening' | 'adjustment_in' | 'adjustment_out';
+type MovementType = 'opening' | 'adjustment_in' | 'adjustment_out' | 'material_issue';
 
 const movementOptions: { value: MovementType; label: string; incoming: boolean }[] = [
   { value: 'opening', label: 'Opening stock', incoming: true },
   { value: 'adjustment_in', label: 'Positive adjustment', incoming: true },
-  { value: 'adjustment_out', label: 'Negative adjustment', incoming: false },
+  { value: 'adjustment_out', label: 'Negative adjustment (damage/loss)', incoming: false },
+  { value: 'material_issue', label: 'Material issue', incoming: false },
 ];
 
 export function InventoryPage({ accessToken, businessType, title }: InventoryPageProps) {
@@ -107,6 +111,9 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
     unitCostNpr: '',
     warehouseCode: 'MAIN',
     reference: '',
+    linkedProductId: '',
+    linkedLabel: '',
+    quantityUnknown: false,
   });
   const [imagePreviewUrl, setImagePreviewUrl] = useState('');
   useEffect(() => {
@@ -341,6 +348,9 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
           unitCostNpr: selectedMovement?.incoming ? movementForm.unitCostNpr : undefined,
           warehouseCode: movementForm.warehouseCode,
           reference: movementForm.reference,
+          linkedProductId: movementForm.type === 'material_issue' ? movementForm.linkedProductId || null : null,
+          linkedLabel: movementForm.type === 'material_issue' ? movementForm.linkedLabel : '',
+          quantityUnknown: movementForm.type === 'material_issue' && movementForm.quantityUnknown,
           idempotencyKey: crypto.randomUUID(),
         }),
       });
@@ -352,6 +362,9 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
         quantity: '',
         unitCostNpr: '',
         reference: '',
+        linkedProductId: '',
+        linkedLabel: '',
+        quantityUnknown: false,
       }));
       await loadInventory();
     } catch (saveError) {
@@ -465,10 +478,15 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
           <div className="live-form-grid">
             <label>Product<CustomSelect required value={movementForm.productId} onChange={(event) => setMovementForm({ ...movementForm, productId: event.target.value, unitCode: '' })}><option value="">Select a product</option>{products.map((product) => <option key={product.id} value={product.id}>{product.sku} · {product.name}</option>)}</CustomSelect></label>
             <label>Movement<CustomSelect value={movementForm.type} onChange={(event) => setMovementForm({ ...movementForm, type: event.target.value as MovementType })}>{movementOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</CustomSelect></label>
-            <label>Quantity<input required inputMode="decimal" placeholder="e.g. 5" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,4})?" value={movementForm.quantity} onChange={(event) => setMovementForm({ ...movementForm, quantity: event.target.value })} /></label>
+            <label>Quantity<input required={!movementForm.quantityUnknown} disabled={movementForm.quantityUnknown} inputMode="decimal" placeholder={movementForm.quantityUnknown ? 'Quantity unknown' : 'e.g. 5'} pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,4})?" value={movementForm.quantityUnknown ? '' : movementForm.quantity} onChange={(event) => setMovementForm({ ...movementForm, quantity: event.target.value })} /></label>
             <label>Unit<CustomSelect required value={movementForm.unitCode || selectedProduct?.base_unit_code || ''} onChange={(event) => setMovementForm({ ...movementForm, unitCode: event.target.value })} disabled={!selectedProduct}>{selectedProduct?.conversions.map((conversion) => <option key={conversion.unitCode} value={conversion.unitCode}>{conversion.unitCode} ({conversion.toBaseFactor} base units)</option>)}</CustomSelect></label>
             {selectedMovement?.incoming && <label>Cost per selected unit (NPR)<input required inputMode="decimal" placeholder="e.g. 45000" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" value={movementForm.unitCostNpr} onChange={(event) => setMovementForm({ ...movementForm, unitCostNpr: event.target.value })} /></label>}
             <label>Warehouse code<input required maxLength={40} placeholder="e.g. MAIN" value={movementForm.warehouseCode} onChange={(event) => setMovementForm({ ...movementForm, warehouseCode: event.target.value })} /></label>
+            {movementForm.type === 'material_issue' && <>
+              <label>Used for (finished product)<CustomSelect aria-label="Used for finished product" value={movementForm.linkedProductId} onChange={(event) => setMovementForm({ ...movementForm, linkedProductId: event.target.value })}><option value="">Select finished product</option>{products.filter((product) => product.product_type === 'finished_good').map((product) => <option key={product.id} value={product.id}>{product.sku} · {product.name}</option>)}</CustomSelect><small className="field-hint">Or type order below.</small></label>
+              <label>Custom order / batch<input maxLength={160} placeholder="e.g. 10 lowbeds" value={movementForm.linkedLabel} onChange={(event) => setMovementForm({ ...movementForm, linkedLabel: event.target.value })} /></label>
+              <label className="inventory-unknown-qty"><input type="checkbox" checked={movementForm.quantityUnknown} onChange={(event) => setMovementForm({ ...movementForm, quantityUnknown: event.target.checked })} /> Quantity unknown</label>
+            </>}
             <label>Reference<input maxLength={120} value={movementForm.reference} onChange={(event) => setMovementForm({ ...movementForm, reference: event.target.value })} placeholder="Optional purchase or note reference" /></label>
           </div>
           <button className="primary-action" type="submit" disabled={submittingMovement || products.length === 0}>{submittingMovement ? 'Recording…' : 'Record movement'}</button>
@@ -544,8 +562,8 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
                   <tr key={movement.id}>
                     <td><span className="record-id">{movement.source_reference || movement.id.slice(0, 8)}</span></td>
                     <td><strong className="record-primary">{product?.name ?? product?.sku ?? movement.product_id}</strong></td>
-                    <td>{movementLabel(movement.movement_type)}</td>
-                    <td>{movement.quantity_delta} {movement.unit_code}</td><td>{runningBalance(movements, movement)} {movement.unit_code}</td>
+                    <td>{movementLabel(movement.movement_type)}{(movement.linked_label || movement.linked_product_id) && <small> → {movement.linked_label || products.find((item) => item.id === movement.linked_product_id)?.name || 'linked product'}</small>}</td>
+                    <td>{movement.quantity_unknown ? 'Quantity unknown' : `${movement.quantity_delta} ${movement.unit_code}`}</td><td>{runningBalance(movements, movement)} {movement.unit_code}</td>
                     <td>{formatNpr(movement.unit_cost_npr)}</td>
                     <td>{movement.warehouse_code}<small>{new Date(movement.created_at).toLocaleString('en-NP')}</small></td>
                   </tr>
@@ -557,6 +575,15 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
             </tbody>
           </table>
         </div>
+      </section>
+      <section className="preview-table-panel panel" aria-label="Material consumption report">
+        <div className="preview-table-toolbar"><div className="preview-table-title"><h2>Material consumption</h2><p>Issued to product / order</p></div></div>
+        <div className="preview-table-scroll"><table className="preview-table">
+          <thead><tr><th scope="col">Used for</th><th scope="col">Material</th><th scope="col">Issued</th><th scope="col">Unknown qty</th></tr></thead>
+          <tbody>{consumptionRows(movements, products).map((row) => (
+            <tr key={row.key}><td><strong className="record-primary">{row.linked}</strong></td><td>{row.material}</td><td>{row.quantity} {row.unit}</td><td>{row.unknown}</td></tr>
+          ))}{consumptionRows(movements, products).length === 0 && <tr><td colSpan={4}><EmptyState title="No material issued yet" description="Use Material issue above." /></td></tr>}</tbody>
+        </table></div>
       </section>
       <EquipmentSection accessToken={accessToken} />
       {detailProduct && (
@@ -597,7 +624,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
 
 
 function movementLabel(type: string): string {
-  return ({ opening: 'Opening stock', adjustment_in: 'Found / issued back', adjustment_out: 'Issued / damaged', purchase: 'Bought', sale: 'Sold' } as Record<string, string>)[type] ?? type.replaceAll('_', ' ');
+  return ({ opening: 'Opening stock', adjustment_in: 'Found / issued back', adjustment_out: 'Damage / loss', material_issue: 'Material issue', purchase: 'Bought', sale: 'Sold' } as Record<string, string>)[type] ?? type.replaceAll('_', ' ');
 }
 function runningBalance(movements: StockMovement[], target: StockMovement): string {
   const chronological = [...movements].reverse();
@@ -609,6 +636,19 @@ function runningBalance(movements: StockMovement[], target: StockMovement): stri
     if (movement.id === target.id) break;
   }
   return String(Math.round(balance * 10000) / 10000);
+}
+function consumptionRows(movements: StockMovement[], products: Product[]) {
+  const rows = new Map<string, { key: string; linked: string; material: string; quantity: number; unit: string; unknown: number }>();
+  for (const movement of movements.filter((item) => item.movement_type === 'material_issue')) {
+    const linked = movement.linked_label || products.find((item) => item.id === movement.linked_product_id)?.name || 'Linked product';
+    const material = products.find((item) => item.id === movement.product_id)?.name ?? movement.product_id;
+    const key = `${linked}|${material}|${movement.unit_code}`;
+    const row = rows.get(key) ?? { key, linked, material, quantity: 0, unit: movement.unit_code, unknown: 0 };
+    if (movement.quantity_unknown) row.unknown += 1;
+    else row.quantity += Math.abs(Number(movement.quantity_delta) || 0);
+    rows.set(key, row);
+  }
+  return [...rows.values()];
 }
 async function readResponse(response: Response, fallback: string): Promise<unknown> {
   try {
@@ -759,6 +799,9 @@ function parseMovements(value: unknown): StockMovement[] {
       unit_code: item.unit_code,
       unit_cost_npr: item.unit_cost_npr,
       source_reference: item.source_reference,
+      linked_product_id: 'linked_product_id' in item && typeof item.linked_product_id === 'string' ? item.linked_product_id : null,
+      linked_label: 'linked_label' in item && typeof item.linked_label === 'string' ? item.linked_label : '',
+      quantity_unknown: 'quantity_unknown' in item && item.quantity_unknown === true,
       created_at: item.created_at,
     };
   });
