@@ -430,8 +430,7 @@ export function ErpDocumentsPage({
     <section className="preview-page erp-docs-page" aria-label="Orders, quotes and returns">
       <header className="page-title-row">
         <div>
-          <div className="eyebrow"><span className="eyebrow-line" /> END-TO-END DOCUMENTS</div>
-          <h1>Orders, quotes & returns</h1>
+          <h1>Orders & quotes</h1>
           <p>Create quotations, convert to sales orders & delivery challans, apply 13% VAT & discounts, print, or transfer stock between godowns.</p>
         </div>
         <div className="inline-button-group">

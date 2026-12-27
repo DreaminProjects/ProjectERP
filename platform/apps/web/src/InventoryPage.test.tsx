@@ -38,9 +38,9 @@ describe('live inventory workspace', () => {
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory & materials" />);
+    render(<InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory" />);
 
-    await screen.findByRole('heading', { name: 'Inventory & materials' });
+    await screen.findByRole('heading', { name: 'Inventory' });
     fireEvent.change(screen.getByLabelText('SKU'), { target: { value: product.sku } });
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: product.name } });
     fireEvent.change(screen.getByLabelText('Sale price per base unit (NPR)'), { target: { value: '1200' } });
@@ -68,9 +68,9 @@ describe('live inventory workspace', () => {
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory & materials" />);
+    render(<InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory" />);
 
-    await screen.findByRole('heading', { name: 'Inventory & materials' });
+    await screen.findByRole('heading', { name: 'Inventory' });
     fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'PLY-12' } });
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Plywood 12 mm' } });
     fireEvent.change(screen.getByLabelText('Sale price per base unit (NPR)'), { target: { value: '1200' } });
@@ -98,9 +98,9 @@ describe('live inventory workspace', () => {
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory & materials" />);
+    render(<InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory" />);
 
-    await screen.findByRole('heading', { name: 'Inventory & materials' });
+    await screen.findByRole('heading', { name: 'Inventory' });
     fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'PLY-10' } });
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Plywood 10 mm' } });
     fireEvent.change(screen.getByLabelText('Sale price per base unit (NPR)'), { target: { value: '1200' } });
@@ -151,9 +151,9 @@ describe('live inventory workspace', () => {
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory & materials" />);
+    render(<InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory" />);
 
-    await screen.findByRole('heading', { name: 'Inventory & materials' });
+    await screen.findByRole('heading', { name: 'Inventory' });
     fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'PLY-18' } });
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Plywood 18 mm' } });
     fireEvent.change(screen.getByLabelText('Sale price per base unit (NPR)'), { target: { value: '1200.00' } });
@@ -244,7 +244,7 @@ describe('live inventory workspace', () => {
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory & materials" />);
+    render(<InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory" />);
 
     await screen.findByRole('button', { name: /RAW-01/ });
     fireEvent.click(screen.getByRole('button', { name: 'Add material' }));
@@ -298,9 +298,9 @@ describe('live inventory workspace', () => {
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory & materials" />);
+    render(<InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory" />);
 
-    await screen.findByRole('heading', { name: 'Inventory & materials' });
+    await screen.findByRole('heading', { name: 'Inventory' });
     fireEvent.change(screen.getByLabelText('SKU'), { target: { value: product.sku } });
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: product.name } });
     fireEvent.change(screen.getByLabelText('Sale price per base unit (NPR)'), { target: { value: '12000' } });
@@ -337,8 +337,8 @@ describe('live inventory workspace', () => {
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory & materials" />);
-    await screen.findByRole('heading', { name: 'Inventory & materials' });
+    render(<InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory" />);
+    await screen.findByRole('heading', { name: 'Inventory' });
     // Placeholders on product fields; factor hidden until purchase unit chosen
     expect(screen.getByPlaceholderText('e.g. SOF-001')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('e.g. Sofa 4 seated pink')).toBeInTheDocument();
@@ -388,8 +388,8 @@ describe('live inventory workspace', () => {
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<><ToastHost /><InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory & materials" /></>);
-    await screen.findByRole('heading', { name: 'Inventory & materials' });
+    render(<><ToastHost /><InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory" /></>);
+    await screen.findByRole('heading', { name: 'Inventory' });
     expect(screen.getByText('Optional — stock you already have.')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'SOF-001' } });
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Sofa' } });
@@ -425,8 +425,8 @@ describe('live inventory workspace', () => {
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory & materials" />);
-    await screen.findByRole('heading', { name: 'Inventory & materials' });
+    render(<InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory" />);
+    await screen.findByRole('heading', { name: 'Inventory' });
     fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'CHR-001' } });
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Chair' } });
     fireEvent.change(screen.getByLabelText('Sale price per base unit (NPR)'), { target: { value: '750' } });
@@ -454,8 +454,8 @@ describe('live inventory workspace', () => {
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<><ToastHost /><InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory & materials" /></>);
-    await screen.findByRole('heading', { name: 'Inventory & materials' });
+    render(<><ToastHost /><InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory" /></>);
+    await screen.findByRole('heading', { name: 'Inventory' });
     fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'BED-001' } });
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Bed' } });
     fireEvent.change(screen.getByLabelText('Sale price per base unit (NPR)'), { target: { value: '30000' } });
@@ -496,8 +496,8 @@ describe('live inventory workspace', () => {
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<><ToastHost /><InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory & materials" /></>);
-    await screen.findByRole('heading', { name: 'Inventory & materials' });
+    render(<><ToastHost /><InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory" /></>);
+    await screen.findByRole('heading', { name: 'Inventory' });
     fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'DIN-001' } });
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Dining Table' } });
     fireEvent.change(screen.getByLabelText('Sale price per base unit (NPR)'), { target: { value: '45000' } });
@@ -529,7 +529,7 @@ describe('live inventory workspace', () => {
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<InventoryPage accessToken="t" businessType="furniture" title="Inventory & materials" />);
+    render(<InventoryPage accessToken="t" businessType="furniture" title="Inventory" />);
     await screen.findByText('Material consumption');
     expect(screen.getByText('10 lowbeds')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Movement'), { target: { value: 'material_issue' } });

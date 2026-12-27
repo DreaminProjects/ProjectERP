@@ -30,16 +30,16 @@ export type PreviewPageId =
   | 'settings';
 
 const pageTitles: Record<PreviewPageId, Record<BusinessType, string>> = {
-  sales: { furniture: 'Sales & invoices', tiles_marble: 'Sales & invoices', hardware: 'Sales & invoices' },
-  inventory: { furniture: 'Inventory & materials', tiles_marble: 'Inventory, slabs & sanitary', hardware: 'Inventory & stock' },
-  workflow: { furniture: 'Custom orders & workshop', tiles_marble: 'Area, quotes & sanitary', hardware: 'Units & warehouse flow' },
-  adjustments: { furniture: 'Returns & adjustments', tiles_marble: 'Breakage, returns & warranty', hardware: 'Returns & stock adjustments' },
-  customers: { furniture: 'Customers & credit', tiles_marble: 'Customers & credit', hardware: 'Customers & contractor credit' },
-  suppliers: { furniture: 'Suppliers & balances', tiles_marble: 'Suppliers & balances', hardware: 'Suppliers & balances' },
-  purchases: { furniture: 'Purchases & suppliers', tiles_marble: 'Purchases & suppliers', hardware: 'Purchases & suppliers' },
-  employees: { furniture: 'Employees & attendance', tiles_marble: 'Employees & attendance', hardware: 'Employees & attendance' },
+  sales: { furniture: 'Sales', tiles_marble: 'Sales', hardware: 'Sales' },
+  inventory: { furniture: 'Inventory', tiles_marble: 'Inventory', hardware: 'Inventory' },
+  workflow: { furniture: 'Custom orders', tiles_marble: 'Area & quotes', hardware: 'Warehouse' },
+  adjustments: { furniture: 'Returns', tiles_marble: 'Returns', hardware: 'Returns' },
+  customers: { furniture: 'Customers', tiles_marble: 'Customers', hardware: 'Customers' },
+  suppliers: { furniture: 'Suppliers', tiles_marble: 'Suppliers', hardware: 'Suppliers' },
+  purchases: { furniture: 'Purchases', tiles_marble: 'Purchases', hardware: 'Purchases' },
+  employees: { furniture: 'Employees', tiles_marble: 'Employees', hardware: 'Employees' },
   payroll: { furniture: 'Payments due', tiles_marble: 'Payments due', hardware: 'Payments due' },
-  accounting: { furniture: 'Accounting & cashbook', tiles_marble: 'Accounting & cashbook', hardware: 'Accounting & cashbook' },
+  accounting: { furniture: 'Accounting', tiles_marble: 'Accounting', hardware: 'Accounting' },
   scanner: { furniture: 'Supplier bill scanner', tiles_marble: 'Supplier bill scanner', hardware: 'Supplier bill scanner' },
   copilot: { furniture: 'Business insights', tiles_marble: 'Business insights', hardware: 'Business insights' },
   reports: { furniture: 'Reports & insights', tiles_marble: 'Reports & insights', hardware: 'Reports & insights' },
@@ -95,7 +95,7 @@ export function PagePreview({
   return (
     <section className="preview-page" aria-label={`${title} availability`}>
       <header className="page-title-row">
-        <div><div className="eyebrow"><span className="eyebrow-line" /> WORKSPACE MODULE</div><h1>{title}</h1></div>
+        <div><h1>{title}</h1></div>
       </header>
       <section className="preview-table-panel panel">
         <div className="preview-table-title">
@@ -215,7 +215,7 @@ function TileCalculator({ title }: { title: string }) {
 
   return (
     <section className="preview-page" aria-label={`${title} calculator`}>
-      <header className="page-title-row"><div><div className="eyebrow"><span className="eyebrow-line" /> TILE & MARBLE TOOLS</div><h1>{title}</h1><p>Enter measurements to calculate a material estimate.</p></div></header>
+      <header className="page-title-row"><div><h1>{title}</h1><p>Enter measurements to calculate a material estimate.</p></div></header>
       <div className="calculator-layout">
         <section className="calculator-card panel">
           <div className="calculator-card-title"><span className="metric-icon metric-icon-stock"><Calculator size={18} /></span><div><h2>Room & tile details</h2><p>No values are prefilled.</p></div></div>
@@ -228,7 +228,7 @@ function TileCalculator({ title }: { title: string }) {
           <div className="calculator-note"><CircleHelp size={15} /> Calculation only; no quote, price, or inventory record is saved.</div>
         </section>
         <section className="quote-preview panel">
-          <div className="quote-heading"><div><span className="eyebrow">CALCULATION</span><h2>Room coverage</h2></div><FileText size={19} /></div>
+          <div className="quote-heading"><div><h2>Room coverage</h2></div><FileText size={19} /></div>
           <div className="quote-line"><span>Room area</span><strong>{ready ? `${area.toLocaleString('en-NP', { maximumFractionDigits: 2 })} sq. ft.` : '—'}</strong></div>
           <div className="quote-line"><span>With wastage</span><strong>{ready ? `${adjustedArea.toLocaleString('en-NP', { maximumFractionDigits: 2 })} sq. ft.` : '—'}</strong></div>
           <div className="quote-total"><span>Whole boxes</span><strong>{ready ? boxes.toLocaleString('en-NP') : '—'}</strong></div>
@@ -250,7 +250,7 @@ function WorkspaceSettings({ businessType, workspace }: { businessType: Business
   };
   return (
     <section className="preview-page" aria-label="Workspace settings">
-      <header className="page-title-row"><div><div className="eyebrow"><span className="eyebrow-line" /> WORKSPACE</div>
+      <header className="page-title-row"><div>
         <h1>Workspace settings</h1><p>Read-only business profile and plan. Only the attendance preference below can be changed, and it is saved on this device.</p></div><span className="live-record-pill">READ-ONLY PROFILE</span></header>
       <div className="payments-due-cards">
         <div className="reports-stat"><small>Business</small><strong>{workspace?.tenantName || 'Your workspace'}</strong>
@@ -281,7 +281,7 @@ function WorkspaceSettings({ businessType, workspace }: { businessType: Business
 function IrdSyncCenter() {
   return (
     <section className="preview-page" aria-label="IRD and sync center">
-      <header className="page-title-row"><div><div className="eyebrow"><span className="eyebrow-line" /> COMPLIANCE</div>
+      <header className="page-title-row"><div>
         <h1>IRD &amp; sync center</h1><p>Guidance only — this workspace is not connected to IRD and nothing is submitted from here.</p></div>
         <span className="live-record-pill">NOT CONNECTED</span></header>
       <div className="payments-due-cards">

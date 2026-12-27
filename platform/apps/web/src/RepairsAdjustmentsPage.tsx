@@ -350,7 +350,6 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
     <section className="preview-page live-inventory-page" aria-label={`${title} live page`}>
       <header className="page-title-row">
         <div>
-          <div className="eyebrow"><span className="eyebrow-line" /> REPAIRS, RETURNS & STOCK CONTROL</div>
           <h1>{title}</h1>
           <p>Manage customer/showroom repair jobs, spare-part consumption, breakage write-offs, and sales/purchase returns.</p>
         </div>
@@ -613,7 +612,6 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
             <section className="panel detail-drawer" aria-label="Repair job details">
               <div className="detail-drawer-head">
                 <div>
-                  <div className="eyebrow"><span className="eyebrow-line" /> REPAIR JOB DETAIL</div>
                   <h2>{selectedRepair.job_number} · {selectedRepair.item_name}</h2>
                   <p>
                     Customer: {selectedRepair.party_name} · Technician: {selectedRepair.assigned_to || 'Unassigned'} ·

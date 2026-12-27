@@ -42,7 +42,7 @@ import {
   type ReviewChoice,
   type ReviewFeature,
 } from './dashboard-data';
-import { getPageTitle, PagePreview, type PreviewPageId } from './PagePreview';
+import { PagePreview, type PreviewPageId } from './PagePreview';
 import { OverviewDashboard } from './OverviewDashboard';
 import { ErpDocumentsPage } from './ErpDocumentsPage';
 import { FloatingAssistant } from './FloatingAssistant';
@@ -215,13 +215,6 @@ export function App() {
   }, []);
 
   const currentDashboard = dashboards[previewType];
-  const activePageTitle = activePage === 'overview'
-    ? 'Overview'
-    : activePage === 'orders'
-      ? 'Orders & quotes'
-      : activePage === 'review'
-        ? 'Feature review'
-        : getPageTitle(activePage, previewType);
   const reviewFeatures = useMemo(() => getReviewFeatures(previewType), [previewType]);
   const groupedFeatures = useMemo(
     () => groupReviewFeatures(reviewFeatures),
@@ -457,7 +450,6 @@ export function App() {
             >
               <Menu size={18} />
             </button>
-            <div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activePageTitle}</strong></div>
           </div>
           <div className="topbar-actions">
             <button
@@ -472,11 +464,6 @@ export function App() {
               <Search size={14} />
               <span>Quick jump…</span>
               <kbd>⌘K</kbd>
-            </button>
-            <span className="preview-chip"><span className="preview-dot" /> Workspace</span>
-            {user.role === 'owner' && <button className="icon-button" type="button" aria-label="Workspace billing" title="Workspace billing" onClick={() => setBillingOpen(true)}><CreditCard size={17} /></button>}
-            <button className="icon-button help-button" type="button" aria-label="About workspace data" title="Workspace information">
-              <CircleHelp size={18} />
             </button>
             <div className="profile-menu-wrap" ref={profileMenuRef}>
               <button
@@ -528,7 +515,6 @@ export function App() {
           {activePage === 'review' && <section className="review-section" id="review">
             <div className="review-header">
               <div>
-                <div className="eyebrow"><span className="eyebrow-line" /> YOUR PRODUCT REVIEW</div>
                 <h2>Which features should we build?</h2>
                 <p>Choose Keep, Discuss, or Remove. Your choices stay in this browser; nothing is submitted automatically.</p>
               </div>
@@ -564,10 +550,10 @@ export function App() {
           {activePage === 'orders' && (
             <ErpDocumentsPage accessToken={accessToken} businessLabel={currentDashboard.label} />
           )}
-          {activePage === 'sales' && <BusinessTransactionsPage key="sales" accessToken={accessToken} mode="sale" title="Sales & invoices" businessName={user.tenantName || user.displayName} />}
-          {activePage === 'purchases' && <BusinessTransactionsPage key="purchase" accessToken={accessToken} mode="purchase" title="Purchases & suppliers" businessName={user.tenantName || user.displayName} />}
-          {activePage === 'suppliers' && <BusinessTransactionsPage key="suppliers" accessToken={accessToken} mode="supplier" title="Suppliers & balances" />}
-          {activePage === 'customers' && <BusinessTransactionsPage key="customers" accessToken={accessToken} mode="customer" title="Customers & balances" />}
+          {activePage === 'sales' && <BusinessTransactionsPage key="sales" accessToken={accessToken} mode="sale" title="Sales" businessName={user.tenantName || user.displayName} />}
+          {activePage === 'purchases' && <BusinessTransactionsPage key="purchase" accessToken={accessToken} mode="purchase" title="Purchases" businessName={user.tenantName || user.displayName} />}
+          {activePage === 'suppliers' && <BusinessTransactionsPage key="suppliers" accessToken={accessToken} mode="supplier" title="Suppliers" />}
+          {activePage === 'customers' && <BusinessTransactionsPage key="customers" accessToken={accessToken} mode="customer" title="Customers" />}
           {activePage === 'employees' && <PeoplePage key="employees" accessToken={accessToken} mode="employees" />}
           {activePage === 'payroll' && <PeoplePage key="payroll" accessToken={accessToken} mode="payroll" />}
 
