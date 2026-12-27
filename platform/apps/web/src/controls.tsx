@@ -159,7 +159,7 @@ export function CustomSelect(props: CustomSelectProps) {
         <ChevronDown size={16} aria-hidden />
       </button>
       {open && (
-        <span className="custom-select-popover" role="listbox" aria-label={props['aria-label'] ?? 'Options'}>
+        <span className="custom-select-popover" role="listbox" aria-label={props['aria-label'] ? `${props['aria-label']} options` : 'Options'}>
           {searchable && (
             <span className="custom-select-search">
               <Search size={14} aria-hidden />

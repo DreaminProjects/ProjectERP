@@ -59,7 +59,7 @@ describe('custom workshop orders', () => {
 
 
     // Clean sections; customer details stay on Customers page.
-    for (const name of ['Customer section', 'Item section', 'Money section', 'Workshop section', 'Materials section']) {
+    for (const name of ['Party', 'Item', 'Money', 'Workshop', 'Materials']) {
       expect(screen.getByRole('region', { name })).toBeInTheDocument();
     }
     expect(screen.queryByLabelText('Find customer')).not.toBeInTheDocument();

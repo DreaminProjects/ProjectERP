@@ -475,16 +475,7 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
       </div>
 
       <form className="live-form-card panel transaction-form" onSubmit={(event) => void createCustomOrder(event)}>
-        <div className="live-form-heading">
-          <span className="metric-icon metric-icon-work"><Hammer size={18} /></span>
-          <div>
-            <h2>Record custom order</h2>
-            <p>Customer, item, money, workshop, materials.</p>
-          </div>
-        </div>
-
-        <section className="custom-order-section" aria-label="Customer section">
-          <h3><span>1</span> Customer</h3>
+        <section className="ledger-section" aria-label="Party">
         <PartySelectorWithCreate
           compact
           accessToken={accessToken}
@@ -502,8 +493,8 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
         />
         </section>
 
-        <section className="custom-order-section" aria-label="Item section">
-          <h3><span>2</span> Item</h3>
+        <section className="ledger-section" aria-label="Item">
+          <h2 className="ledger-heading">Item</h2>
           <div className="live-form-grid custom-order-grid">
             <label className="custom-order-wide">
               Order title
@@ -535,8 +526,8 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
           </div>
         </section>
 
-        <section className="custom-order-section" aria-label="Money section">
-          <h3><span>3</span> Money</h3>
+        <section className="ledger-section" aria-label="Money">
+          <h2 className="ledger-heading">Money</h2>
           <div className="live-form-grid custom-order-grid custom-order-money">
             <label>
               Quoted price (NPR)
@@ -555,8 +546,8 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
           </div>
         </section>
 
-        <section className="custom-order-section" aria-label="Workshop section">
-          <h3><span>4</span> Workshop</h3>
+        <section className="ledger-section" aria-label="Workshop">
+          <h2 className="ledger-heading">Workshop</h2>
           <div className="live-form-grid custom-order-grid">
             <label>
               Artisan / team
@@ -607,14 +598,10 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
         </div>
         </section>
 
-        <section className="custom-order-section custom-order-bom" aria-label="Materials section">
-          <h3><span>5</span> Materials (BOM)</h3>
+        <section className="ledger-section custom-order-bom" aria-label="Materials">
+          <h2 className="ledger-heading">Materials</h2>
         <div className="transaction-lines">
           <div className="transaction-lines-heading">
-            <div>
-              <h3>Required materials</h3>
-              <p className="muted-small">Add manually or predict.</p>
-            </div>
             <div className="inline-button-group">
               <button type="button" className="secondary-action" disabled={predicting || !itemCategory || !lengthFt || !widthFt || !heightFt || materialTypes.length === 0} onClick={() => void predictMaterials()}>
                 <Sparkles size={14} /> {predicting ? 'Predicting…' : 'Predict materials'}
