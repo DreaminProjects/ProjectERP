@@ -216,7 +216,6 @@ export function ProductionPage({ accessToken }: { accessToken: string }) {
     <section className="preview-page manufacturing-page" aria-label="Manufacturing production">
       <header className="page-title-row">
         <div>
-          <div className="eyebrow"><span className="eyebrow-line" /> INVENTORY & PRODUCTION</div>
           <h1>Manufacturing</h1>
           <p>Track a production run from stocked materials through actual labor and equipment costs to finished inventory.</p>
         </div>

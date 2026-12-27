@@ -85,8 +85,8 @@ export function FinancePage({ accessToken, page }: { accessToken: string; page: 
   }
 
   return <section className="live-inventory-page" aria-label={page === 'reports' ? 'Live business reports' : 'Live cashbook'}>
-    <header className="page-title-row"><div><div className="eyebrow"><span className="eyebrow-line" /> FINANCE</div>
-      <h1>{page === 'reports' ? 'Reports & insights' : 'Accounting & cashbook'}</h1>
+    <header className="page-title-row"><div>
+      <h1>{page === 'reports' ? 'Reports & insights' : 'Accounting'}</h1>
       <p>{page === 'reports' ? 'Totals from saved stock and transactions.' : 'Payments, settlements, payroll and manual entries.'}</p>
     </div></header>
     {error && <ErrorState title="This needs attention" description={error} onRetry={() => void load()} />}

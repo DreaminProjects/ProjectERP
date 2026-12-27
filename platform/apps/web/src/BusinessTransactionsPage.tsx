@@ -513,7 +513,6 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
     <section className="preview-page live-inventory-page" aria-label={`${title} live page`}>
       <header className="page-title-row">
         <div>
-          <div className="eyebrow"><span className="eyebrow-line" /> SALES & PURCHASES</div>
           <h1>{title}</h1>
           <p>{isDocument ? (mode === 'purchase' ? 'Stock and supplier payable update together.' : 'Stock and udharo update together.') : `${partyType === 'supplier' ? 'Supplier' : 'Customer'} balances and history.`}</p>
         </div>
@@ -676,7 +675,6 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
         <section className="panel detail-drawer" aria-label="Receipt item breakdown">
           <div className="detail-drawer-head">
             <div>
-              <div className="eyebrow"><span className="eyebrow-line" /> RECEIPT BREAKDOWN</div>
               <h2>{selectedDetail.reference || selectedDetail.id.slice(0, 8)} · {selectedDetail.party_name}</h2>
               <p>Warehouse: {selectedDetail.warehouse_code} · Total {formatNpr(selectedDetail.total_npr)} · Paid {formatNpr(selectedDetail.paid_npr)} · Due {formatNpr(selectedDetail.balance_npr)}</p>
             </div>

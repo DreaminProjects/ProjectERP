@@ -92,7 +92,7 @@ describe('industry dashboard review', () => {
     expect(within(supplierCreditCard!).getByRole('button', { name: 'Keep' })).toHaveAttribute('aria-pressed', 'true');
 
     fireEvent.click(screen.getByRole('button', { name: 'Customers' }));
-    expect(await screen.findByRole('heading', { name: 'Customers & balances' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Customers' })).toBeInTheDocument();
     expect(screen.queryByText('Live business records')).not.toBeInTheDocument();
 
     expect(screen.getByText('Furniture workspace')).toBeInTheDocument();
@@ -126,16 +126,16 @@ describe('industry dashboard review', () => {
     await screen.findByRole('heading', { name: 'Furniture store' });
 
     const pages = [
-      ['Sales', 'Sales & invoices'],
-      ['Inventory', 'Inventory & materials'],
-      ['Custom orders', 'Custom orders & workshop'],
-      ['Returns', 'Returns & adjustments'],
-      ['Customers', 'Customers & balances'],
-      ['Purchases', 'Purchases & suppliers'],
-      ['Suppliers', 'Suppliers & balances'],
-      ['Employees', 'Employees & attendance'],
+      ['Sales', 'Sales'],
+      ['Inventory', 'Inventory'],
+      ['Custom orders', 'Custom orders'],
+      ['Returns', 'Returns'],
+      ['Customers', 'Customers'],
+      ['Purchases', 'Purchases'],
+      ['Suppliers', 'Suppliers'],
+      ['Employees', 'Employees'],
       ['Payments due', 'Payments due'],
-      ['Accounting', 'Accounting & cashbook'],
+      ['Accounting', 'Accounting'],
     ];
     const navigation = screen.getByRole('navigation', { name: 'Main navigation' });
     // Krishna-approved ranking 2026-12-27, exact order.

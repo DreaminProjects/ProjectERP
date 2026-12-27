@@ -429,7 +429,7 @@ describe('customers modal and udharo rules', () => {
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<BusinessTransactionsPage accessToken="test-token" mode="customer" title="Customers & balances" />);
+    render(<BusinessTransactionsPage accessToken="test-token" mode="customer" title="Customers" />);
     const add = await screen.findByRole('button', { name: /Add customer/ });
     expect(screen.queryByPlaceholderText('e.g. Ram Sharma')).toBeNull();
     fireEvent.click(add);
@@ -454,7 +454,7 @@ describe('customers modal and udharo rules', () => {
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales & invoices" />);
+    render(<BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales" />);
     await screen.findByRole('heading', { name: 'Create sales receipt' });
     fireEvent.change(screen.getByLabelText('Product'), { target: { value: product.id } });
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '1' } });

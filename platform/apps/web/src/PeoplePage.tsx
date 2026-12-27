@@ -164,8 +164,8 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
   };
 
   return <section className="live-inventory-page" aria-label={mode === 'employees' ? 'Employee attendance' : 'Payments due'}>
-    <header className="page-title-row"><div><div className="eyebrow"><span className="eyebrow-line" /> PEOPLE</div>
-      <h1>{mode === 'employees' ? 'Employees & attendance' : 'Payments due'}</h1>
+    <header className="page-title-row"><div>
+      <h1>{mode === 'employees' ? 'Employees' : 'Payments due'}</h1>
       <p>{mode === 'employees'
         ? 'Tick a day — saves automatically.'
         : 'Salary and supplier dues in one place.'}</p>
