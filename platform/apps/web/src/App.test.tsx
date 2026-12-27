@@ -85,7 +85,7 @@ describe('industry dashboard review', () => {
     expect(screen.queryByRole('button', { name: /Switch dashboard preview/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Area & quote calculator/ })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Feature review/ }));
+    window.location.hash = '#/review'; fireEvent(window, new HashChangeEvent('hashchange'));
     const supplierCreditCard = screen.getByText('Supplier credit').closest('article');
     expect(supplierCreditCard).not.toBeNull();
     fireEvent.click(within(supplierCreditCard!).getByRole('button', { name: 'Keep' }));
@@ -137,7 +137,6 @@ describe('industry dashboard review', () => {
       ['Accounting & cashbook', 'Accounting & cashbook'],
       ['Reports & insights', 'Reports & insights'],
       ['IRD sync (not connected)', 'IRD & sync center'],
-      ['Settings (read-only)', 'Workspace settings'],
     ];
     const navigation = screen.getByRole('navigation', { name: 'Main navigation' });
     // Krishna-approved ranking 2026-12-27, exact order.
@@ -164,7 +163,11 @@ describe('industry dashboard review', () => {
     expect(screen.getByLabelText('Message the assistant')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close assistant' }));
 
-    fireEvent.click(within(navigation).getByRole('button', { name: /Feature review/ }));
+    expect(within(navigation).queryByRole('button', { name: /Feature review|Settings/ })).not.toBeInTheDocument();
+    expect(within(navigation).queryByText('MANAGE')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect((await screen.findAllByRole('heading', { name: 'Workspace settings' })).length).toBeGreaterThan(0);
+    window.location.hash = '#/review'; fireEvent(window, new HashChangeEvent('hashchange'));
     expect(await screen.findByRole('heading', { name: 'Which features should we build?' })).toBeInTheDocument();
   });
 
