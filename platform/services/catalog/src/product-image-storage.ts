@@ -9,6 +9,14 @@ import { BadRequestException, Injectable, Logger, ServiceUnavailableException } 
 import { randomUUID } from 'node:crypto';
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+/**
+ * When object storage (R2) is not configured or unreachable, the image is
+ * kept as a data URI in products.image_key so a chosen photo is never
+ * silently dropped. Capped smaller than the S3 limit because the data URI
+ * travels with product list responses; configure PRODUCT_IMAGE_S3_* for
+ * larger images and proper object storage.
+ */
+const MAX_FALLBACK_IMAGE_BYTES = 2 * 1024 * 1024;
 const SIGNED_URL_SECONDS = 60 * 60;
 
 interface ProductImageFile {
@@ -42,6 +50,9 @@ export class ProductImageStorage {
       throw new BadRequestException('Use a valid PNG, JPEG, or WebP product image.');
     }
 
+    if (!this.isConfigured()) {
+      return this.fallbackDataUri(file, imageType.contentType);
+    }
     const key = `${tenantId}/products/${productId}/${randomUUID()}.${imageType.extension}`;
     try {
       await this.getInternalClient().send(new PutObjectCommand({
@@ -55,13 +66,25 @@ export class ProductImageStorage {
       }));
       return key;
     } catch (error) {
-      this.logger.error('Product image upload failed', error instanceof Error ? error.stack : String(error));
-      throw new ServiceUnavailableException('Product image storage is temporarily unavailable.');
+      // Never silently drop a chosen photo because object storage is down:
+      // keep it in the database fallback and log the storage failure.
+      this.logger.error('Product image upload failed; using database fallback', error instanceof Error ? error.stack : String(error));
+      return this.fallbackDataUri(file, imageType.contentType);
     }
+  }
+
+  private fallbackDataUri(file: ProductImageFile, contentType: string): string {
+    if (file.buffer.length > MAX_FALLBACK_IMAGE_BYTES) {
+      throw new ServiceUnavailableException(
+        'Product image storage is unavailable and this image is larger than 2 MB. Use a smaller image or configure product image storage.',
+      );
+    }
+    return `data:${contentType};base64,${file.buffer.toString('base64')}`;
   }
 
   /** Null when storage is not configured: product lists keep working without images. */
   async signedUrl(key: string): Promise<string | null> {
+    if (key.startsWith('data:image/')) return key;
     if (!this.isConfigured()) {
       if (!this.warnedUnconfigured) {
         this.warnedUnconfigured = true;
@@ -85,6 +108,7 @@ export class ProductImageStorage {
   }
 
   async delete(key: string): Promise<void> {
+    if (key.startsWith('data:image/')) return;
     try {
       await this.getInternalClient().send(new DeleteObjectCommand({
         Bucket: this.bucket(),

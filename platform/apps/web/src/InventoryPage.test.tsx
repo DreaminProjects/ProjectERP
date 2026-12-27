@@ -472,4 +472,48 @@ describe('live inventory workspace', () => {
     expect(screen.getByLabelText('Quantity')).toHaveValue('3');
     expect(screen.getByLabelText('Warehouse code')).toHaveValue('MAIN');
   });
+
+  it('saved image displays in the product record and upload failure toasts', async () => {
+    const product = {
+      id: '550e8400-e29b-41d4-a716-446655440050', sku: 'DIN-001', name: 'Dining Table',
+      category: 'Furniture', business_type: 'furniture', description: '', image_url: null,
+      base_unit_code: 'piece', sale_price_npr: '45000.00', expected_cost_npr: '30000.00',
+      conversions: [{ unitCode: 'piece', toBaseFactor: '1.000000' }], components: [],
+    };
+    const dataUri = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+    let failUpload = false;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/image') && init?.method === 'POST') {
+        return failUpload
+          ? response({ message: 'Product image storage is unavailable.' }, 503)
+          : response({ ...product, image_url: dataUri });
+      }
+      if (url.endsWith('/catalog/products') && init?.method === 'POST') return response(product, 201);
+      if (url.endsWith('/catalog/products')) return response({ products: [] });
+      if (url.endsWith('/inventory/balances')) return response({ balances: [] });
+      if (url.endsWith('/inventory/movements')) return response({ movements: [] });
+      return response({ message: 'Unexpected request.' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<><ToastHost /><InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory & materials" /></>);
+    await screen.findByRole('heading', { name: 'Inventory & materials' });
+    fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'DIN-001' } });
+    fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Dining Table' } });
+    fireEvent.change(screen.getByLabelText('Sale price per base unit (NPR)'), { target: { value: '45000' } });
+    fireEvent.change(screen.getByLabelText('Expected cost per base unit (NPR)'), { target: { value: '30000' } });
+    fireEvent.change(screen.getByLabelText(/Product image/), {
+      target: { files: [new File(['jpeg-bytes'], 'dining.jpeg', { type: 'image/jpeg' })] },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save product' }));
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(dialog.querySelector('img')?.getAttribute('src')).toBe(dataUri));
+    expect(within(dialog).queryByText('No product image')).not.toBeInTheDocument();
+
+    failUpload = true;
+    fireEvent.change(within(dialog).getByLabelText(/Add or replace image/), {
+      target: { files: [new File(['jpeg-bytes'], 'dining.jpeg', { type: 'image/jpeg' })] },
+    });
+    expect((await screen.findAllByText(/Image could not be saved for DIN-001/)).length).toBeGreaterThanOrEqual(2);
+  });
 });

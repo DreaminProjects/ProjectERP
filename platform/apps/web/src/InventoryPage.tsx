@@ -375,6 +375,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
     const validationMessage = validateImage(file);
     if (validationMessage) {
       setError(validationMessage);
+      showToast('error', validationMessage);
       return;
     }
     setError('');
@@ -383,8 +384,11 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
     try {
       await uploadProductImage(detailProduct.id, file);
       setMessage(`Image saved for ${detailProduct.sku}.`);
+      showToast('success', `Image saved for ${detailProduct.sku}.`);
     } catch (uploadError) {
-      setError(errorMessage(uploadError, 'Product image could not be uploaded.'));
+      const failureMessage = `Image could not be saved for ${detailProduct.sku}: ${errorMessage(uploadError, 'Product image could not be uploaded.')}`;
+      setError(failureMessage);
+      showToast('error', failureMessage);
     } finally {
       setUploadingImage(false);
     }
