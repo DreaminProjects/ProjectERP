@@ -126,9 +126,12 @@ body {
   gap: 2px;
 }
 .nav-item {
-  min-height: 38px;
-  padding: 0 11px;
+  min-height: 46px;
+  padding: 0 12px;
+  font-size: 15px;
+  font-weight: 600;
 }
+.nav-item svg { flex: none; }
 
 .inventory-description-field,
 .inventory-image-field {
@@ -395,9 +398,10 @@ body {
   color: var(--text-primary);
 }
 .nav-item.active {
-  background: var(--accent-soft);
-  color: var(--accent-dark);
-  font-weight: 600;
+  background: #dcfce7;
+  color: #14532d;
+  font-weight: 800;
+  box-shadow: inset 3px 0 0 #166534;
 }
 .nav-count {
   font-size: 11px;

@@ -1,26 +1,33 @@
 import { BrandLogo } from './brand';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
-  Activity,
   ArrowRight,
   Boxes,
-  BriefcaseBusiness,
+  CalendarCheck2,
+  ChartColumn,
+  ClipboardList,
   Check,
   CircleHelp,
-  ClipboardList,
   CreditCard,
-  FileText,
+  FileSpreadsheet,
+  Gauge,
+  Hammer,
+  HandCoins,
+  Landmark,
   LayoutDashboard,
   LockKeyhole,
   LogOut,
   Menu,
+  NotebookText,
+  PackageSearch,
   ReceiptText,
-  RotateCw,
   Search,
+  Settings,
   ShieldCheck,
   Store,
-  Clock3,
+  Truck,
   Users,
+  Undo2,
   Wallet,
   X,
 } from 'lucide-react';
@@ -81,26 +88,19 @@ const navigationGroups: {
     // Krishna-approved ranking 2026-12-27: most-used first, exact order.
     label: 'WORKSPACE',
     items: [
-      { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+      { id: 'overview', label: 'Overview', icon: Gauge },
       { id: 'sales', label: 'Sales & invoices', icon: ReceiptText },
-      { id: 'customers', label: 'Customers & credit', icon: Users },
-      { id: 'inventory', label: 'Inventory & materials', icon: Boxes },
-      { id: 'suppliers', label: 'Purchases & suppliers', icon: BriefcaseBusiness },
+      { id: 'customers', label: 'Customers & credit', icon: HandCoins },
+      { id: 'inventory', label: 'Inventory & materials', icon: PackageSearch },
+      { id: 'suppliers', label: 'Purchases & suppliers', icon: Truck },
       { id: 'payroll', label: 'Payments due', icon: Wallet },
-      { id: 'accounting', label: 'Accounting & cashbook', icon: CreditCard },
-      { id: 'employees', label: 'Employees & attendance', icon: Clock3 },
-      { id: 'workflow', label: 'Custom orders & workshop', icon: Activity },
-      { id: 'orders', label: 'Orders & quotes', icon: FileText },
-      { id: 'adjustments', label: 'Returns & adjustments', icon: RotateCw },
-      { id: 'reports', label: 'Reports & insights', icon: ClipboardList },
-      { id: 'compliance', label: 'IRD sync (not connected)', icon: ShieldCheck },
-    ],
-  },
-  {
-    label: 'MANAGE',
-    items: [
-      { id: 'settings', label: 'Settings (read-only)', icon: Store },
-      { id: 'review', label: 'Feature review', icon: ClipboardList },
+      { id: 'accounting', label: 'Accounting & cashbook', icon: NotebookText },
+      { id: 'employees', label: 'Employees & attendance', icon: CalendarCheck2 },
+      { id: 'workflow', label: 'Custom orders & workshop', icon: Hammer },
+      { id: 'orders', label: 'Orders & quotes', icon: FileSpreadsheet },
+      { id: 'adjustments', label: 'Returns & adjustments', icon: Undo2 },
+      { id: 'reports', label: 'Reports & insights', icon: ChartColumn },
+      { id: 'compliance', label: 'IRD sync (not connected)', icon: Landmark },
     ],
   },
 ];
@@ -425,9 +425,8 @@ export function App() {
                     key={item.id}
                     onClick={() => navigateTo(item.id)}
                   >
-                    <Icon size={18} />
+                    <Icon size={22} strokeWidth={2.4} />
                     <span>{label}</span>
-                    {item.id === 'review' && <span className="nav-count">{reviewFeatures.length}</span>}
                   </button>
                 );
               })}
@@ -436,6 +435,7 @@ export function App() {
         </nav>
 
         <div className="sidebar-bottom">
+          {user.role === 'owner' && <button className="nav-item" type="button" onClick={() => navigateTo('settings')}><Settings size={20} strokeWidth={2.4} /><span>Settings</span></button>}
           <div className="security-note"><ShieldCheck size={16} /><span>Secure workspace</span></div>
           <button className="profile-button" type="button" onClick={() => void handleLogout()}>
             <span className="avatar">{initials(user.displayName)}</span>
