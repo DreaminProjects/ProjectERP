@@ -513,7 +513,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
     <section className="preview-page live-inventory-page" aria-label={`${title} live page`}>
       <header className="page-title-row">
         <div>
-          <div className="eyebrow"><span className="eyebrow-line" /> BUSINESS RECORDS</div>
+          <div className="eyebrow"><span className="eyebrow-line" /> SALES & PURCHASES</div>
           <h1>{title}</h1>
           <p>{isDocument ? (mode === 'purchase' ? 'Stock and supplier payable update together.' : 'Stock and udharo update together.') : `${partyType === 'supplier' ? 'Supplier' : 'Customer'} balances and history.`}</p>
         </div>

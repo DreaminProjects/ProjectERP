@@ -34,6 +34,14 @@ describe('people operations', () => {
       return response({}, 200);
     }));
     render(<PeoplePage accessToken="test-token" mode="employees" />);
+    expect(screen.queryByRole('dialog', { name: 'Add employee' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Employees list' })).toHaveTextContent('Anil Shrestha');
+    expect(screen.getByRole('region', { name: 'Employees list' })).toHaveTextContent('9800000000');
+    expect(screen.queryByText('DATABASE-BACKED')).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: '+ Add employee' }));
+    expect(screen.getByRole('dialog', { name: 'Add employee' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Email')).toHaveAttribute('placeholder', 'e.g. ram@example.com');
+    fireEvent.click(screen.getByRole('button', { name: 'Close add employee' }));
     const today = todayIso();
     const yesterday = addDaysIso(today, -1);
     // 5-day window ending today

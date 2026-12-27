@@ -450,7 +450,7 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
     <section className="preview-page live-inventory-page" aria-label={`${title} live page`}>
       <header className="page-title-row">
         <div>
-          <div className="eyebrow"><span className="eyebrow-line" /> WORKSHOP & CUSTOM MANUFACTURING</div>
+          <div className="eyebrow"><span className="eyebrow-line" /> WORKSHOP</div>
           <h1>{title}</h1>
           <p>Custom orders, materials and production stages.</p>
         </div>

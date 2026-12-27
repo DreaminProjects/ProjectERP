@@ -17,6 +17,7 @@ export const APP_PAGES = [
   'adjustments',
   'customers',
   'suppliers',
+  'purchases',
   'employees',
   'payroll',
   'accounting',
