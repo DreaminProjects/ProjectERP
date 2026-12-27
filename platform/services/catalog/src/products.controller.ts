@@ -24,7 +24,7 @@ interface ProductInput {
   sku: string;
   name: string;
   category: string;
-  productType: 'finished_good' | 'raw_material' | 'consumable';
+  productType: 'finished_good' | 'raw_material';
   description: string;
   baseUnitCode: string;
   salePriceNpr: string;
@@ -310,9 +310,11 @@ function parseProduct(value: unknown): ProductInput {
   const sku = readText(body.sku, 'SKU', 64);
   const name = readText(body.name, 'Product name', 160);
   const category = body.category === undefined ? '' : readText(body.category, 'Category', 100, true);
-  const productType = body.productType === undefined ? 'finished_good' : body.productType;
-  if (productType !== 'finished_good' && productType !== 'raw_material' && productType !== 'consumable') {
-    throw new BadRequestException('Product type must be finished good, raw material, or consumable.');
+  // Legacy clients may still send consumable; store it as raw material.
+  const productType = body.productType === undefined ? 'finished_good'
+    : body.productType === 'consumable' ? 'raw_material' : body.productType;
+  if (productType !== 'finished_good' && productType !== 'raw_material') {
+    throw new BadRequestException('Product type must be finished good or raw material.');
   }
   const description = body.description === undefined ? '' : readText(body.description, 'Description', 2000, true);
   const baseUnitCode = readUnit(body.baseUnitCode);

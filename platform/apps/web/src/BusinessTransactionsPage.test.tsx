@@ -60,7 +60,7 @@ describe('persisted business transactions', () => {
     render(<BusinessTransactionsPage accessToken="test-token" mode="purchase" title="Purchase receiving" />);
 
     await screen.findByRole('heading', { name: 'Receive purchase' });
-    expect(screen.getByText(/Search and select the existing product below/)).toBeTruthy();
+    expect(screen.getByText(/Select existing product to add stock/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Existing product (stock will be added)'), { target: { value: product.id } });
     fireEvent.change(screen.getByLabelText('Unit'), { target: { value: 'box' } });
     expect(screen.getByLabelText('Price per unit (NPR)')).toHaveValue('9000.00');

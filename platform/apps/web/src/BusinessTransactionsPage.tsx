@@ -4,7 +4,7 @@ import { ReceiptDocument } from './ReceiptDocument';
 import { PartySelectorWithCreate, type InlineNewParty, type PartyOption } from './PartySelectorWithCreate';
 import { CustomSelect, DateField, todayIso } from './controls';
 import { unitOptions } from './units';
-import { CategorySelect, productTypeOptions, type ProductType } from './categories';
+import { CategorySelect, normalizeProductType, productTypeOptions, type ProductType } from './categories';
 import { apiRequest, errorMessage, errorMessageFromBody } from './api-client';
 import { EmptyState, ErrorState, FieldError, SuccessToast } from './ui-states';
 import { firstInvalidFieldId, hasMoneyFormErrors, validateMoneyForm, type MoneyFormErrors } from './validation';
@@ -497,7 +497,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
 
   const availableProducts = useMemo(() => products.filter((product) => {
     if (mode !== 'sale') return true;
-    if (product.product_type !== 'finished_good') return false; // raw/consumable never sold
+    if (product.product_type !== 'finished_good') return false; // raw material never sold
     return stockBalances.some((balance) =>
       balance.product_id === product.id &&
       balance.warehouse_code === warehouseCode &&
@@ -538,7 +538,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
           </div>
         )}
         <form id="txn-form" className="live-form-card panel transaction-form" noValidate onSubmit={(event) => void createTransaction(event)}>
-          <div className="live-form-heading"><span className="metric-icon metric-icon-sales"><ReceiptText size={18} /></span><div><h2>{mode === 'purchase' ? 'Receive purchase' : 'Create sales receipt'}</h2><p>{mode === 'purchase' ? 'Buying more of a product you already have? Search and select the existing product below — stock is added to it, no new product needed. Use “+ New product” only for an item never added before.' : 'Select the product being sold; stock reduces automatically.'} Document, stock movement, and account entry save together.</p></div></div>
+          <div className="live-form-heading"><span className="metric-icon metric-icon-sales"><ReceiptText size={18} /></span><div><h2>{mode === 'purchase' ? 'Receive purchase' : 'Create sales receipt'}</h2><p>{mode === 'purchase' ? 'Select existing product to add stock.' : 'Stock reduces automatically.'}</p></div></div>
           <PartySelectorWithCreate
             accessToken={accessToken}
             partyType={partyType}
@@ -600,7 +600,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
                     <div className="product-quick-create-heading">
                       <div>
                         <h4>New catalog product</h4>
-                        <p>Quick-create only — full product setup lives in Inventory &amp; materials. Stock is added when you receive a purchase; for a sale, add opening stock in Inventory first.</p>
+                        <p>Quick-create only.</p>
                       </div>
                       <button type="button" className="row-action" aria-label="Close product form" disabled={savingQuickProduct} onClick={closeQuickProduct}><X size={14} /></button>
                     </div>
@@ -637,7 +637,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
             </button>
           </div>
           <section className="preview-table-panel panel">
-            <div className="preview-table-toolbar"><div className="preview-table-title"><h2>{partyType === 'supplier' ? 'Supplier balances' : 'Customer balances'}</h2><p>Outstanding balance, history and PAN from saved purchases and sales receipts</p></div><span className="live-record-pill">{loading ? 'Loading…' : `${parties.length} accounts`}</span></div>
+            <div className="preview-table-toolbar"><div className="preview-table-title"><h2>{partyType === 'supplier' ? 'Supplier balances' : 'Customer balances'}</h2></div><span className="live-record-pill">{loading ? 'Loading…' : `${parties.length} accounts`}</span></div>
             <div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>PAN</th><th>History</th><th>Outstanding (NPR)</th></tr></thead><tbody>
               {parties.map((party) => <tr key={party.id}><td><strong className="record-primary">{party.name}</strong>{party.address && <small className="record-sub">{party.address}</small>}</td><td>{party.phone || '—'}</td><td>{party.email || '—'}</td><td>{party.pan || '—'}</td><td>{party.transaction_count > 0 ? `${party.transaction_count} record${party.transaction_count === 1 ? '' : 's'}${party.last_transaction_at ? ` · last ${new Date(party.last_transaction_at).toLocaleDateString('en-NP')}` : ''}` : 'No records yet'}</td><td>{formatNpr(party.balance_npr)}</td></tr>)}
               {!loading && parties.length === 0 && <tr><td colSpan={6}><EmptyState title={`No ${partyType} accounts yet`} description={`Add your first ${partyType} to track udharo, advances and history.`} action={<button type="button" className="primary-action" onClick={() => setPartyModalOpen(true)}>Add {partyType}</button>} /></td></tr>}
@@ -646,7 +646,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
           {partyModalOpen && (
             <div className="command-overlay" role="dialog" aria-modal="true" aria-label={`Add ${partyType}`} onClick={() => !submitting && setPartyModalOpen(false)}>
               <form className="party-modal-card panel" noValidate onClick={(event) => event.stopPropagation()} onSubmit={(event) => void createParty(event)}>
-                <div className="live-form-heading"><span className="metric-icon metric-icon-stock"><BriefcaseBusiness size={18} /></span><div><h2>Add {partyType}</h2><p>For udharo, advance, custom order, repeat history or VAT invoice. Same name + phone links to the existing account.</p></div>
+                <div className="live-form-heading"><span className="metric-icon metric-icon-stock"><BriefcaseBusiness size={18} /></span><div><h2>Add {partyType}</h2></div>
                 <button type="button" className="row-action" aria-label="Close" disabled={submitting} onClick={() => setPartyModalOpen(false)}><X size={16} /></button></div>
                 <div className="live-form-grid">
                   <label>Name<input id="party-name" placeholder="e.g. Ram Sharma" maxLength={160} value={name} aria-invalid={partyFieldErrors.name ? true : undefined} onChange={(event) => setName(event.target.value)} /><small className="field-hint">As on invoice.</small><FieldError id="party-name-error">{partyFieldErrors.name}</FieldError></label>
@@ -779,7 +779,7 @@ function readProducts(value: unknown): Product[] {
       sku: item.sku,
       name: item.name,
       category: typeof item.category === 'string' ? item.category : '',
-      product_type: (item.product_type === 'raw_material' || item.product_type === 'consumable') ? item.product_type : 'finished_good',
+      product_type: normalizeProductType(item.product_type),
       base_unit_code: item.base_unit_code,
       sale_price_npr: item.sale_price_npr,
       expected_cost_npr: item.expected_cost_npr,

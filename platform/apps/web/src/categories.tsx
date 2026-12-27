@@ -83,11 +83,13 @@ export function CategorySelect({ value, existingCategories = [], onChange }: Cat
   );
 }
 
-export type ProductType = 'finished_good' | 'raw_material' | 'consumable';
+export type ProductType = 'finished_good' | 'raw_material';
 export const productTypeOptions: { value: ProductType; label: string }[] = [
   { value: 'finished_good', label: 'Finished good (sellable)' },
   { value: 'raw_material', label: 'Raw material (non-selling)' },
-  { value: 'consumable', label: 'Consumable (non-selling)' },
 ];
+// Legacy consumable rows display as raw material (Krishna 2026-12-28).
+export const normalizeProductType = (type: unknown): ProductType =>
+  type === 'raw_material' || type === 'consumable' ? 'raw_material' : 'finished_good';
 export const productTypeLabel = (type: string) =>
-  productTypeOptions.find((option) => option.value === type)?.label ?? 'Finished good (sellable)';
+  productTypeOptions.find((option) => option.value === normalizeProductType(type))?.label ?? 'Finished good (sellable)';

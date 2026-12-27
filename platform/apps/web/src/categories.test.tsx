@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CategorySelect, mergeProductCategories } from './categories';
+import { CategorySelect, mergeProductCategories, normalizeProductType, productTypeLabel, productTypeOptions } from './categories';
 
 afterEach(cleanup);
 
@@ -24,5 +24,11 @@ describe('product category dropdown', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Category' }), { target: { value: '__add_new_category__' } });
     fireEvent.change(screen.getByLabelText('New category'), { target: { value: 'Outdoor furniture' } });
     expect(onChange).toHaveBeenLastCalledWith('Outdoor furniture');
+  });
+
+  it('offers only finished good and raw material; legacy consumable maps to raw', () => {
+    expect(productTypeOptions.map((option) => option.value)).toEqual(['finished_good', 'raw_material']);
+    expect(normalizeProductType('consumable')).toBe('raw_material');
+    expect(productTypeLabel('consumable')).toBe('Raw material (non-selling)');
   });
 });
