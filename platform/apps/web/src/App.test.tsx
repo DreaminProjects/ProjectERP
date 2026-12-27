@@ -93,7 +93,7 @@ describe('industry dashboard review', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Customers' }));
     expect(await screen.findByRole('heading', { name: 'Customers & balances' })).toBeInTheDocument();
-    expect(screen.getAllByText('Live business records').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Live business records')).not.toBeInTheDocument();
 
     expect(screen.getByText('Furniture workspace')).toBeInTheDocument();
     expect(screen.queryByText('Tiles & Marble workspace')).not.toBeInTheDocument();
@@ -132,6 +132,7 @@ describe('industry dashboard review', () => {
       ['Returns', 'Returns & adjustments'],
       ['Customers', 'Customers & balances'],
       ['Purchases', 'Purchases & suppliers'],
+      ['Suppliers', 'Suppliers & balances'],
       ['Employees', 'Employees & attendance'],
       ['Payments due', 'Payments due'],
       ['Accounting', 'Accounting & cashbook'],
@@ -139,7 +140,7 @@ describe('industry dashboard review', () => {
     const navigation = screen.getByRole('navigation', { name: 'Main navigation' });
     // Krishna-approved ranking 2026-12-27, exact order.
     const navLabels = within(navigation).getAllByRole('button').map((b) => b.textContent?.trim()).filter(Boolean);
-    expect(navLabels).toEqual(['Overview','Sales','Customers','Inventory','Purchases','Payments due','Accounting','Employees','Custom orders','Orders & quotes','Returns']);
+    expect(navLabels).toEqual(['Overview','Sales','Customers','Inventory','Purchases','Suppliers','Payments due','Accounting','Employees','Custom orders','Orders & quotes','Returns']);
     expect(screen.queryByRole('button', { name: /Reports & insights|IRD sync|Settings/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Secure workspace')).not.toBeInTheDocument();
     // Profile/logout live in the top-right avatar menu, not the sidebar.

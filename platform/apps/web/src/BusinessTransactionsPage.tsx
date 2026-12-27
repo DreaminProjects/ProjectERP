@@ -134,7 +134,6 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
   const [address, setAddress] = useState('');
   const [partyModalOpen, setPartyModalOpen] = useState(false);
   const [partyFieldErrors, setPartyFieldErrors] = useState<Record<string, string>>({});
-  const [productSearch, setProductSearch] = useState<Record<number, string>>({});
   const [quickProductLine, setQuickProductLine] = useState<number | null>(null);
   const [quickProductDraft, setQuickProductDraft] = useState<QuickProductDraft>(emptyQuickProductDraft());
   const [quickProductError, setQuickProductError] = useState('');
@@ -247,7 +246,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
     setQuickProductError('');
     setQuickProductDraft({
       ...emptyQuickProductDraft(),
-      name: productSearch[lineIndex]?.trim() ?? '',
+      name: '',
     });
     setQuickProductLine(lineIndex);
   }
@@ -335,7 +334,6 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
             unitPriceNpr: defaultUnitPrice(created, purchaseUnitCode, 'purchase'),
           }
         : line));
-      setProductSearch((current) => ({ ...current, [lineIndex]: '' }));
       setMessage(`Product ${created.sku} created and selected. Enter the received quantity and confirm the supplier's price.`);
       setQuickProductLine(null);
       setQuickProductDraft(emptyQuickProductDraft());
@@ -515,15 +513,10 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
     <section className="preview-page live-inventory-page" aria-label={`${title} live page`}>
       <header className="page-title-row">
         <div>
-          <div className="eyebrow"><span className="eyebrow-line" /> BUSINESS RECORDS</div>
+          <div className="eyebrow"><span className="eyebrow-line" /> SALES & PURCHASES</div>
           <h1>{title}</h1>
-          <p>{isDocument
-            ? mode === 'purchase'
-              ? 'Receive stock against a supplier purchase; inventory and payable balance save together.'
-              : 'Record a sale receipt; stock issue and customer credit save together.'
-            : `Manage tenant-scoped ${partyType} accounts and outstanding balances.`}</p>
+          <p>{isDocument ? (mode === 'purchase' ? 'Stock and supplier payable update together.' : 'Stock and udharo update together.') : `${partyType === 'supplier' ? 'Supplier' : 'Customer'} balances and history.`}</p>
         </div>
-        <span className="live-record-pill"><ReceiptText size={14} /> LIVE RECORDS</span>
       </header>
 
       {error && <ErrorState title="This needs attention" description={error} onRetry={() => void load()} retrying={loading} />}
@@ -539,7 +532,10 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
         )}
         <form id="txn-form" className="live-form-card panel transaction-form" noValidate onSubmit={(event) => void createTransaction(event)}>
           <div className="live-form-heading"><span className="metric-icon metric-icon-sales"><ReceiptText size={18} /></span><div><h2>{mode === 'purchase' ? 'Receive purchase' : 'Create sales receipt'}</h2><p>{mode === 'purchase' ? 'Select existing product to add stock.' : 'Stock reduces automatically.'}</p></div></div>
+          <section className="custom-order-section transaction-section" aria-label={partyType === 'supplier' ? 'Supplier section' : 'Customer section'}>
+            <h3><span>1</span> {partyType === 'supplier' ? 'Supplier' : 'Customer'}</h3>
           <PartySelectorWithCreate
+            compact
             accessToken={accessToken}
             partyType={partyType}
             parties={parties}
@@ -550,30 +546,22 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
             fieldId="txn-party"
             fieldError={fieldErrors.party}
           />
-          <div className="live-form-grid">
-            <label>Reference<input maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Supplier bill / receipt reference" /></label>
-            <label>Warehouse<input placeholder="e.g. MAIN" required maxLength={40} value={warehouseCode} onChange={(event) => setWarehouseCode(event.target.value)} /></label>
-            <label>Paid now (NPR)<input placeholder="e.g. 10000" id="txn-paid" inputMode="decimal" value={paidNpr} aria-invalid={fieldErrors.paidNpr ? true : undefined} aria-describedby={fieldErrors.paidNpr ? 'txn-paid-error' : undefined} onChange={(event) => { setPaidNpr(event.target.value); setFieldErrors((c) => ({ ...c, paidNpr: undefined })); }} /><FieldError id="txn-paid-error">{fieldErrors.paidNpr}</FieldError><small className="field-hint">{mode === 'sale'
-              ? 'Less than total = udharo balance.'
-              : 'Less than total = supplier payable.'}</small></label>
-          </div>
+          </section>
+          <section className="custom-order-section transaction-section" aria-label="Items section">
+            <h3><span>2</span> Items</h3>
           <div className="transaction-lines">
-            <div className="transaction-lines-heading"><h3>Items</h3><button className="secondary-action" type="button" onClick={() => setLines((current) => [...current, emptyLine(products[0])])}><Plus size={14} /> Add item</button></div>
+            <div className="transaction-lines-heading"><span className="field-hint">{mode === 'purchase' ? 'Existing product adds stock.' : 'In-stock products only.'}</span><button className="secondary-action" type="button" onClick={() => setLines((current) => [...current, emptyLine(products[0])])}><Plus size={14} /> Add item</button></div>
+            <div className="transaction-table-head" aria-hidden="true"><span>Product</span><span>Qty</span><span>Unit</span><span>Price (NPR)</span><span>Total</span><span /></div>
             {lines.map((line, index) => {
               const product = products.find((candidate) => candidate.id === line.productId);
               const units = product?.conversions ?? [];
-              const search = (productSearch[index] ?? '').trim().toLowerCase();
-              const matchingProducts = availableProducts.filter((item) =>
-                item.id === line.productId || `${item.sku} ${item.name}`.toLowerCase().includes(search),
-              );
+              const matchingProducts = availableProducts;
               const quickProductSaving = quickProductLine === index && savingQuickProduct;
               return <div className="transaction-line-group" key={index}>
                 <div className="transaction-line">
-                  <label>Search existing products by name or SKU<input aria-label={`Search products for item ${index + 1}`} type="search" value={productSearch[index] ?? ''} onChange={(event) => setProductSearch((current) => ({ ...current, [index]: event.target.value }))} placeholder="e.g. sofa or SOF-001 — existing product adds stock" /></label>
                   <div className="transaction-product-picker">
-                    <label>{mode === 'purchase' ? 'Existing product (stock will be added)' : 'Product'}<CustomSelect id={`txn-line-${index}-product`} aria-invalid={fieldErrors.lines[`${index}.product`] ? true : undefined} aria-describedby={fieldErrors.lines[`${index}.product`] ? `txn-line-${index}-product-error` : undefined} required value={line.productId} onChange={(event) => {
+                    <label>{mode === 'purchase' ? 'Existing product (stock will be added)' : 'Product'}<CustomSelect searchable placeholder="Search name or SKU" id={`txn-line-${index}-product`} aria-invalid={fieldErrors.lines[`${index}.product`] ? true : undefined} aria-describedby={fieldErrors.lines[`${index}.product`] ? `txn-line-${index}-product-error` : undefined} required value={line.productId} onChange={(event) => {
                       updateLine(index, { productId: event.target.value });
-                      setProductSearch((current) => ({ ...current, [index]: '' }));
                     }}><option value="">{mode === 'purchase' ? 'Select existing product' : 'Select product'}</option>{matchingProducts.map((item) => <option key={item.id} value={item.id}>{item.sku} · {item.name}{mode === 'sale' ? ` · Available ${availableStock(item.id)} ${item.base_unit_code}` : ''}</option>)}</CustomSelect><FieldError id={`txn-line-${index}-product-error`}>{fieldErrors.lines[`${index}.product`]}</FieldError></label>
                     {(
                       <button
@@ -624,8 +612,20 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
               </div>;
             })}
           </div>
-          <div className="transaction-total"><span>Document total</span><strong>{formatNprCents(totalCents)}</strong></div>
-          <button className="primary-action" type="submit" disabled={submitting}>{submitting ? 'Saving…' : mode === 'purchase' ? 'Receive purchase' : 'Save sales receipt'}</button>
+          </section>
+          <section className="custom-order-section transaction-section" aria-label="Payment section">
+            <h3><span>3</span> Payment</h3>
+            <div className="live-form-grid custom-order-grid">
+              <label>Reference<input aria-label="Reference" maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} placeholder="e.g. Bill 101" /><small className="field-hint">Optional</small></label>
+              <label>Warehouse<input placeholder="e.g. MAIN" required maxLength={40} value={warehouseCode} onChange={(event) => setWarehouseCode(event.target.value)} /></label>
+            </div>
+          </section>
+          <div className="transaction-sticky-summary">
+            <div><span>Total</span><strong>{formatNprCents(totalCents)}</strong></div>
+            <label>Paid now (NPR)<input placeholder="e.g. 10000" id="txn-paid" inputMode="decimal" value={paidNpr} aria-invalid={fieldErrors.paidNpr ? true : undefined} aria-describedby={fieldErrors.paidNpr ? 'txn-paid-error' : undefined} onChange={(event) => { setPaidNpr(event.target.value); setFieldErrors((c) => ({ ...c, paidNpr: undefined })); }} /><FieldError id="txn-paid-error">{fieldErrors.paidNpr}</FieldError></label>
+            <div><span>{mode === 'sale' ? 'Udharo' : 'Payable'}</span><strong>{formatNprCents(totalCents - BigInt(Math.round((Number(paidNpr) || 0) * 100)))}</strong></div>
+            <button className="primary-action" type="submit" disabled={submitting}>{submitting ? 'Saving…' : mode === 'purchase' ? 'Receive purchase' : 'Save sales receipt'}</button>
+          </div>
         </form>
         </>
       ) : (
@@ -715,7 +715,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
             <label>Open transaction<CustomSelect name="transactionId" required defaultValue=""><option value="" disabled>Select transaction</option>{transactions.filter((transaction) => Number(transaction.balance_npr) > 0).map((transaction) => <option key={transaction.id} value={transaction.id}>{transaction.reference || transaction.id.slice(0, 8)} · {transaction.party_name} · Due NPR {transaction.balance_npr}</option>)}</CustomSelect></label>
             <label>Amount (NPR)<input placeholder="e.g. BILL-1024 or note" name="amountNpr" required inputMode="decimal" pattern="(?:0\.(?:0[1-9]|[1-9][0-9]?)|[1-9][0-9]{0,9}(?:\.[0-9]{1,2})?)" /></label>
             <label>Payment date<DateField name="paymentDate" required defaultValue={todayIso()} /></label>
-            <label>Reference<input placeholder="e.g. BILL-1024 or note" name="reference" maxLength={120} /></label>
+            <label>Reference<input aria-label="Reference" placeholder="e.g. BILL-1024 or note" name="reference" maxLength={120} /></label>
           </div>
           <button className="primary-action" disabled={submitting || !transactions.some((transaction) => Number(transaction.balance_npr) > 0)}>{submitting ? 'Saving…' : 'Record payment'}</button>
         </form>

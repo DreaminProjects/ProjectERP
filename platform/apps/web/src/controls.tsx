@@ -58,6 +58,7 @@ export type CustomSelectProps = {
   'aria-describedby'?: string;
   id?: string;
   placeholder?: string;
+  searchable?: boolean;
   onChange?: (event: { target: { value: string; name?: string }; currentTarget: { value: string; name?: string } }) => void;
   children?: React.ReactNode;
 };
@@ -75,7 +76,7 @@ export function CustomSelect(props: CustomSelectProps) {
   const searchRef = useRef<HTMLInputElement>(null);
   useFormValue(rootRef, props.name, value);
   const selected = options.find((o) => o.value === value);
-  const searchable = options.length > 8;
+  const searchable = props.searchable ?? options.length > 8;
   const visible = searchable && query
     ? options.filter((o) => o.label.toLowerCase().includes(query.toLowerCase()))
     : options;

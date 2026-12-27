@@ -39,6 +39,7 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [employeeModalOpen, setEmployeeModalOpen] = useState(false);
   const [cellState, setCellState] = useState<Record<string, 'saving' | 'saved'>>({});
   const today = todayIso();
   const [windowEnd, setWindowEnd] = useState(today);
@@ -80,14 +81,16 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
     if (!response.ok) throw new Error(readError(result));
   }
 
-  async function saveForm(path: string, body: unknown, message: string): Promise<void> {
+  async function saveForm(path: string, body: unknown, message: string): Promise<boolean> {
     setBusy(true); setError(''); setNotice('');
     try {
       await post(path, body);
       setNotice(message);
       await load();
+      return true;
     } catch (saveError) {
       setError(errorMessage(saveError, 'The record could not be saved.'));
+      return false;
     } finally { setBusy(false); }
   }
 
@@ -125,11 +128,11 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
   const employeeForm = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
     void saveForm('/api/v1/inventory/people/records', {
       type: 'employee', name: form.get('name'), phone: form.get('phone'), email: form.get('email'),
       employmentType: form.get('employmentType'), payBasis: form.get('payBasis'), baseRateNpr: form.get('baseRateNpr'),
-    }, 'Employee saved.');
-    event.currentTarget.reset();
+    }, 'Employee saved.').then((saved) => { if (saved) { formElement.reset(); setEmployeeModalOpen(false); } });
   };
   const obligationForm = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -161,25 +164,34 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
   };
 
   return <section className="live-inventory-page" aria-label={mode === 'employees' ? 'Employee attendance' : 'Payments due'}>
-    <header className="page-title-row"><div><div className="eyebrow"><span className="eyebrow-line" /> LIVE PEOPLE RECORDS</div>
+    <header className="page-title-row"><div><div className="eyebrow"><span className="eyebrow-line" /> PEOPLE</div>
       <h1>{mode === 'employees' ? 'Employees & attendance' : 'Payments due'}</h1>
       <p>{mode === 'employees'
-        ? 'Tick a day to mark attendance — it saves automatically. Full-time defaults to 8 hours, editable when needed.'
-        : 'Salary dues belong to employees and supplier dues come from purchases — no separate payee list to maintain.'}</p>
-    </div><span className="live-record-pill">DATABASE-BACKED</span></header>
+        ? 'Tick a day — saves automatically.'
+        : 'Salary and supplier dues in one place.'}</p>
+    </div></header>
     {error && <ErrorState title="This needs attention" description={error} onRetry={() => void load()} />}
     {notice && <div role="status" className="live-form-message success">{notice}</div>}
 
     {mode === 'employees' ? <>
-      <form className="live-form-card panel" onSubmit={employeeForm}>
-        <h2>Add employee</h2><div className="live-form-grid">
+      <div className="party-page-actions"><span /><button type="button" className="primary-action" onClick={() => setEmployeeModalOpen(true)}>+ Add employee</button></div>
+      {employeeModalOpen && <div className="party-modal-backdrop" onClick={() => setEmployeeModalOpen(false)}>
+      <form className="live-form-card panel employee-modal" role="dialog" aria-modal="true" aria-label="Add employee" onSubmit={employeeForm} onClick={(event) => event.stopPropagation()}>
+        <div className="party-quick-drawer-head"><h2>Add employee</h2><button type="button" className="row-action" aria-label="Close add employee" onClick={() => setEmployeeModalOpen(false)}>×</button></div><div className="live-form-grid">
           <label>Name<input placeholder="e.g. Ram Sharma" name="name" required maxLength={160} /></label>
-          <label>Phone<input placeholder="e.g. 98XXXXXXXX" name="phone" maxLength={40} /></label><label>Email<input placeholder="e.g. 98XXXXXXXX" name="email" type="email" maxLength={254} /></label>
+          <label>Phone<input placeholder="e.g. 98XXXXXXXX" name="phone" maxLength={40} /></label><label>Email<input placeholder="e.g. ram@example.com" name="email" type="email" maxLength={254} /></label>
           <label>Work type<CustomSelect name="employmentType"><option value="full_time">Full-time</option><option value="part_time">Part-time</option><option value="daily_wage">Daily wage</option></CustomSelect></label>
           <label>Pay basis<CustomSelect name="payBasis"><option value="monthly">Monthly</option><option value="hourly">Hourly</option><option value="daily">Daily</option></CustomSelect></label>
-          <label>Base rate (NPR)<input placeholder="e.g. 65000" name="baseRateNpr" required min="0.01" inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
-        </div><button className="primary-action" disabled={busy}>Save employee</button>
-      </form>
+          <label>Base rate (NPR)<input placeholder="e.g. 30000" name="baseRateNpr" required min="0.01" inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
+        </div><button className="primary-action" disabled={busy}>{busy ? 'Saving…' : 'Save employee'}</button>
+      </form></div>}
+      <section className="preview-table-panel panel" aria-label="Employees list">
+        <div className="preview-table-toolbar"><div className="preview-table-title"><h2>Employees</h2><p>{employeeRecords.length} {employeeRecords.length === 1 ? 'employee' : 'employees'}</p></div></div>
+        <div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Name</th><th>Phone</th><th>Work type</th><th>Pay</th><th>Rate (NPR)</th><th>Status today</th></tr></thead><tbody>
+          {employeeRecords.map((person) => { const todayEntry = entries[cellKey(person.id, today)]; return <tr key={person.id}><td><strong>{person.name}</strong>{person.email && <small>{person.email}</small>}</td><td>{person.phone || '—'}</td><td>{(person.employment_type ?? '—').replace('_', ' ')}</td><td>{person.pay_basis}</td><td>{formatNpr(Number(person.base_rate_npr || 0))}</td><td><span className={`record-status ${todayEntry?.status === 'present' ? 'status-positive' : todayEntry?.status === 'leave' ? 'status-warning' : 'status-neutral'}`}>{todayEntry ? todayEntry.status : 'Not marked'}</span></td></tr>; })}
+          {!employeeRecords.length && <tr><td colSpan={6}><EmptyState title="No employees yet" description="Add your first employee." action={<button type="button" className="primary-action" onClick={() => setEmployeeModalOpen(true)}>Add employee</button>} /></td></tr>}
+        </tbody></table></div>
+      </section>
       <section className="preview-table-panel panel">
         <div className="page-title-row"><div><h2>Attendance — last 5 days</h2>
           <p>{formatDateLabel(days[0])} to {formatDateLabel(windowEnd)}{windowEnd === today ? ' (today)' : ''}. Previous days stay editable; ticking saves instantly.</p></div>
@@ -210,7 +222,7 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
                     />
                     <span>{present ? 'Present' : entry?.status === 'leave' ? 'Leave' : entry ? 'Absent' : 'Mark'}</span>
                   </label>
-                  {present && <input placeholder="e.g. 65000"
+                  {present && <input placeholder="e.g. 8"
                     className="attendance-hours"
                     aria-label={`Hours for ${employee.name} on ${formatDateLabel(day)}`}
                     type="number" min="0" max="24" step="0.25"
@@ -231,7 +243,7 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
                 </td>;
               })}
             </tr>)}
-            {!employees.length && <tr><td colSpan={6}><EmptyState title="No employees yet" description="Add an employee to start recording attendance." action={<button type="button" className="primary-action" onClick={() => document.querySelector<HTMLInputElement>('.live-form-card input, form input')?.focus()}>Add your first employee</button>} /></td></tr>}
+            {!employees.length && <tr><td colSpan={6}><EmptyState title="No employees yet" description="Add an employee to start recording attendance." action={<button type="button" className="primary-action" onClick={() => setEmployeeModalOpen(true)}>Add your first employee</button>} /></td></tr>}
           </tbody></table></div>
       </section>
     </> : <>
@@ -242,12 +254,12 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
       <form className="live-form-card panel" onSubmit={obligationForm}><h2>Create salary due</h2><div className="live-form-grid">
         <label>Employee<CustomSelect name="personId" required defaultValue=""><option value="" disabled>Select employee</option>{employeeRecords.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</CustomSelect></label>
         <label>Period start<DateField name="periodStart" required /></label><label>Period end<DateField name="periodEnd" required /></label>
-        <label>Total due (NPR)<input placeholder="e.g. 65000" name="amountDueNpr" required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
+        <label>Total due (NPR)<input placeholder="e.g. 30000" name="amountDueNpr" required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
       </div><button className="primary-action" disabled={busy || employeeRecords.length === 0}>Save salary due</button>
       {employeeRecords.length === 0 && <p>Add employees first in Employees &amp; attendance — salary dues attach to them directly.</p>}</form>
       <form className="live-form-card panel" onSubmit={paymentForm}><h2>Record salary payment (full or partial)</h2><div className="live-form-grid">
         <label>Outstanding salary due<CustomSelect name="obligationId" required defaultValue=""><option value="" disabled>Select salary due</option>{obligations.filter((item) => Number(item.balance_npr) > 0).map((item) => <option key={item.id} value={item.id}>{item.name} · Due NPR {item.balance_npr}</option>)}</CustomSelect></label>
-        <label>Amount paid (NPR)<input placeholder="e.g. 65000" name="amountNpr" required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
+        <label>Amount paid (NPR)<input placeholder="e.g. 10000" name="amountNpr" required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
         <label>Payment date<DateField name="paymentDate" required defaultValue={today} /></label><label>Reference<input placeholder="e.g. BILL-1024 or note" name="reference" maxLength={120} /></label>
       </div><button className="primary-action" disabled={busy || !obligations.some((item) => Number(item.balance_npr) > 0)}>Record salary payment</button></form>
       <section className="preview-table-panel panel"><h2>Salary dues & balances</h2><div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Employee</th><th>Period</th><th>Due</th><th>Paid</th><th>Outstanding</th></tr></thead><tbody>
@@ -256,7 +268,7 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
       </tbody></table></div></section>
       <form className="live-form-card panel" onSubmit={supplierPaymentForm}><h2>Record supplier payment (full or partial)</h2><div className="live-form-grid">
         <label>Open supplier purchase<CustomSelect name="transactionId" required defaultValue=""><option value="" disabled>Select supplier due</option>{supplierDues.map((item) => <option key={item.transaction_id} value={item.transaction_id}>{item.supplier_name} · {item.reference || 'Purchase'} · Due NPR {item.balance_npr}</option>)}</CustomSelect></label>
-        <label>Amount paid (NPR)<input placeholder="e.g. BILL-1024 or note" name="amountNpr" required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
+        <label>Amount paid (NPR)<input placeholder="e.g. 10000" name="amountNpr" required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
         <label>Payment date<DateField name="paymentDate" required defaultValue={today} /></label><label>Reference<input placeholder="e.g. BILL-1024 or note" name="reference" maxLength={120} /></label>
       </div><button className="primary-action" disabled={busy || supplierDues.length === 0}>Record supplier payment</button>
       {supplierDues.length === 0 && <p>No open supplier dues — purchases with a balance appear here automatically.</p>}</form>

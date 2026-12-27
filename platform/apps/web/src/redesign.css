@@ -248,3 +248,32 @@ label{font-size:12.5px;font-weight:650;color:var(--ink2)}
 @media (max-width:1100px){.main-content{margin-left:0}.top-profile-copy{display:none}}
 @media (max-width:900px){.sidebar{width:min(300px,88vw)}.page-wrap{padding:18px 16px 32px}.welcome-row h1{font-size:27px}}
 @media (max-height:760px){.sidebar .nav-item{font-size:15px}.nav-icon{width:34px;height:34px}}
+
+/* One design system: consistent page width, type and spacing */
+.page-wrap{max-width:1280px;margin:0 auto;padding:28px 32px 44px}
+.page-wrap .page-title-row{align-items:flex-start;margin:0 0 18px}
+.page-wrap .page-title-row h1{font-size:28px;line-height:1.15;letter-spacing:-.02em;margin:4px 0 6px}
+.page-wrap .page-title-row p{font-size:13.5px;line-height:1.45;color:#6B675C}
+.page-wrap h2{font-size:16px;line-height:1.3}
+.page-wrap h3{font-size:14px}
+.page-wrap .panel,.page-wrap .live-form-card,.page-wrap .preview-table-panel{border-radius:16px}
+.page-wrap .live-form-card{padding:22px}
+.page-wrap .live-form-grid{gap:14px}
+.page-wrap label{font-size:12.5px}
+.page-wrap input,.page-wrap .custom-select-button{font-size:13.5px;min-height:42px}
+.page-wrap .primary-action,.page-wrap .secondary-action{font-size:13.5px;min-height:42px}
+.page-wrap .preview-table{font-size:13.5px}
+.page-wrap .preview-table th{font-size:11px;padding:11px 14px}
+.page-wrap .preview-table td{padding:13px 14px}
+.page-wrap .eyebrow{font-size:11px;letter-spacing:.08em}
+.employee-modal{width:min(680px,100%);max-height:calc(100dvh - 36px);overflow:auto}
+/* Attendance: checkbox exactly centred under its day */
+.preview-table.attendance-grid{table-layout:fixed;min-width:780px}
+.preview-table.attendance-grid th:first-child,.preview-table.attendance-grid td:first-child{width:190px;text-align:left}
+.preview-table.attendance-grid th.attendance-day-head,.preview-table.attendance-grid td.attendance-cell{text-align:center;vertical-align:top}
+.attendance-check{display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:5px;margin:0 auto;text-align:center}
+.attendance-check input{display:block;margin:0 auto}
+.attendance-hours{display:block;margin:7px auto 0}
+@media(max-width:900px){.page-wrap{padding:20px 16px 36px}.page-wrap .page-title-row h1{font-size:24px}}
+@media(max-width:560px){.page-wrap{padding:16px 12px 32px}.page-wrap .live-form-card{padding:16px}}
+.nav-tone-coral{background:#FFE1D6;color:#C2410C}

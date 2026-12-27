@@ -422,7 +422,7 @@ export function OverviewDashboard({
           <div className="panel-heading">
             <div>
               <h3>Cashflow & credit balance</h3>
-              <p>Live comparison from your tenant transactions and party ledgers</p>
+              <p>Sales, purchases and balances</p>
             </div>
           </div>
 

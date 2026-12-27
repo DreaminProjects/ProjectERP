@@ -421,7 +421,6 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
           <h1>{title}</h1>
           <p>Manage workspace products, unit conversions, opening stock, purchases, sales, and adjustments.</p>
         </div>
-        <span className="live-record-pill"><Boxes size={14} /> LIVE RECORDS</span>
       </header>
 
       {error && <ErrorState title="This needs attention" description={error} onRetry={() => void loadInventory()} />}

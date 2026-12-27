@@ -25,6 +25,7 @@ import {
   ShieldCheck,
   Store,
   Truck,
+  Building2,
   Users,
   Undo2,
   Wallet,
@@ -93,7 +94,8 @@ const navigationGroups: {
       { id: 'sales', label: 'Sales', icon: ReceiptText, tone: 'emerald' },
       { id: 'customers', label: 'Customers', icon: HandCoins, tone: 'amber' },
       { id: 'inventory', label: 'Inventory', icon: PackageSearch, tone: 'teal' },
-      { id: 'suppliers', label: 'Purchases', icon: Truck, tone: 'orange' },
+      { id: 'purchases', label: 'Purchases', icon: Truck, tone: 'orange' },
+      { id: 'suppliers', label: 'Suppliers', icon: Building2, tone: 'coral' },
       { id: 'payroll', label: 'Payments due', icon: Wallet, tone: 'rose' },
       { id: 'accounting', label: 'Accounting', icon: NotebookText, tone: 'olive' },
       { id: 'employees', label: 'Employees', icon: CalendarCheck2, tone: 'lime' },
@@ -471,7 +473,7 @@ export function App() {
               <span>Quick jump…</span>
               <kbd>⌘K</kbd>
             </button>
-            <span className="preview-chip"><span className="preview-dot" /> {isLiveBusinessPage(activePage) ? 'Live business records' : 'Workspace'}</span>
+            <span className="preview-chip"><span className="preview-dot" /> Workspace</span>
             {user.role === 'owner' && <button className="icon-button" type="button" aria-label="Workspace billing" title="Workspace billing" onClick={() => setBillingOpen(true)}><CreditCard size={17} /></button>}
             <button className="icon-button help-button" type="button" aria-label="About workspace data" title="Workspace information">
               <CircleHelp size={18} />
@@ -523,14 +525,6 @@ export function App() {
             />
           )}
 
-          {isLiveBusinessPage(activePage) && (
-            <section className="preview-notice" aria-label="Live business records notice">
-              <span className="notice-icon"><Boxes size={16} /></span>
-              <p><strong>Live business records</strong><span> Records on this page are saved to your tenant workspace.</span></p>
-              <span className="live-record-pill">LIVE</span>
-            </section>
-          )}
-
           {activePage === 'review' && <section className="review-section" id="review">
             <div className="review-header">
               <div>
@@ -571,7 +565,8 @@ export function App() {
             <ErpDocumentsPage accessToken={accessToken} businessLabel={currentDashboard.label} />
           )}
           {activePage === 'sales' && <BusinessTransactionsPage key="sales" accessToken={accessToken} mode="sale" title="Sales & invoices" businessName={user.tenantName || user.displayName} />}
-          {activePage === 'suppliers' && <BusinessTransactionsPage key="purchase" accessToken={accessToken} mode="purchase" title="Purchases & suppliers" businessName={user.tenantName || user.displayName} />}
+          {activePage === 'purchases' && <BusinessTransactionsPage key="purchase" accessToken={accessToken} mode="purchase" title="Purchases & suppliers" businessName={user.tenantName || user.displayName} />}
+          {activePage === 'suppliers' && <BusinessTransactionsPage key="suppliers" accessToken={accessToken} mode="supplier" title="Suppliers & balances" />}
           {activePage === 'customers' && <BusinessTransactionsPage key="customers" accessToken={accessToken} mode="customer" title="Customers & balances" />}
           {activePage === 'employees' && <PeoplePage key="employees" accessToken={accessToken} mode="employees" />}
           {activePage === 'payroll' && <PeoplePage key="payroll" accessToken={accessToken} mode="payroll" />}
@@ -651,12 +646,12 @@ export function App() {
 
 function isLiveBusinessPage(page: PageId): boolean {
   return page === 'inventory' || page === 'orders' || page === 'sales' || page === 'customers' ||
-    page === 'suppliers' || page === 'employees' || page === 'payroll' ||
+    page === 'suppliers' || page === 'purchases' || page === 'employees' || page === 'payroll' ||
     page === 'workflow' || page === 'adjustments';
 }
 
 function isTransactionPage(page: PageId): boolean {
-  return page === 'sales' || page === 'customers' || page === 'suppliers';
+  return page === 'sales' || page === 'customers' || page === 'suppliers' || page === 'purchases';
 }
 
 function isPeoplePage(page: PageId): boolean {
@@ -741,7 +736,7 @@ function LoginScreen({
             {submitting ? 'Signing in…' : 'Sign in'} {!submitting && <ArrowRight size={17} />}
           </button>
         </form>
-        <div className="login-security"><ShieldCheck size={16} /><span>Encrypted sign-in · Tenant-scoped access</span></div>
+        <div className="login-security"><ShieldCheck size={16} /><span>Encrypted sign-in</span></div>
         <div className="login-links"><a href="/request-trial">Request a 15-day trial</a><a href="/">Softvisory website</a><a href="/admin">Platform administrator</a></div>
       </div>
       <p className="login-footnote">For first-time setup, ask your administrator to provision your business workspace.</p>

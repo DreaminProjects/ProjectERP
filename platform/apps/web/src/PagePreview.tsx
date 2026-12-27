@@ -19,6 +19,7 @@ export type PreviewPageId =
   | 'adjustments'
   | 'customers'
   | 'suppliers'
+  | 'purchases'
   | 'employees'
   | 'payroll'
   | 'accounting'
@@ -34,7 +35,8 @@ const pageTitles: Record<PreviewPageId, Record<BusinessType, string>> = {
   workflow: { furniture: 'Custom orders & workshop', tiles_marble: 'Area, quotes & sanitary', hardware: 'Units & warehouse flow' },
   adjustments: { furniture: 'Returns & adjustments', tiles_marble: 'Breakage, returns & warranty', hardware: 'Returns & stock adjustments' },
   customers: { furniture: 'Customers & credit', tiles_marble: 'Customers & credit', hardware: 'Customers & contractor credit' },
-  suppliers: { furniture: 'Purchases & suppliers', tiles_marble: 'Purchases & suppliers', hardware: 'Purchases & suppliers' },
+  suppliers: { furniture: 'Suppliers & balances', tiles_marble: 'Suppliers & balances', hardware: 'Suppliers & balances' },
+  purchases: { furniture: 'Purchases & suppliers', tiles_marble: 'Purchases & suppliers', hardware: 'Purchases & suppliers' },
   employees: { furniture: 'Employees & attendance', tiles_marble: 'Employees & attendance', hardware: 'Employees & attendance' },
   payroll: { furniture: 'Payments due', tiles_marble: 'Payments due', hardware: 'Payments due' },
   accounting: { furniture: 'Accounting & cashbook', tiles_marble: 'Accounting & cashbook', hardware: 'Accounting & cashbook' },
