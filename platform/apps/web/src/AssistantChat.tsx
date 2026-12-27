@@ -462,10 +462,10 @@ function ProductRecovery({ needsProduct, busy, headers, onPick, onEditName }: {
       )}
       <div className="assistant-recovery-create">
         <label>New product name
-          <input value={name} onChange={(e) => setName(e.target.value)} aria-label="New product name" />
+          <input placeholder="e.g. Sofa 4 seated pink" value={name} onChange={(e) => setName(e.target.value)} aria-label="New product name" />
         </label>
         <label>Unit
-          <input value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="Product unit" />
+          <input placeholder="e.g. piece" value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="Product unit" />
         </label>
         <label>{isPurchase ? 'Purchase price (NPR per unit)'
           : needsProduct.priceKind === 'catalog' ? 'Sale price (NPR, optional)' : 'Sale price (NPR)'}
@@ -525,10 +525,10 @@ function PartyRecovery({ needsParty, busy, headers, onPick, onCreated, onEditNam
     <div className="assistant-recovery">
       <div className="assistant-recovery-create">
         <label>{needsParty.partyType === 'supplier' ? 'New supplier name' : 'New customer name'}
-          <input value={name} onChange={(e) => setName(e.target.value)} aria-label="New party name" />
+          <input placeholder="e.g. Ram Sharma" value={name} onChange={(e) => setName(e.target.value)} aria-label="New party name" />
         </label>
         <label>Phone (optional)
-          <input value={phone} onChange={(e) => setPhone(e.target.value)} aria-label="Party phone" inputMode="tel" />
+          <input placeholder="e.g. 98XXXXXXXX" value={phone} onChange={(e) => setPhone(e.target.value)} aria-label="Party phone" inputMode="tel" />
         </label>
         <button type="button" className="assistant-confirm" disabled={busy || creating || !name.trim()}
           onClick={() => void create()}>
@@ -573,10 +573,10 @@ function DraftCard({ draft, busy, onConfirm, onReject, onEditLine }: {
       {(draft.payload.lines ?? []).map((line, i) => (
         <div key={i} className="assistant-draft-line">
           <span>{line.productName || line.productId}</span>
-          <input aria-label="Quantity" defaultValue={line.quantity} disabled={!canEdit} inputMode="decimal"
+          <input placeholder="e.g. 5" aria-label="Quantity" defaultValue={line.quantity} disabled={!canEdit} inputMode="decimal"
             onBlur={(e) => e.target.value !== line.quantity && onEditLine(i, 'quantity', e.target.value)} />
           <span>{line.unitCode} × Rs.</span>
-          <input aria-label="Unit price" defaultValue={line.unitPriceNpr} disabled={!canEdit} inputMode="decimal"
+          <input placeholder="e.g. 65000" aria-label="Unit price" defaultValue={line.unitPriceNpr} disabled={!canEdit} inputMode="decimal"
             onBlur={(e) => e.target.value !== line.unitPriceNpr && onEditLine(i, 'unitPriceNpr', e.target.value)} />
           <span>= {money(Number(line.quantity) * Number(line.unitPriceNpr))}</span>
         </div>

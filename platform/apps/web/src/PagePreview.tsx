@@ -218,10 +218,10 @@ function TileCalculator({ title }: { title: string }) {
         <section className="calculator-card panel">
           <div className="calculator-card-title"><span className="metric-icon metric-icon-stock"><Calculator size={18} /></span><div><h2>Room & tile details</h2><p>No values are prefilled.</p></div></div>
           <div className="calculator-fields">
-            <label>Room length (ft)<input type="number" min="0.1" step="0.1" value={length} onChange={(event) => setLength(event.target.value)} /></label>
-            <label>Room width (ft)<input type="number" min="0.1" step="0.1" value={width} onChange={(event) => setWidth(event.target.value)} /></label>
+            <label>Room length (ft)<input placeholder="e.g. 12" type="number" min="0.1" step="0.1" value={length} onChange={(event) => setLength(event.target.value)} /></label>
+            <label>Room width (ft)<input placeholder="e.g. 10" type="number" min="0.1" step="0.1" value={width} onChange={(event) => setWidth(event.target.value)} /></label>
             <label>Cutting wastage<CustomSelect value={wastage} onChange={(event) => setWastage(event.target.value)}><option value="">Select</option><option value="5">5%</option><option value="10">10%</option><option value="15">15%</option></CustomSelect></label>
-            <label>Area per box (sq. ft.)<input type="number" min="0.1" step="0.1" value={coverage} onChange={(event) => setCoverage(event.target.value)} /></label>
+            <label>Area per box (sq. ft.)<input placeholder="e.g. 16" type="number" min="0.1" step="0.1" value={coverage} onChange={(event) => setCoverage(event.target.value)} /></label>
           </div>
           <div className="calculator-note"><CircleHelp size={15} /> Calculation only; no quote, price, or inventory record is saved.</div>
         </section>
@@ -261,7 +261,7 @@ function WorkspaceSettings({ businessType, workspace }: { businessType: Business
       <section className="live-form-card panel"><h2>Attendance preference</h2>
         <div className="live-form-grid">
           <label>Full-time hours per day
-            <input type="number" min="1" max="24" step="0.25" value={defaultHours}
+            <input placeholder="e.g. BILL-1024 or note" type="number" min="1" max="24" step="0.25" value={defaultHours}
               onChange={(event) => { setDefaultHours(event.target.value); setSaved(false); }} />
           </label>
         </div>

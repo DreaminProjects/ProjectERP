@@ -249,17 +249,17 @@ export function ProductionPage({ accessToken }: { accessToken: string }) {
             </CustomSelect>
           </label>
           <label>Planned output quantity
-            <input aria-label="Planned output quantity" required type="number" min="0.0001" step="0.0001" value={plannedQuantity} onChange={(event) => setPlannedQuantity(event.target.value)} />
+            <input placeholder="e.g. 5" aria-label="Planned output quantity" required type="number" min="0.0001" step="0.0001" value={plannedQuantity} onChange={(event) => setPlannedQuantity(event.target.value)} />
           </label>
           <label>Warehouse
-            <input required maxLength={40} value={warehouseCode} onChange={(event) => setWarehouseCode(event.target.value)} />
+            <input placeholder="e.g. MAIN" required maxLength={40} value={warehouseCode} onChange={(event) => setWarehouseCode(event.target.value)} />
           </label>
           <label>Reference (optional)
-            <input maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} />
+            <input placeholder="e.g. BILL-1024 or note" maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} />
           </label>
         </div>
         <label className="production-notes">Production notes (optional)
-          <textarea maxLength={1000} rows={2} value={notes} onChange={(event) => setNotes(event.target.value)} />
+          <textarea placeholder="e.g. BILL-1024 or note" maxLength={1000} rows={2} value={notes} onChange={(event) => setNotes(event.target.value)} />
         </label>
         <button className="primary-action" type="submit" disabled={submitting || loading || !products.length}>
           <Plus size={14} /> Create production order
@@ -284,7 +284,7 @@ export function ProductionPage({ accessToken }: { accessToken: string }) {
               <input readOnly value={`${selectedOrder.planned_quantity} ${productsById.get(selectedOrder.output_product_id)?.base_unit_code ?? ''}`} />
             </label>
             <label>Actual output quantity
-              <input aria-label="Actual output quantity" required type="number" min="0.0001" max={selectedOrder.planned_quantity} step="0.0001" value={producedQuantity} onChange={(event) => setProducedQuantity(event.target.value)} />
+              <input placeholder="e.g. 5" aria-label="Actual output quantity" required type="number" min="0.0001" max={selectedOrder.planned_quantity} step="0.0001" value={producedQuantity} onChange={(event) => setProducedQuantity(event.target.value)} />
             </label>
           </div>
 
@@ -313,7 +313,7 @@ export function ProductionPage({ accessToken }: { accessToken: string }) {
                   </CustomSelect>
                 </label>
                 <label>Actual quantity
-                  <input aria-label={`Actual quantity ${product?.name ?? 'material'}`} required type="number" min="0.0001" step="0.0001" value={material.quantity} onChange={(event) => setMaterials((current) => current.map((item) =>
+                  <input placeholder="e.g. 5" aria-label={`Actual quantity ${product?.name ?? 'material'}`} required type="number" min="0.0001" step="0.0001" value={material.quantity} onChange={(event) => setMaterials((current) => current.map((item) =>
                     item.rowId === material.rowId ? { ...item, quantity: event.target.value } : item,
                   ))} />
                 </label>
@@ -331,10 +331,10 @@ export function ProductionPage({ accessToken }: { accessToken: string }) {
 
           <div className="production-order-fields production-cost-fields">
             <label>Actual direct labor cost (NPR)
-              <input aria-label="Actual direct labor cost (NPR)" required type="number" min="0" step="0.01" value={laborCostNpr} onChange={(event) => setLaborCostNpr(event.target.value)} />
+              <input placeholder="e.g. 65000" aria-label="Actual direct labor cost (NPR)" required type="number" min="0" step="0.01" value={laborCostNpr} onChange={(event) => setLaborCostNpr(event.target.value)} />
             </label>
             <label>Actual equipment cost (NPR)
-              <input aria-label="Actual equipment cost (NPR)" required type="number" min="0" step="0.01" value={equipmentCostNpr} onChange={(event) => setEquipmentCostNpr(event.target.value)} />
+              <input placeholder="e.g. 65000" aria-label="Actual equipment cost (NPR)" required type="number" min="0" step="0.01" value={equipmentCostNpr} onChange={(event) => setEquipmentCostNpr(event.target.value)} />
             </label>
           </div>
           <p className="production-hint">Material cost is taken from inventory average cost. Labor and equipment are recorded as actual run totals, not automatically linked to payroll or asset depreciation.</p>

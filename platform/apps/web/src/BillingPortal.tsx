@@ -772,8 +772,8 @@ function PlanEditor({ plan, onSave, onChange }: { plan: Plan; onSave: () => void
           <strong>{plan.name}</strong>
           <small>{enabledCount} of {plan.features.length} features included</small>
         </div>
-        <label className="admin-field"><span>Monthly price (NPR)</span><input value={plan.monthly_price_npr} inputMode="decimal" aria-label={`${plan.name} monthly price in NPR`} onChange={(event) => onChange({ ...plan, monthly_price_npr: event.target.value })} /></label>
-        <label className="admin-field"><span>User limit</span><input type="number" min={1} max={500} value={plan.max_users} aria-label={`${plan.name} user limit`} onChange={(event) => onChange({ ...plan, max_users: Number(event.target.value) })} /></label>
+        <label className="admin-field"><span>Monthly price (NPR)</span><input placeholder="e.g. 65000" value={plan.monthly_price_npr} inputMode="decimal" aria-label={`${plan.name} monthly price in NPR`} onChange={(event) => onChange({ ...plan, monthly_price_npr: event.target.value })} /></label>
+        <label className="admin-field"><span>User limit</span><input placeholder="e.g. 5" type="number" min={1} max={500} value={plan.max_users} aria-label={`${plan.name} user limit`} onChange={(event) => onChange({ ...plan, max_users: Number(event.target.value) })} /></label>
         <button className="admin-save-plan" type="button" onClick={onSave}>Save plan</button>
       </div>
       {categories.map((category) => (
@@ -813,7 +813,7 @@ function ClientRow({ client, onSaveDiscount, onIssueInvite }: {
           <CustomSelect aria-label={`Discount type for ${client.name}`} value={type} onChange={(event) => setType(event.target.value as typeof type)}>
             <option value="">No discount</option><option value="fixed">Fixed NPR</option><option value="percentage">Percent</option>
           </CustomSelect>
-          {type && <input aria-label={`Discount value for ${client.name}`} value={value} inputMode="decimal" required onChange={(event) => setValue(event.target.value)} />}
+          {type && <input placeholder="e.g. 65000" aria-label={`Discount value for ${client.name}`} value={value} inputMode="decimal" required onChange={(event) => setValue(event.target.value)} />}
           <button type="submit">Save discount</button>
         </form>
       </div>

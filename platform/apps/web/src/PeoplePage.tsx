@@ -173,11 +173,11 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
     {mode === 'employees' ? <>
       <form className="live-form-card panel" onSubmit={employeeForm}>
         <h2>Add employee</h2><div className="live-form-grid">
-          <label>Name<input name="name" required maxLength={160} /></label>
-          <label>Phone<input name="phone" maxLength={40} /></label><label>Email<input name="email" type="email" maxLength={254} /></label>
+          <label>Name<input placeholder="e.g. Ram Sharma" name="name" required maxLength={160} /></label>
+          <label>Phone<input placeholder="e.g. 98XXXXXXXX" name="phone" maxLength={40} /></label><label>Email<input placeholder="e.g. 98XXXXXXXX" name="email" type="email" maxLength={254} /></label>
           <label>Work type<CustomSelect name="employmentType"><option value="full_time">Full-time</option><option value="part_time">Part-time</option><option value="daily_wage">Daily wage</option></CustomSelect></label>
           <label>Pay basis<CustomSelect name="payBasis"><option value="monthly">Monthly</option><option value="hourly">Hourly</option><option value="daily">Daily</option></CustomSelect></label>
-          <label>Base rate (NPR)<input name="baseRateNpr" required min="0.01" inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
+          <label>Base rate (NPR)<input placeholder="e.g. 65000" name="baseRateNpr" required min="0.01" inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
         </div><button className="primary-action" disabled={busy}>Save employee</button>
       </form>
       <section className="preview-table-panel panel">
@@ -210,7 +210,7 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
                     />
                     <span>{present ? 'Present' : entry?.status === 'leave' ? 'Leave' : entry ? 'Absent' : 'Mark'}</span>
                   </label>
-                  {present && <input
+                  {present && <input placeholder="e.g. 65000"
                     className="attendance-hours"
                     aria-label={`Hours for ${employee.name} on ${formatDateLabel(day)}`}
                     type="number" min="0" max="24" step="0.25"
@@ -242,13 +242,13 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
       <form className="live-form-card panel" onSubmit={obligationForm}><h2>Create salary due</h2><div className="live-form-grid">
         <label>Employee<CustomSelect name="personId" required defaultValue=""><option value="" disabled>Select employee</option>{employeeRecords.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</CustomSelect></label>
         <label>Period start<DateField name="periodStart" required /></label><label>Period end<DateField name="periodEnd" required /></label>
-        <label>Total due (NPR)<input name="amountDueNpr" required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
+        <label>Total due (NPR)<input placeholder="e.g. 65000" name="amountDueNpr" required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
       </div><button className="primary-action" disabled={busy || employeeRecords.length === 0}>Save salary due</button>
       {employeeRecords.length === 0 && <p>Add employees first in Employees &amp; attendance — salary dues attach to them directly.</p>}</form>
       <form className="live-form-card panel" onSubmit={paymentForm}><h2>Record salary payment (full or partial)</h2><div className="live-form-grid">
         <label>Outstanding salary due<CustomSelect name="obligationId" required defaultValue=""><option value="" disabled>Select salary due</option>{obligations.filter((item) => Number(item.balance_npr) > 0).map((item) => <option key={item.id} value={item.id}>{item.name} · Due NPR {item.balance_npr}</option>)}</CustomSelect></label>
-        <label>Amount paid (NPR)<input name="amountNpr" required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
-        <label>Payment date<DateField name="paymentDate" required defaultValue={today} /></label><label>Reference<input name="reference" maxLength={120} /></label>
+        <label>Amount paid (NPR)<input placeholder="e.g. 65000" name="amountNpr" required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
+        <label>Payment date<DateField name="paymentDate" required defaultValue={today} /></label><label>Reference<input placeholder="e.g. BILL-1024 or note" name="reference" maxLength={120} /></label>
       </div><button className="primary-action" disabled={busy || !obligations.some((item) => Number(item.balance_npr) > 0)}>Record salary payment</button></form>
       <section className="preview-table-panel panel"><h2>Salary dues & balances</h2><div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Employee</th><th>Period</th><th>Due</th><th>Paid</th><th>Outstanding</th></tr></thead><tbody>
         {obligations.map((item) => <tr key={item.id}><td>{item.name}{item.record_type === 'payee' ? ' (legacy payee)' : ''}</td><td>{formatDateLabel(item.period_start)} – {formatDateLabel(item.period_end)}</td><td>{formatNpr(Number(item.amount_due_npr))}</td><td>{formatNpr(Number(item.amount_paid_npr))}</td><td>{formatNpr(Number(item.balance_npr))}</td></tr>)}
@@ -256,8 +256,8 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
       </tbody></table></div></section>
       <form className="live-form-card panel" onSubmit={supplierPaymentForm}><h2>Record supplier payment (full or partial)</h2><div className="live-form-grid">
         <label>Open supplier purchase<CustomSelect name="transactionId" required defaultValue=""><option value="" disabled>Select supplier due</option>{supplierDues.map((item) => <option key={item.transaction_id} value={item.transaction_id}>{item.supplier_name} · {item.reference || 'Purchase'} · Due NPR {item.balance_npr}</option>)}</CustomSelect></label>
-        <label>Amount paid (NPR)<input name="amountNpr" required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
-        <label>Payment date<DateField name="paymentDate" required defaultValue={today} /></label><label>Reference<input name="reference" maxLength={120} /></label>
+        <label>Amount paid (NPR)<input placeholder="e.g. BILL-1024 or note" name="amountNpr" required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
+        <label>Payment date<DateField name="paymentDate" required defaultValue={today} /></label><label>Reference<input placeholder="e.g. BILL-1024 or note" name="reference" maxLength={120} /></label>
       </div><button className="primary-action" disabled={busy || supplierDues.length === 0}>Record supplier payment</button>
       {supplierDues.length === 0 && <p>No open supplier dues — purchases with a balance appear here automatically.</p>}</form>
       <section className="preview-table-panel panel"><h2>Supplier dues</h2><div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Supplier</th><th>Purchase</th><th>Total</th><th>Paid</th><th>Outstanding</th></tr></thead><tbody>

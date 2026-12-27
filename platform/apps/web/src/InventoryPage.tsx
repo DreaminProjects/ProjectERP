@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Boxes, Plus, RotateCw, Warehouse } from 'lucide-react';
 import type { BusinessType } from './dashboard-data';
 import { CustomSelect } from './controls';
+import { unitOptions } from './units';
 import { apiRequest, errorMessage, errorMessageFromBody } from './api-client';
 import { EmptyState, ErrorState } from './ui-states';
 
@@ -11,10 +12,10 @@ interface UnitConversion {
 }
 
 interface ProductComponent {
-  productId: string;
+  productId: string | null;
   sku: string;
   name: string;
-  quantity: string;
+  quantity: string | null; // null = quantity unknown (imported/homemade)
   unitCode: string;
 }
 
@@ -80,15 +81,15 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
   const [productSearch, setProductSearch] = useState('');
   const [detailProductId, setDetailProductId] = useState('');
   const [productImage, setProductImage] = useState<File | null>(null);
-  const [componentDrafts, setComponentDrafts] = useState<{ productId: string; quantity: string }[]>([]);
+  const [componentDrafts, setComponentDrafts] = useState<{ name: string; quantity: string; quantityUnknown: boolean }[]>([]);
   const [productForm, setProductForm] = useState({
     sku: '',
     name: '',
     category: '',
     description: '',
     baseUnitCode: 'piece',
-    salePriceNpr: '0',
-    expectedCostNpr: '0',
+    salePriceNpr: '',
+    expectedCostNpr: '',
     conversionUnit: '',
     conversionFactor: '',
   });
@@ -101,10 +102,16 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
     warehouseCode: 'MAIN',
     reference: '',
   });
-  const imagePreviewUrl = useMemo(
-    () => productImage && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(productImage) : '',
-    [productImage],
-  );
+  const [imagePreviewUrl, setImagePreviewUrl] = useState('');
+  useEffect(() => {
+    if (!productImage) { setImagePreviewUrl(''); return; }
+    let cancelled = false;
+    const reader = new FileReader();
+    reader.onload = () => { if (!cancelled && typeof reader.result === 'string') setImagePreviewUrl(reader.result); };
+    reader.onerror = () => { if (!cancelled) setImagePreviewUrl(''); };
+    reader.readAsDataURL(productImage);
+    return () => { cancelled = true; };
+  }, [productImage]);
 
   async function loadInventory(): Promise<void> {
     setError('');
@@ -139,12 +146,6 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
     void loadInventory();
   }, [accessToken]);
 
-  useEffect(() => {
-    return () => {
-      if (imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl);
-    };
-  }, [imagePreviewUrl]);
-
   const selectedProduct = products.find((product) => product.id === movementForm.productId);
   const detailProduct = products.find((product) => product.id === detailProductId);
   const selectedMovement = movementOptions.find((option) => option.value === movementForm.type);
@@ -175,8 +176,8 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
       setError('The purchase unit matches the base unit. Leave the optional conversion blank or choose a different purchase unit.');
       return;
     }
-    if (componentDrafts.some(({ productId, quantity }) => !productId || !quantity)) {
-      setError('Choose a product and enter a positive quantity for every material.');
+    if (componentDrafts.some(({ name, quantity, quantityUnknown }) => !name.trim() || (!quantityUnknown && !quantity))) {
+      setError('Type a material name for every row, and enter its quantity or tick "Quantity unknown".');
       return;
     }
     if (productImage) {
@@ -202,7 +203,15 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
           salePriceNpr: productForm.salePriceNpr,
           expectedCostNpr: productForm.expectedCostNpr,
           conversions,
-          components: componentDrafts,
+          components: componentDrafts.map((draft) => {
+            const match = products.find((item) =>
+              item.name.toLowerCase() === draft.name.trim().toLowerCase() ||
+              item.sku.toLowerCase() === draft.name.trim().toLowerCase());
+            return {
+              ...(match ? { productId: match.id } : { name: draft.name.trim() }),
+              quantity: draft.quantityUnknown ? null : draft.quantity,
+            };
+          }),
         }),
       });
       let result: unknown;
@@ -339,15 +348,15 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
         <form className="live-form-card panel" onSubmit={(event) => void createProduct(event)}>
           <div className="live-form-heading"><span className="metric-icon metric-icon-stock"><Plus size={18} /></span><div><h2>Add product</h2><p>The base unit is included automatically. Add a different purchase unit only when its conversion differs.</p></div></div>
           <div className="live-form-grid">
-            <label>SKU<input required maxLength={64} value={productForm.sku} onChange={(event) => setProductForm({ ...productForm, sku: event.target.value })} /></label>
-            <label>Product name<input required maxLength={160} value={productForm.name} onChange={(event) => setProductForm({ ...productForm, name: event.target.value })} /></label>
-            <label>Category<input maxLength={100} value={productForm.category} onChange={(event) => setProductForm({ ...productForm, category: event.target.value })} /></label>
+            <label>SKU<input required maxLength={64} placeholder="e.g. SOF-001" value={productForm.sku} onChange={(event) => setProductForm({ ...productForm, sku: event.target.value })} /></label>
+            <label>Product name<input required maxLength={160} placeholder="e.g. Sofa 4 seated pink" value={productForm.name} onChange={(event) => setProductForm({ ...productForm, name: event.target.value })} /></label>
+            <label>Category<input maxLength={100} placeholder="e.g. Furniture" value={productForm.category} onChange={(event) => setProductForm({ ...productForm, category: event.target.value })} /></label>
             <label className="inventory-description-field">Description<textarea maxLength={2000} rows={3} value={productForm.description} onChange={(event) => setProductForm({ ...productForm, description: event.target.value })} placeholder="Details that help staff identify the exact item" /></label>
-            <label>Base unit code<input required maxLength={16} value={productForm.baseUnitCode} onChange={(event) => setProductForm({ ...productForm, baseUnitCode: event.target.value })} placeholder="piece, kg, sheet" /></label>
-            <label>Sale price per base unit (NPR)<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" value={productForm.salePriceNpr} onChange={(event) => setProductForm({ ...productForm, salePriceNpr: event.target.value })} /></label>
-            <label>Expected cost per base unit (NPR)<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" value={productForm.expectedCostNpr} onChange={(event) => setProductForm({ ...productForm, expectedCostNpr: event.target.value })} /></label>
-            <label>Optional purchase unit<input maxLength={16} value={productForm.conversionUnit} onChange={(event) => setProductForm({ ...productForm, conversionUnit: event.target.value })} placeholder="box, bundle, dozen" /></label>
-            <label>Base units per purchase unit<input inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,6})?" value={productForm.conversionFactor} onChange={(event) => setProductForm({ ...productForm, conversionFactor: event.target.value })} placeholder="e.g. 12" /></label>
+            <label>Base unit code<CustomSelect required aria-label="Base unit code" value={productForm.baseUnitCode} placeholder="Select unit, e.g. Piece" onChange={(event) => setProductForm({ ...productForm, baseUnitCode: event.target.value })}>{unitOptions.map((unit) => <option key={unit.value} value={unit.value}>{unit.label}</option>)}</CustomSelect><small className="field-hint">How one unit of this product is counted and sold.</small></label>
+            <label>Sale price per base unit (NPR)<input required inputMode="decimal" placeholder="e.g. 65000" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" value={productForm.salePriceNpr} onChange={(event) => setProductForm({ ...productForm, salePriceNpr: event.target.value })} /></label>
+            <label>Expected cost per base unit (NPR)<input required inputMode="decimal" placeholder="e.g. 45000" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" value={productForm.expectedCostNpr} onChange={(event) => setProductForm({ ...productForm, expectedCostNpr: event.target.value })} /></label>
+            <label>Optional purchase unit<CustomSelect aria-label="Optional purchase unit" value={productForm.conversionUnit} placeholder="None — bought in base unit" onChange={(event) => setProductForm({ ...productForm, conversionUnit: event.target.value, conversionFactor: event.target.value ? productForm.conversionFactor : '' })}><option value="">None — bought in base unit</option>{unitOptions.filter((unit) => unit.value !== productForm.baseUnitCode).map((unit) => <option key={unit.value} value={unit.value}>{unit.label}</option>)}</CustomSelect><small className="field-hint">Only if you buy in a different unit, e.g. a box of pieces.</small></label>
+{productForm.conversionUnit && <label>Base units per purchase unit<input aria-label="Base units per purchase unit" inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,6})?" value={productForm.conversionFactor} onChange={(event) => setProductForm({ ...productForm, conversionFactor: event.target.value })} placeholder="e.g. 12 pieces in one box" /><small className="field-hint">How many {productForm.baseUnitCode} are in one {productForm.conversionUnit}?</small></label>}
             <label className="inventory-image-field">Product image (PNG, JPEG, WebP · max 5 MB)<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => {
               const file = event.target.files?.[0] ?? null;
               const validationMessage = file ? validateImage(file) : '';
@@ -363,15 +372,17 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
           </div>
           {imagePreviewUrl && <div className="inventory-image-preview"><img src={imagePreviewUrl} alt="Selected product preview" /><span>Image preview · saved with the product</span></div>}
           <div className="inventory-materials-editor">
-            <div className="inventory-materials-heading"><div><h3>Materials / components</h3><p>Choose existing catalog items and enter the quantity used per base unit of this product.</p></div><button className="secondary-action" type="button" onClick={() => setComponentDrafts((current) => [...current, { productId: '', quantity: '' }])}>Add material</button></div>
-            {componentDrafts.length === 0 && <p className="inventory-no-materials">No composition added. You can add materials such as timber, fittings, tile adhesive, or marble slabs.</p>}
+            <div className="inventory-materials-heading"><div><h3>Materials / components</h3><p>Type each material name — catalog items are linked automatically when the name matches. Tick "Quantity unknown" when the amount is not known, e.g. imported or homemade products.</p></div><button className="secondary-action" type="button" onClick={() => setComponentDrafts((current) => [...current, { name: '', quantity: '', quantityUnknown: false }])}>Add material</button></div>
+            {componentDrafts.length === 0 && <p className="inventory-no-materials">No composition added. You can add materials such as timber, fittings, tile adhesive, or marble slabs — or leave this empty.</p>}
             {componentDrafts.map((component, index) => (
               <div className="inventory-material-row" key={`component-${index}`}>
-                <label>Material<CustomSelect required value={component.productId} onChange={(event) => setComponentDrafts((current) => current.map((item, row) => row === index ? { ...item, productId: event.target.value } : item))}><option value="">Select a catalog product</option>{products.map((product) => <option key={product.id} value={product.id}>{product.sku} · {product.name} ({product.base_unit_code})</option>)}</CustomSelect></label>
-                <label>Quantity per product<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,6})?" value={component.quantity} onChange={(event) => setComponentDrafts((current) => current.map((item, row) => row === index ? { ...item, quantity: event.target.value } : item))} placeholder="e.g. 2.5" /></label>
+                <label>Material<input required maxLength={160} list="material-suggestions" value={component.name} onChange={(event) => setComponentDrafts((current) => current.map((item, row) => row === index ? { ...item, name: event.target.value } : item))} placeholder="e.g. Teak wood, foam, fabric" /></label>
+                <label>Quantity per product<input inputMode="decimal" disabled={component.quantityUnknown} pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,6})?" value={component.quantityUnknown ? '' : component.quantity} onChange={(event) => setComponentDrafts((current) => current.map((item, row) => row === index ? { ...item, quantity: event.target.value } : item))} placeholder={component.quantityUnknown ? 'Quantity unknown' : 'e.g. 2.5'} /></label>
+                <label className="inventory-unknown-qty"><input type="checkbox" checked={component.quantityUnknown} onChange={(event) => setComponentDrafts((current) => current.map((item, row) => row === index ? { ...item, quantityUnknown: event.target.checked } : item))} /> Quantity unknown</label>
                 <button className="quiet-action" type="button" aria-label={`Remove material ${index + 1}`} onClick={() => setComponentDrafts((current) => current.filter((_, row) => row !== index))}>Remove</button>
               </div>
             ))}
+            <datalist id="material-suggestions">{products.map((product) => <option key={product.id} value={product.name} />)}</datalist>
           </div>
           <button className="primary-action" type="submit" disabled={submittingProduct}>{submittingProduct ? 'Saving…' : 'Save product'}</button>
         </form>
@@ -381,10 +392,10 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
           <div className="live-form-grid">
             <label>Product<CustomSelect required value={movementForm.productId} onChange={(event) => setMovementForm({ ...movementForm, productId: event.target.value, unitCode: '' })}><option value="">Select a product</option>{products.map((product) => <option key={product.id} value={product.id}>{product.sku} · {product.name}</option>)}</CustomSelect></label>
             <label>Movement<CustomSelect value={movementForm.type} onChange={(event) => setMovementForm({ ...movementForm, type: event.target.value as MovementType })}>{movementOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</CustomSelect></label>
-            <label>Quantity<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,4})?" value={movementForm.quantity} onChange={(event) => setMovementForm({ ...movementForm, quantity: event.target.value })} /></label>
+            <label>Quantity<input required inputMode="decimal" placeholder="e.g. 5" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,4})?" value={movementForm.quantity} onChange={(event) => setMovementForm({ ...movementForm, quantity: event.target.value })} /></label>
             <label>Unit<CustomSelect required value={movementForm.unitCode || selectedProduct?.base_unit_code || ''} onChange={(event) => setMovementForm({ ...movementForm, unitCode: event.target.value })} disabled={!selectedProduct}>{selectedProduct?.conversions.map((conversion) => <option key={conversion.unitCode} value={conversion.unitCode}>{conversion.unitCode} ({conversion.toBaseFactor} base units)</option>)}</CustomSelect></label>
-            {selectedMovement?.incoming && <label>Cost per selected unit (NPR)<input required inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" value={movementForm.unitCostNpr} onChange={(event) => setMovementForm({ ...movementForm, unitCostNpr: event.target.value })} /></label>}
-            <label>Warehouse code<input required maxLength={40} value={movementForm.warehouseCode} onChange={(event) => setMovementForm({ ...movementForm, warehouseCode: event.target.value })} /></label>
+            {selectedMovement?.incoming && <label>Cost per selected unit (NPR)<input required inputMode="decimal" placeholder="e.g. 45000" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" value={movementForm.unitCostNpr} onChange={(event) => setMovementForm({ ...movementForm, unitCostNpr: event.target.value })} /></label>}
+            <label>Warehouse code<input required maxLength={40} placeholder="e.g. MAIN" value={movementForm.warehouseCode} onChange={(event) => setMovementForm({ ...movementForm, warehouseCode: event.target.value })} /></label>
             <label>Reference<input maxLength={120} value={movementForm.reference} onChange={(event) => setMovementForm({ ...movementForm, reference: event.target.value })} placeholder="Optional purchase or note reference" /></label>
           </div>
           <button className="primary-action" type="submit" disabled={submittingMovement || products.length === 0}>{submittingMovement ? 'Recording…' : 'Record movement'}</button>
@@ -497,7 +508,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
                 <ul className="inventory-detail-list">{detailProduct.conversions.map((conversion) => <li key={conversion.unitCode}><span>{conversion.unitCode}</span><span>{conversion.toBaseFactor} {detailProduct.base_unit_code}</span></li>)}</ul>
                 <h3>Materials / composition</h3>
                 {detailProduct.components.length > 0
-                  ? <ul className="inventory-detail-list">{detailProduct.components.map((component) => <li key={component.productId}><span>{component.sku} · {component.name}</span><span>{component.quantity} {component.unitCode}</span></li>)}</ul>
+                  ? <ul className="inventory-detail-list">{detailProduct.components.map((component, index) => <li key={component.productId ?? `${component.name}-${index}`}><span>{component.sku ? `${component.sku} · ` : ''}{component.name}</span><span>{component.quantity === null ? 'Quantity unknown' : `${component.quantity} ${component.unitCode}`}</span></li>)}</ul>
                   : <p className="inventory-no-materials">No materials have been defined for this product.</p>}
                 <label className="inventory-replace-image">Add or replace image<input type="file" accept="image/png,image/jpeg,image/webp" disabled={uploadingImage} onChange={(event) => void replaceProductImage(event)} /></label>
                 {uploadingImage && <p role="status">Uploading image…</p>}
@@ -572,10 +583,10 @@ function parseProduct(value: unknown): Product {
     if (
       typeof item !== 'object' ||
       item === null ||
-      !('productId' in item) || typeof item.productId !== 'string' ||
+      !('productId' in item) || (item.productId !== null && typeof item.productId !== 'string') ||
       !('sku' in item) || typeof item.sku !== 'string' ||
       !('name' in item) || typeof item.name !== 'string' ||
-      !('quantity' in item) || typeof item.quantity !== 'string' ||
+      !('quantity' in item) || (item.quantity !== null && typeof item.quantity !== 'string') ||
       !('unitCode' in item) || typeof item.unitCode !== 'string'
     ) {
       throw new Error('The catalog returned invalid product material details.');

@@ -247,7 +247,7 @@ describe('live inventory workspace', () => {
 
     await screen.findByRole('button', { name: /RAW-01/ });
     fireEvent.click(screen.getByRole('button', { name: 'Add material' }));
-    fireEvent.change(screen.getByLabelText('Material'), { target: { value: rawMaterial.id } });
+    fireEvent.change(screen.getByLabelText('Material'), { target: { value: 'Birch board' } });
     fireEvent.change(screen.getByLabelText('Quantity per product'), { target: { value: '4' } });
     fireEvent.change(screen.getByLabelText('SKU'), { target: { value: finishedProduct.sku } });
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: finishedProduct.name } });
@@ -258,6 +258,7 @@ describe('live inventory workspace', () => {
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     expect(within(screen.getByRole('dialog')).getByText('RAW-01 · Birch board')).toBeInTheDocument();
     expect(screen.getByText('Dining table made to order')).toBeInTheDocument();
+    expect(within(screen.getByRole('dialog')).getByText('4.000000 piece')).toBeInTheDocument();
     const createRequest = fetchMock.mock.calls.find(([input, init]) =>
       String(input).endsWith('/catalog/products') && init?.method === 'POST',
     );
@@ -315,5 +316,56 @@ describe('live inventory workspace', () => {
     expect(imageRequest?.[1]?.body).toBeInstanceOf(FormData);
     expect(imageRequest?.[1]?.headers).not.toHaveProperty('content-type');
     expect(screen.getByRole('dialog').querySelector('img')?.getAttribute('src')).toBe(savedProduct.image_url);
+  });
+
+  it('unit dropdown, placeholders, free-text material with unknown quantity, image preview', async () => {
+    const product = {
+      id: '550e8400-e29b-41d4-a716-446655440033', sku: 'SO4', name: 'Sofa 4 seated pink',
+      category: 'Furniture', business_type: 'furniture', description: 'Well comfortable',
+      image_url: null, base_unit_code: 'piece', sale_price_npr: '65000.00',
+      expected_cost_npr: '45000.00', conversions: [{ unitCode: 'piece', toBaseFactor: '1.000000' }],
+      components: [{ productId: null, sku: '', name: 'Imported foam', quantity: null, unitCode: '' }],
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/image') && init?.method === 'POST') return response(product);
+      if (url.endsWith('/catalog/products') && init?.method === 'POST') return response(product, 201);
+      if (url.endsWith('/catalog/products')) return response({ products: [] });
+      if (url.endsWith('/inventory/balances')) return response({ balances: [] });
+      if (url.endsWith('/inventory/movements')) return response({ movements: [] });
+      return response({ message: 'Unexpected request.' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory & materials" />);
+    await screen.findByRole('heading', { name: 'Inventory & materials' });
+    // Placeholders on product fields; factor hidden until purchase unit chosen
+    expect(screen.getByPlaceholderText('e.g. SOF-001')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('e.g. Sofa 4 seated pink')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Base units per purchase unit/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/Base unit code/));
+    for (const unit of ['Piece', 'Dozen', 'Kilogram (kg)', 'Foot', 'Set', 'Square foot (sqft)']) {
+      expect(await screen.findByRole('option', { name: unit })).toBeInTheDocument();
+    }
+    fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'SO4' } });
+    fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Sofa 4 seated pink' } });
+    fireEvent.change(screen.getByLabelText('Sale price per base unit (NPR)'), { target: { value: '65000' } });
+    fireEvent.change(screen.getByLabelText('Expected cost per base unit (NPR)'), { target: { value: '45000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add material' }));
+    fireEvent.change(screen.getByLabelText('Material'), { target: { value: 'Imported foam' } });
+    fireEvent.click(screen.getByLabelText(/Quantity unknown/));
+    expect(screen.getByLabelText(/Quantity per product/)).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/Product image/), {
+      target: { files: [new File(['png-bytes'], 'download.jpeg', { type: 'image/jpeg' })] },
+    });
+    const preview = await screen.findByAltText('Selected product preview');
+    expect(preview.getAttribute('src')).toMatch(/^data:image\/jpeg;base64,/);
+    fireEvent.click(screen.getByRole('button', { name: 'Save product' }));
+    expect(await screen.findByText(/Product SO4 saved/)).toBeInTheDocument();
+    const createRequest = fetchMock.mock.calls.find(([input, init]) =>
+      String(input).endsWith('/catalog/products') && init?.method === 'POST');
+    expect(JSON.parse(String(createRequest?.[1]?.body))).toMatchObject({
+      components: [{ name: 'Imported foam', quantity: null }],
+    });
+    expect(within(screen.getByRole('dialog')).getByText('Quantity unknown')).toBeInTheDocument();
   });
 });

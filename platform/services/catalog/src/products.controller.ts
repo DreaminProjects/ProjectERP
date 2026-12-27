@@ -29,7 +29,7 @@ interface ProductInput {
   salePriceNpr: string;
   expectedCostNpr: string;
   conversions: { unitCode: string; toBaseFactor: string }[];
-  components: { productId: string; quantity: string }[];
+  components: { productId: string | null; name: string | null; quantity: string | null }[];
 }
 
 @Injectable()
@@ -146,9 +146,9 @@ export class ProductsController {
       }
       for (const component of product.components) {
         await client.query(
-          `INSERT INTO product_components (tenant_id, product_id, component_product_id, quantity)
-           VALUES ($1, $2, $3, $4)`,
-          [tenantId, productId, component.productId, component.quantity],
+          `INSERT INTO product_components (tenant_id, product_id, component_product_id, material_name, quantity)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [tenantId, productId, component.productId, component.name, component.quantity],
         );
       }
       await client.query('COMMIT');
@@ -236,7 +236,8 @@ export class ProductsController {
     components: ProductInput['components'],
   ): Promise<void> {
     if (components.length === 0) return;
-    const productIds = components.map(({ productId }) => productId);
+    const productIds = components.flatMap(({ productId }) => productId ? [productId] : []);
+    if (productIds.length === 0) return;
     const result = await client.query(
       `SELECT id FROM products
        WHERE tenant_id = $1 AND id = ANY($2::uuid[]) AND active = true
@@ -265,13 +266,13 @@ const productSelect = `
          COALESCE((
            SELECT json_agg(json_build_object(
              'productId', component.id,
-             'sku', component.sku,
-             'name', component.name,
+             'sku', COALESCE(component.sku, ''),
+             'name', COALESCE(component.name, pc.material_name),
              'quantity', pc.quantity::text,
-             'unitCode', component.base_unit_code
-           ) ORDER BY lower(component.name), lower(component.sku))
+             'unitCode', COALESCE(component.base_unit_code, '')
+           ) ORDER BY lower(COALESCE(component.name, pc.material_name)))
            FROM product_components pc
-           JOIN products component
+           LEFT JOIN products component
              ON component.tenant_id = pc.tenant_id AND component.id = pc.component_product_id
            WHERE pc.tenant_id = p.tenant_id AND pc.product_id = p.id
          ), '[]'::json) AS components
@@ -338,16 +339,26 @@ function parseProduct(value: unknown): ProductInput {
       throw new BadRequestException('Each material must include a product and quantity.');
     }
     const component = item as Record<string, unknown>;
-    if (!isUuid(component.productId)) {
-      throw new BadRequestException('Each material must reference a valid product.');
+    const hasProduct = component.productId !== undefined && component.productId !== null && component.productId !== '';
+    const hasName = typeof component.name === 'string' && component.name.trim().length > 0;
+    if (!hasProduct && !hasName) {
+      throw new BadRequestException('Type a material name or choose a catalog product for every material.');
+    }
+    if (hasProduct && !isUuid(component.productId)) {
+      throw new BadRequestException('Each catalog material must reference a valid product.');
     }
     return {
-      productId: component.productId,
-      quantity: readDecimal(component.quantity, 'Material quantity', 6, false),
+      productId: hasProduct ? component.productId as string : null,
+      name: hasProduct ? null : readText(component.name, 'Material name', 160),
+      // Quantity may be unknown (imported/homemade): null is stored honestly.
+      quantity: component.quantity === null || component.quantity === undefined || component.quantity === ''
+        ? null
+        : readDecimal(component.quantity, 'Material quantity', 6, false),
     };
   });
   if (components.length > 100) throw new BadRequestException('A product can have at most 100 materials.');
-  if (new Set(components.map(({ productId }) => productId)).size !== components.length) {
+  const componentKeys = components.map(({ productId, name }) => productId ?? `name:${name?.toLowerCase()}`);
+  if (new Set(componentKeys).size !== components.length) {
     throw new BadRequestException('A material can only be listed once.');
   }
   return { sku, name, category, description, baseUnitCode, salePriceNpr, expectedCostNpr, conversions, components };

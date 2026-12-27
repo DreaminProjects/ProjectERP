@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { BriefcaseBusiness, Eye, Plus, ReceiptText, Trash2, X } from 'lucide-react';
 import { PartySelectorWithCreate, type InlineNewParty, type PartyOption } from './PartySelectorWithCreate';
 import { CustomSelect, DateField, todayIso } from './controls';
+import { unitOptions } from './units';
 import { apiRequest, errorMessage, errorMessageFromBody } from './api-client';
 import { EmptyState, ErrorState, FieldError, SuccessToast } from './ui-states';
 import { firstInvalidFieldId, hasMoneyFormErrors, validateMoneyForm, type MoneyFormErrors } from './validation';
@@ -509,8 +510,8 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
           />
           <div className="live-form-grid">
             <label>Reference<input maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Supplier bill / receipt reference" /></label>
-            <label>Warehouse<input required maxLength={40} value={warehouseCode} onChange={(event) => setWarehouseCode(event.target.value)} /></label>
-            <label>Paid now (NPR)<input id="txn-paid" inputMode="decimal" value={paidNpr} aria-invalid={fieldErrors.paidNpr ? true : undefined} aria-describedby={fieldErrors.paidNpr ? 'txn-paid-error' : undefined} onChange={(event) => { setPaidNpr(event.target.value); setFieldErrors((c) => ({ ...c, paidNpr: undefined })); }} /><FieldError id="txn-paid-error">{fieldErrors.paidNpr}</FieldError></label>
+            <label>Warehouse<input placeholder="e.g. MAIN" required maxLength={40} value={warehouseCode} onChange={(event) => setWarehouseCode(event.target.value)} /></label>
+            <label>Paid now (NPR)<input placeholder="e.g. 10000" id="txn-paid" inputMode="decimal" value={paidNpr} aria-invalid={fieldErrors.paidNpr ? true : undefined} aria-describedby={fieldErrors.paidNpr ? 'txn-paid-error' : undefined} onChange={(event) => { setPaidNpr(event.target.value); setFieldErrors((c) => ({ ...c, paidNpr: undefined })); }} /><FieldError id="txn-paid-error">{fieldErrors.paidNpr}</FieldError></label>
           </div>
           <div className="transaction-lines">
             <div className="transaction-lines-heading"><h3>Items</h3><button className="secondary-action" type="button" onClick={() => setLines((current) => [...current, emptyLine(products[0])])}><Plus size={14} /> Add item</button></div>
@@ -544,9 +545,9 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
                       </button>
                     )}
                   </div>
-                  <label>Quantity<input id={`txn-line-${index}-quantity`} inputMode="decimal" value={line.quantity} aria-invalid={fieldErrors.lines[`${index}.quantity`] ? true : undefined} aria-describedby={fieldErrors.lines[`${index}.quantity`] ? `txn-line-${index}-quantity-error` : undefined} onChange={(event) => updateLine(index, { quantity: event.target.value })} /><FieldError id={`txn-line-${index}-quantity-error`}>{fieldErrors.lines[`${index}.quantity`]}</FieldError></label>
+                  <label>Quantity<input placeholder="e.g. 5" id={`txn-line-${index}-quantity`} inputMode="decimal" value={line.quantity} aria-invalid={fieldErrors.lines[`${index}.quantity`] ? true : undefined} aria-describedby={fieldErrors.lines[`${index}.quantity`] ? `txn-line-${index}-quantity-error` : undefined} onChange={(event) => updateLine(index, { quantity: event.target.value })} /><FieldError id={`txn-line-${index}-quantity-error`}>{fieldErrors.lines[`${index}.quantity`]}</FieldError></label>
                   <label>Unit<CustomSelect required value={line.unitCode} onChange={(event) => updateLine(index, { unitCode: event.target.value })} disabled={!product || quickProductSaving}>{units.map((unit) => <option key={unit.unitCode} value={unit.unitCode}>{unit.unitCode}</option>)}</CustomSelect></label>
-                  <label>Price per unit (NPR)<input id={`txn-line-${index}-rate`} inputMode="decimal" value={line.unitPriceNpr} aria-invalid={fieldErrors.lines[`${index}.rate`] ? true : undefined} aria-describedby={fieldErrors.lines[`${index}.rate`] ? `txn-line-${index}-rate-error` : undefined} onChange={(event) => updateLine(index, { unitPriceNpr: event.target.value })} /><FieldError id={`txn-line-${index}-rate-error`}>{fieldErrors.lines[`${index}.rate`]}</FieldError></label>
+                  <label>Price per unit (NPR)<input placeholder="e.g. 65000" id={`txn-line-${index}-rate`} inputMode="decimal" value={line.unitPriceNpr} aria-invalid={fieldErrors.lines[`${index}.rate`] ? true : undefined} aria-describedby={fieldErrors.lines[`${index}.rate`] ? `txn-line-${index}-rate-error` : undefined} onChange={(event) => updateLine(index, { unitPriceNpr: event.target.value })} /><FieldError id={`txn-line-${index}-rate-error`}>{fieldErrors.lines[`${index}.rate`]}</FieldError></label>
                   <output className="transaction-line-total" aria-label={`Line total for item ${index + 1}`}>Line total<br /><strong>{formatNprCents(lineTotalCents(line))}</strong></output>
                   <button className="remove-line" type="button" aria-label={`Remove item ${index + 1}`} disabled={lines.length === 1 || savingQuickProduct} onClick={() => setLines((current) => current.filter((_, lineIndex) => lineIndex !== index))}><Trash2 size={16} /></button>
                 </div>
@@ -561,14 +562,14 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
                     </div>
                     {quickProductError && <div className="live-form-message error" role="alert">{quickProductError}</div>}
                     <div className="product-quick-create-grid">
-                      <label>SKU<input maxLength={64} value={quickProductDraft.sku} onChange={(event) => setQuickProductDraft((current) => ({ ...current, sku: event.target.value }))} /></label>
-                      <label>Product name<input maxLength={160} value={quickProductDraft.name} onChange={(event) => setQuickProductDraft((current) => ({ ...current, name: event.target.value }))} /></label>
-                      <label>Category<input maxLength={100} value={quickProductDraft.category} onChange={(event) => setQuickProductDraft((current) => ({ ...current, category: event.target.value }))} /></label>
-                      <label>Base unit code<input maxLength={16} value={quickProductDraft.baseUnitCode} onChange={(event) => setQuickProductDraft((current) => ({ ...current, baseUnitCode: event.target.value }))} placeholder="piece, kg, sheet" /></label>
-                      <label>Sale price per base unit (NPR)<input inputMode="decimal" value={quickProductDraft.salePriceNpr} onChange={(event) => setQuickProductDraft((current) => ({ ...current, salePriceNpr: event.target.value }))} /></label>
-                      <label>Expected cost per base unit (NPR)<input inputMode="decimal" value={quickProductDraft.expectedCostNpr} onChange={(event) => setQuickProductDraft((current) => ({ ...current, expectedCostNpr: event.target.value }))} /></label>
-                      <label>Optional purchase unit<input maxLength={16} value={quickProductDraft.conversionUnit} onChange={(event) => setQuickProductDraft((current) => ({ ...current, conversionUnit: event.target.value }))} placeholder="box, bundle, dozen" /></label>
-                      <label>Base units per purchase unit<input inputMode="decimal" value={quickProductDraft.conversionFactor} onChange={(event) => setQuickProductDraft((current) => ({ ...current, conversionFactor: event.target.value }))} /></label>
+                      <label>SKU<input placeholder="e.g. SOF-001" maxLength={64} value={quickProductDraft.sku} onChange={(event) => setQuickProductDraft((current) => ({ ...current, sku: event.target.value }))} /></label>
+                      <label>Product name<input placeholder="e.g. Sofa 4 seated pink" maxLength={160} value={quickProductDraft.name} onChange={(event) => setQuickProductDraft((current) => ({ ...current, name: event.target.value }))} /></label>
+                      <label>Category<input placeholder="e.g. Furniture" maxLength={100} value={quickProductDraft.category} onChange={(event) => setQuickProductDraft((current) => ({ ...current, category: event.target.value }))} /></label>
+                      <label>Base unit code<CustomSelect required aria-label="Base unit code" value={quickProductDraft.baseUnitCode} placeholder="Select unit, e.g. Piece" onChange={(event) => setQuickProductDraft((current) => ({ ...current, baseUnitCode: event.target.value }))}>{unitOptions.map((unit) => <option key={unit.value} value={unit.value}>{unit.label}</option>)}</CustomSelect></label>
+                      <label>Sale price per base unit (NPR)<input placeholder="e.g. 65000" inputMode="decimal" value={quickProductDraft.salePriceNpr} onChange={(event) => setQuickProductDraft((current) => ({ ...current, salePriceNpr: event.target.value }))} /></label>
+                      <label>Expected cost per base unit (NPR)<input placeholder="e.g. 65000" inputMode="decimal" value={quickProductDraft.expectedCostNpr} onChange={(event) => setQuickProductDraft((current) => ({ ...current, expectedCostNpr: event.target.value }))} /></label>
+                      <label>Optional purchase unit<CustomSelect aria-label="Optional purchase unit" value={quickProductDraft.conversionUnit} placeholder="None — bought in base unit" onChange={(event) => setQuickProductDraft((current) => ({ ...current, conversionUnit: event.target.value, conversionFactor: event.target.value ? current.conversionFactor : '' }))}><option value="">None — bought in base unit</option>{unitOptions.filter((unit) => unit.value !== quickProductDraft.baseUnitCode).map((unit) => <option key={unit.value} value={unit.value}>{unit.label}</option>)}</CustomSelect></label>
+                      {quickProductDraft.conversionUnit && <label>Base units per purchase unit<input inputMode="decimal" placeholder="e.g. 12 pieces in one box" value={quickProductDraft.conversionFactor} onChange={(event) => setQuickProductDraft((current) => ({ ...current, conversionFactor: event.target.value }))} /></label>}
                     </div>
                     <button className="primary-action" type="button" disabled={savingQuickProduct} onClick={() => void createProductFromPurchase(index)}>
                       {savingQuickProduct ? 'Saving product…' : 'Save & add product'}
@@ -587,9 +588,9 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
           <form className="live-form-card panel" onSubmit={(event) => void createParty(event)}>
             <div className="live-form-heading"><span className="metric-icon metric-icon-stock"><BriefcaseBusiness size={18} /></span><div><h2>Add {partyType}</h2><p>New records are private to this tenant workspace.</p></div></div>
             <div className="live-form-grid">
-              <label>Name<input required maxLength={160} value={name} onChange={(event) => setName(event.target.value)} /></label>
-              <label>Phone<input maxLength={40} value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
-                <label>Email<input type="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+              <label>Name<input placeholder="e.g. Ram Sharma" required maxLength={160} value={name} onChange={(event) => setName(event.target.value)} /></label>
+              <label>Phone<input placeholder="e.g. 98XXXXXXXX" maxLength={40} value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
+                <label>Email<input placeholder="e.g. 98XXXXXXXX" type="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} /></label>
             </div>
             <button className="primary-action" type="submit" disabled={submitting}>{submitting ? 'Saving…' : `Save ${partyType}`}</button>
           </form>
@@ -647,9 +648,9 @@ export function BusinessTransactionsPage({ accessToken, mode, title }: Props) {
           <p>Apply a payment to an open saved transaction. Payments cannot exceed its remaining balance.</p>
           <div className="live-form-grid">
             <label>Open transaction<CustomSelect name="transactionId" required defaultValue=""><option value="" disabled>Select transaction</option>{transactions.filter((transaction) => Number(transaction.balance_npr) > 0).map((transaction) => <option key={transaction.id} value={transaction.id}>{transaction.reference || transaction.id.slice(0, 8)} · {transaction.party_name} · Due NPR {transaction.balance_npr}</option>)}</CustomSelect></label>
-            <label>Amount (NPR)<input name="amountNpr" required inputMode="decimal" pattern="(?:0\.(?:0[1-9]|[1-9][0-9]?)|[1-9][0-9]{0,9}(?:\.[0-9]{1,2})?)" /></label>
+            <label>Amount (NPR)<input placeholder="e.g. BILL-1024 or note" name="amountNpr" required inputMode="decimal" pattern="(?:0\.(?:0[1-9]|[1-9][0-9]?)|[1-9][0-9]{0,9}(?:\.[0-9]{1,2})?)" /></label>
             <label>Payment date<DateField name="paymentDate" required defaultValue={todayIso()} /></label>
-            <label>Reference<input name="reference" maxLength={120} /></label>
+            <label>Reference<input placeholder="e.g. BILL-1024 or note" name="reference" maxLength={120} /></label>
           </div>
           <button className="primary-action" disabled={submitting || !transactions.some((transaction) => Number(transaction.balance_npr) > 0)}>{submitting ? 'Saving…' : 'Record payment'}</button>
         </form>

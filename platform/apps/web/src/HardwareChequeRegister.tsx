@@ -164,7 +164,7 @@ export function HardwareChequeRegister({ accessToken }: { accessToken: string })
             </CustomSelect>
           </label>
           <label>Party / contractor name
-            <input value={partyName} onChange={(e) => setPartyName(e.target.value)} required />
+            <input placeholder="e.g. Ram Sharma" value={partyName} onChange={(e) => setPartyName(e.target.value)} required />
           </label>
           <label>Project / site name
             <input value={siteName} onChange={(e) => setSiteName(e.target.value)} placeholder="e.g. Lalitpur Site B" />
@@ -173,13 +173,13 @@ export function HardwareChequeRegister({ accessToken }: { accessToken: string })
             <input value={bankName} onChange={(e) => setBankName(e.target.value)} placeholder="e.g. Nabil / NIC Asia" required />
           </label>
           <label>Cheque number
-            <input value={chequeNumber} onChange={(e) => setChequeNumber(e.target.value)} required />
+            <input placeholder="e.g. 0001234567" value={chequeNumber} onChange={(e) => setChequeNumber(e.target.value)} required />
           </label>
           <label>Cheque date (due date)
             <DateField value={chequeDate} onChange={(e) => setChequeDate(e.target.value)} required />
           </label>
           <label>Amount (NPR)
-            <input type="number" min="0.01" step="0.01" value={amountNpr} onChange={(e) => setAmountNpr(e.target.value)} required />
+            <input placeholder="e.g. 65000" type="number" min="0.01" step="0.01" value={amountNpr} onChange={(e) => setAmountNpr(e.target.value)} required />
           </label>
           <label>Notes
             <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional memo" />

@@ -107,7 +107,7 @@ test('creates a product with tenant-scoped material composition and a signed pri
   const componentCheck = harness.statements.find(({ text }) => text.includes('SELECT id FROM products'));
   assert.deepEqual(componentCheck.values, [tenantId, [componentId]]);
   const componentInsert = harness.statements.find(({ text }) => text.includes('INSERT INTO product_components'));
-  assert.deepEqual(componentInsert.values, [tenantId, componentInsert.values[1], componentId, '4']);
+  assert.deepEqual(componentInsert.values, [tenantId, componentInsert.values[1], componentId, null, '4']);
   assert.ok(harness.statements.some(({ text }) => text === 'COMMIT'));
 });
 
@@ -167,4 +167,18 @@ test('rejects invalid image bytes and oversized uploads before accessing storage
     storage.put(tenantId, productId, { buffer: Buffer.alloc(5 * 1024 * 1024 + 1), size: 5 * 1024 * 1024 + 1 }),
     (error) => error instanceof BadRequestException && /no larger than 5 MB/.test(error.message),
   );
+});
+
+test('creates free-text materials with unknown quantity (imported/homemade)', async () => {
+  const harness = createHarness({ componentRows: [] });
+  await harness.controller.create(
+    createBody({ components: [{ name: 'Imported foam', quantity: null }, { name: 'Fabric', quantity: '3.5' }] }),
+    tenantId, userId, permissions, 'furniture',
+  );
+  const inserts = harness.statements.filter(({ text }) => text.includes('INSERT INTO product_components'));
+  assert.equal(inserts.length, 2);
+  assert.deepEqual(inserts[0].values.slice(2), [null, 'Imported foam', null]);
+  assert.deepEqual(inserts[1].values.slice(2), [null, 'Fabric', '3.5']);
+  // No catalog lookup needed for free-text materials
+  assert.ok(!harness.statements.some(({ text }) => text.includes('SELECT id FROM products')));
 });
