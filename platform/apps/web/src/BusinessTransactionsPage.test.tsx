@@ -67,7 +67,7 @@ describe('persisted business transactions', () => {
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '3' } });
     fireEvent.change(screen.getByLabelText('Price per unit (NPR)'), { target: { value: '9500' } });
     expect(screen.getByLabelText('Line total for item 1')).toHaveTextContent('NPR 28,500.00');
-    fireEvent.change(screen.getByLabelText('Paid now (NPR)'), { target: { value: '1000' } });
+    fireEvent.change(screen.getByPlaceholderText('e.g. 10000'), { target: { value: '1000' } });
     fireEvent.click(screen.getByRole('button', { name: 'Receive purchase' }));
 
     await screen.findByText(/Purchase received — NPR .*Supplier balance updated\./);
@@ -220,10 +220,10 @@ describe('persisted business transactions', () => {
     fireEvent.change(screen.getByLabelText('Product'), { target: { value: product.id } });
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2' } });
     fireEvent.change(screen.getByLabelText('Price per unit (NPR)'), { target: { value: '1200' } });
-    fireEvent.change(screen.getByLabelText('Paid now (NPR)'), { target: { value: '1200' } });
+    fireEvent.change(screen.getByPlaceholderText('e.g. 10000'), { target: { value: '1200' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save sales receipt' }));
 
-    await screen.findByText(/Sale saved — NPR .*Customer balance updated\./);
+    await screen.findByText(/Sale saved — NPR .*Udharo balance .* tracked on the customer\./);
     expect(fetchMock.mock.calls.some(([input, init]) =>
       String(input).endsWith('/inventory/transactions/sale') && init?.method === 'POST',
     )).toBe(true);
@@ -413,5 +413,56 @@ describe('persisted business transactions', () => {
     expect(fetchMock.mock.calls.some(([input, init]) =>
       String(input).endsWith('/inventory/settlements/customer') && init?.method === 'POST',
     )).toBe(true);
+  });
+});
+
+describe('customers modal and udharo rules', () => {
+  it('shows only Add customer button, opens modal card with correct placeholders and PAN validation', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/catalog/products')) return response({ products: [] });
+      if (url.endsWith('/inventory/parties')) return response({ parties: [] });
+      if (url.endsWith('/inventory/balances')) return response({ balances: [] });
+      return response({ message: 'Unexpected request.' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<BusinessTransactionsPage accessToken="test-token" mode="customer" title="Customers & balances" />);
+    const add = await screen.findByRole('button', { name: /Add customer/ });
+    expect(screen.queryByPlaceholderText('e.g. Ram Sharma')).toBeNull();
+    fireEvent.click(add);
+    expect(await screen.findByRole('dialog', { name: 'Add customer' })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('e.g. ram@example.com')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('e.g. 601234567')).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('e.g. Ram Sharma'), { target: { value: 'Ram Sharma' } });
+    fireEvent.change(screen.getByPlaceholderText('e.g. 601234567'), { target: { value: '123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save customer' }));
+    expect(await screen.findByText(/valid 9-digit PAN/)).toBeInTheDocument();
+  });
+
+  it('walk-in fully-paid sale needs no customer; udharo sale requires customer', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/catalog/products')) return response({ products: [product] });
+      if (url.endsWith('/inventory/parties')) return response({ parties: [] });
+      if (url.endsWith('/inventory/balances')) return response({ balances: [{ product_id: product.id, warehouse_code: 'MAIN', quantity: '10' }] });
+      if (url.endsWith('/inventory/settlements/customer')) return response({ settlements: [] });
+      if (url.endsWith('/inventory/transactions/sale') && init?.method === 'POST') return response({ transaction: { id: 'sale-id' } }, 201);
+      if (url.endsWith('/inventory/transactions/sale')) return response({ transactions: [] });
+      return response({ message: 'Unexpected request.' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales & invoices" />);
+    await screen.findByRole('heading', { name: 'Create sales receipt' });
+    fireEvent.change(screen.getByLabelText('Product'), { target: { value: product.id } });
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('Price per unit (NPR)'), { target: { value: '1200' } });
+    fireEvent.change(screen.getByPlaceholderText('e.g. 10000'), { target: { value: '500' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save sales receipt' }));
+    expect(await screen.findByText(/Udharo balance needs a customer/)).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('e.g. 10000'), { target: { value: '1200' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save sales receipt' }));
+    expect(await screen.findByText(/Fully paid walk-in sale/)).toBeInTheDocument();
+    const call = fetchMock.mock.calls.find(([input, init]) => String(input).endsWith('/inventory/transactions/sale') && init?.method === 'POST');
+    expect(JSON.parse(String(call?.[1]?.body)).partyId).toBeUndefined();
   });
 });

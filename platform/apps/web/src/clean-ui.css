@@ -1542,3 +1542,15 @@ html, body { overflow-x: hidden; }
 .inventory-unknown-qty input { width: auto !important; margin: 0 !important; accent-color: #166534; }
 .field-hint { display: block; margin-top: 5px; color: var(--text-muted); font-size: 11px; font-weight: 400; }
 @media (max-width: 640px) { .inventory-material-row { grid-template-columns: 1fr; } .inventory-unknown-qty { padding-bottom: 0; } }
+
+/* Customers: Add button + modal card (responsive sheet on mobile) */
+.party-page-actions{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:16px}
+.party-page-actions .field-hint{max-width:640px}
+.party-modal-card{width:min(640px,calc(100vw - 32px));max-height:calc(100dvh - 48px);overflow:auto;padding:24px;border-radius:16px;background:var(--surface,#fff)}
+.party-modal-card .live-form-heading{align-items:flex-start}
+.party-modal-card .live-form-heading .row-action{margin-left:auto}
+.party-modal-actions{display:flex;justify-content:flex-end;gap:12px;margin-top:20px;flex-wrap:wrap}
+.record-sub{display:block;color:var(--muted,#666);font-weight:400}
+@media (max-width:640px){.party-modal-card{width:calc(100vw - 20px);padding:18px}.party-modal-actions .primary-action,.party-modal-actions .secondary-action{flex:1;min-height:44px}.party-page-actions .primary-action{width:100%;min-height:44px}}
+/* Modal must sit above floating assistant (z 70) so Save is never covered */
+.command-overlay{z-index:90}

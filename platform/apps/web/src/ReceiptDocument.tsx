@@ -3,7 +3,9 @@ import { BrandLogo } from './brand';
 export interface ReceiptLine { sku: string; name: string; quantity: string; unitCode: string; unitPriceNpr: string; lineTotalNpr: string; }
 export interface ReceiptData {
   kind: 'sale' | 'purchase'; businessName: string; invoiceNo: string; dateIso: string;
-  partyName: string; partyPhone?: string; partyEmail?: string; warehouseCode?: string;
+  partyName: string; partyPhone?: string; partyEmail?: string;
+  partyPan?: string;
+  partyAddress?: string; warehouseCode?: string;
   lines: ReceiptLine[]; totalNpr: string; paidNpr: string; balanceNpr: string;
   /** VAT is shown only when a transaction actually carries it. */
   vatNpr?: string; discountNpr?: string;
@@ -41,7 +43,7 @@ export function ReceiptDocument({ data }: { data: ReceiptData }) {
         <div className="receipt-title"><h2>{title}</h2><span>{vat > 0 ? 'VAT 13% included as shown' : 'VAT not charged on this document'}</span></div>
       </header>
       <section className="receipt-meta">
-        <div><span>{data.kind === 'purchase' ? 'Supplier' : 'Customer'}</span><strong>{data.partyName}</strong>{data.partyPhone && <small>{data.partyPhone}</small>}{data.partyEmail && <small>{data.partyEmail}</small>}</div>
+        <div><span>{data.kind === 'purchase' ? 'Supplier' : 'Customer'}</span><strong>{data.partyName}</strong>{data.partyPhone && <small>{data.partyPhone}</small>}{data.partyEmail && <small>{data.partyEmail}</small>}{data.partyPan && <small>PAN: {data.partyPan}</small>}{data.partyAddress && <small>{data.partyAddress}</small>}</div>
         <dl>
           <div><dt>{data.kind === 'purchase' ? 'Receipt No.' : 'Invoice No.'}</dt><dd>{data.invoiceNo}</dd></div>
           <div><dt>Date</dt><dd>{new Date(data.dateIso).toLocaleDateString('en-GB')}</dd></div>
