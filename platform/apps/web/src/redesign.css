@@ -277,3 +277,4 @@ label{font-size:12.5px;font-weight:650;color:var(--ink2)}
 @media(max-width:900px){.page-wrap{padding:20px 16px 36px}.page-wrap .page-title-row h1{font-size:24px}}
 @media(max-width:560px){.page-wrap{padding:16px 12px 32px}.page-wrap .live-form-card{padding:16px}}
 .nav-tone-coral{background:#FFE1D6;color:#C2410C}
+.page-wrap .preview-table-panel+.preview-table-panel,.page-wrap .live-form-card+.preview-table-panel{margin-top:18px}
