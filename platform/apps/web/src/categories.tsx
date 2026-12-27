@@ -69,7 +69,7 @@ export function CategorySelect({ value, existingCategories = [], onChange }: Cat
         ))}
         <option value={ADD_NEW}>+ Add new category…</option>
       </CustomSelect>
-      <small className="field-hint">Pick a category, or choose “Add new category” to type your own.</small>
+      <small className="field-hint">Or add your own.</small>
       {addingNew && (
         <input
           aria-label="New category"
@@ -82,3 +82,12 @@ export function CategorySelect({ value, existingCategories = [], onChange }: Cat
     </label>
   );
 }
+
+export type ProductType = 'finished_good' | 'raw_material' | 'consumable';
+export const productTypeOptions: { value: ProductType; label: string }[] = [
+  { value: 'finished_good', label: 'Finished good (sellable)' },
+  { value: 'raw_material', label: 'Raw material (non-selling)' },
+  { value: 'consumable', label: 'Consumable (non-selling)' },
+];
+export const productTypeLabel = (type: string) =>
+  productTypeOptions.find((option) => option.value === type)?.label ?? 'Finished good (sellable)';

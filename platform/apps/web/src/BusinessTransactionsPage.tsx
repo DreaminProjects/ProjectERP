@@ -4,7 +4,7 @@ import { ReceiptDocument } from './ReceiptDocument';
 import { PartySelectorWithCreate, type InlineNewParty, type PartyOption } from './PartySelectorWithCreate';
 import { CustomSelect, DateField, todayIso } from './controls';
 import { unitOptions } from './units';
-import { CategorySelect } from './categories';
+import { CategorySelect, productTypeOptions, type ProductType } from './categories';
 import { apiRequest, errorMessage, errorMessageFromBody } from './api-client';
 import { EmptyState, ErrorState, FieldError, SuccessToast } from './ui-states';
 import { firstInvalidFieldId, hasMoneyFormErrors, validateMoneyForm, type MoneyFormErrors } from './validation';
@@ -16,6 +16,7 @@ interface Product {
   sku: string;
   name: string;
   category: string;
+  product_type: ProductType;
   base_unit_code: string;
   sale_price_npr: string;
   expected_cost_npr: string;
@@ -103,6 +104,7 @@ interface QuickProductDraft {
   sku: string;
   name: string;
   category: string;
+  productType: ProductType;
   baseUnitCode: string;
   salePriceNpr: string;
   expectedCostNpr: string;
@@ -310,6 +312,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
           sku,
           name: productName,
           category: quickProductDraft.category.trim(),
+          productType: quickProductDraft.productType,
           baseUnitCode,
           salePriceNpr,
           expectedCostNpr,
@@ -494,6 +497,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
 
   const availableProducts = useMemo(() => products.filter((product) => {
     if (mode !== 'sale') return true;
+    if (product.product_type !== 'finished_good') return false; // raw/consumable never sold
     return stockBalances.some((balance) =>
       balance.product_id === product.id &&
       balance.warehouse_code === warehouseCode &&
@@ -550,8 +554,8 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
             <label>Reference<input maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Supplier bill / receipt reference" /></label>
             <label>Warehouse<input placeholder="e.g. MAIN" required maxLength={40} value={warehouseCode} onChange={(event) => setWarehouseCode(event.target.value)} /></label>
             <label>Paid now (NPR)<input placeholder="e.g. 10000" id="txn-paid" inputMode="decimal" value={paidNpr} aria-invalid={fieldErrors.paidNpr ? true : undefined} aria-describedby={fieldErrors.paidNpr ? 'txn-paid-error' : undefined} onChange={(event) => { setPaidNpr(event.target.value); setFieldErrors((c) => ({ ...c, paidNpr: undefined })); }} /><FieldError id="txn-paid-error">{fieldErrors.paidNpr}</FieldError><small className="field-hint">{mode === 'sale'
-              ? 'Paid less than total = udharo/advance balance, tracked on the customer (name + phone required). Paid in full = walk-in, no customer needed.'
-              : 'Paid less than total = supplier payable balance tracked automatically.'}</small></label>
+              ? 'Less than total = udharo balance.'
+              : 'Less than total = supplier payable.'}</small></label>
           </div>
           <div className="transaction-lines">
             <div className="transaction-lines-heading"><h3>Items</h3><button className="secondary-action" type="button" onClick={() => setLines((current) => [...current, emptyLine(products[0])])}><Plus size={14} /> Add item</button></div>
@@ -605,6 +609,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
                       <label>SKU<input placeholder="e.g. SOF-001" maxLength={64} value={quickProductDraft.sku} onChange={(event) => setQuickProductDraft((current) => ({ ...current, sku: event.target.value }))} /></label>
                       <label>Product name<input placeholder="e.g. Sofa 4 seated pink" maxLength={160} value={quickProductDraft.name} onChange={(event) => setQuickProductDraft((current) => ({ ...current, name: event.target.value }))} /></label>
                       <CategorySelect value={quickProductDraft.category} existingCategories={products.map((product) => product.category)} onChange={(category) => setQuickProductDraft((current) => ({ ...current, category }))} />
+                      <label>Product type<CustomSelect required aria-label="Product type" value={quickProductDraft.productType} onChange={(event) => setQuickProductDraft((current) => ({ ...current, productType: event.target.value as ProductType }))}>{productTypeOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</CustomSelect></label>
                       <label>Base unit code<CustomSelect required aria-label="Base unit code" value={quickProductDraft.baseUnitCode} placeholder="Select unit, e.g. Piece" onChange={(event) => setQuickProductDraft((current) => ({ ...current, baseUnitCode: event.target.value }))}>{unitOptions.map((unit) => <option key={unit.value} value={unit.value}>{unit.label}</option>)}</CustomSelect></label>
                       <label>Sale price per base unit (NPR)<input placeholder="e.g. 65000" inputMode="decimal" value={quickProductDraft.salePriceNpr} onChange={(event) => setQuickProductDraft((current) => ({ ...current, salePriceNpr: event.target.value }))} /></label>
                       <label>Expected cost per base unit (NPR)<input placeholder="e.g. 65000" inputMode="decimal" value={quickProductDraft.expectedCostNpr} onChange={(event) => setQuickProductDraft((current) => ({ ...current, expectedCostNpr: event.target.value }))} /></label>
@@ -626,7 +631,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
       ) : (
         <div className="party-page">
           <div className="party-page-actions">
-            <p className="field-hint">Add a {partyType} for udharo/advance balances, custom orders, repeat history or a VAT invoice with buyer PAN. Fully-paid walk-in sales need no customer.</p>
+            <p className="field-hint">For udharo, advance or VAT invoice.</p>
             <button type="button" className="primary-action" onClick={() => { setPartyFieldErrors({}); setPartyModalOpen(true); }}>
               <Plus size={16} /> Add {partyType}
             </button>
@@ -644,11 +649,11 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
                 <div className="live-form-heading"><span className="metric-icon metric-icon-stock"><BriefcaseBusiness size={18} /></span><div><h2>Add {partyType}</h2><p>For udharo, advance, custom order, repeat history or VAT invoice. Same name + phone links to the existing account.</p></div>
                 <button type="button" className="row-action" aria-label="Close" disabled={submitting} onClick={() => setPartyModalOpen(false)}><X size={16} /></button></div>
                 <div className="live-form-grid">
-                  <label>Name<input id="party-name" placeholder="e.g. Ram Sharma" maxLength={160} value={name} aria-invalid={partyFieldErrors.name ? true : undefined} onChange={(event) => setName(event.target.value)} /><small className="field-hint">Full name as on the invoice.</small><FieldError id="party-name-error">{partyFieldErrors.name}</FieldError></label>
-                  <label>Phone<input id="party-phone" placeholder="e.g. 98XXXXXXXX" inputMode="tel" maxLength={40} value={phone} aria-invalid={partyFieldErrors.phone ? true : undefined} onChange={(event) => setPhone(event.target.value)} /><small className="field-hint">Needed for udharo follow-up and custom-order updates — or leave blank.</small><FieldError id="party-phone-error">{partyFieldErrors.phone}</FieldError></label>
-                  <label>Email<input id="party-email" placeholder="e.g. ram@example.com" type="email" maxLength={254} value={email} aria-invalid={partyFieldErrors.email ? true : undefined} onChange={(event) => setEmail(event.target.value)} /><small className="field-hint">Optional, for sending invoices.</small><FieldError id="party-email-error">{partyFieldErrors.email}</FieldError></label>
-                  <label>PAN (VAT invoice)<input id="party-pan" placeholder="e.g. 601234567" inputMode="numeric" maxLength={9} value={pan} aria-invalid={partyFieldErrors.pan ? true : undefined} onChange={(event) => setPan(event.target.value.replace(/[^0-9]/g, ''))} /><small className="field-hint">Optional 9-digit buyer PAN for VAT invoices — or leave blank.</small><FieldError id="party-pan-error">{partyFieldErrors.pan}</FieldError></label>
-                  <label>Address<input id="party-address" placeholder="e.g. Kawasoti-3, Nawalpur" maxLength={300} value={address} onChange={(event) => setAddress(event.target.value)} /><small className="field-hint">Optional, for delivery/custom orders.</small></label>
+                  <label>Name<input id="party-name" placeholder="e.g. Ram Sharma" maxLength={160} value={name} aria-invalid={partyFieldErrors.name ? true : undefined} onChange={(event) => setName(event.target.value)} /><small className="field-hint">As on invoice.</small><FieldError id="party-name-error">{partyFieldErrors.name}</FieldError></label>
+                  <label>Phone<input id="party-phone" placeholder="e.g. 98XXXXXXXX" inputMode="tel" maxLength={40} value={phone} aria-invalid={partyFieldErrors.phone ? true : undefined} onChange={(event) => setPhone(event.target.value)} /><small className="field-hint">Optional — for follow-up.</small><FieldError id="party-phone-error">{partyFieldErrors.phone}</FieldError></label>
+                  <label>Email<input id="party-email" placeholder="e.g. ram@example.com" type="email" maxLength={254} value={email} aria-invalid={partyFieldErrors.email ? true : undefined} onChange={(event) => setEmail(event.target.value)} /><small className="field-hint">Optional.</small><FieldError id="party-email-error">{partyFieldErrors.email}</FieldError></label>
+                  <label>PAN (VAT invoice)<input id="party-pan" placeholder="e.g. 601234567" inputMode="numeric" maxLength={9} value={pan} aria-invalid={partyFieldErrors.pan ? true : undefined} onChange={(event) => setPan(event.target.value.replace(/[^0-9]/g, ''))} /><small className="field-hint">Optional — 9 digits.</small><FieldError id="party-pan-error">{partyFieldErrors.pan}</FieldError></label>
+                  <label>Address<input id="party-address" placeholder="e.g. Kawasoti-3, Nawalpur" maxLength={300} value={address} onChange={(event) => setAddress(event.target.value)} /><small className="field-hint">Optional.</small></label>
                 </div>
                 <div className="party-modal-actions">
                   <button type="button" className="secondary-action" disabled={submitting} onClick={() => setPartyModalOpen(false)}>Cancel</button>
@@ -738,6 +743,7 @@ function emptyQuickProductDraft(): QuickProductDraft {
     sku: '',
     name: '',
     category: '',
+    productType: 'finished_good',
     baseUnitCode: '',
     salePriceNpr: '',
     expectedCostNpr: '',
@@ -773,6 +779,7 @@ function readProducts(value: unknown): Product[] {
       sku: item.sku,
       name: item.name,
       category: typeof item.category === 'string' ? item.category : '',
+      product_type: (item.product_type === 'raw_material' || item.product_type === 'consumable') ? item.product_type : 'finished_good',
       base_unit_code: item.base_unit_code,
       sale_price_npr: item.sale_price_npr,
       expected_cost_npr: item.expected_cost_npr,

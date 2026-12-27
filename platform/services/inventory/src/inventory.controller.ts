@@ -284,6 +284,42 @@ export class InventoryController {
     }
   }
 
+
+  @Get('equipment')
+  async listEquipment(
+    @Headers('x-tenant-id') tenantIdHeader: string | undefined,
+    @Headers('x-user-permissions') permissionsHeader: string | undefined,
+  ) {
+    const context = getContext(tenantIdHeader, undefined, permissionsHeader, 'inventory:read');
+    const result = await this.database.query(
+      `SELECT id, name, quantity, location, purchase_date, purchase_cost_npr::text,
+              condition, maintenance_note, useful_life_years, created_at
+       FROM equipment_assets WHERE tenant_id = $1 ORDER BY lower(name)`,
+      [context.tenantId],
+    );
+    return { equipment: result.rows };
+  }
+
+  @Post('equipment')
+  async createEquipment(
+    @Body() body: unknown,
+    @Headers('x-tenant-id') tenantIdHeader: string | undefined,
+    @Headers('x-user-id') userIdHeader: string | undefined,
+    @Headers('x-user-permissions') permissionsHeader: string | undefined,
+  ) {
+    const context = getContext(tenantIdHeader, userIdHeader, permissionsHeader, 'inventory:write');
+    const input = parseEquipment(body);
+    const id = randomUUID();
+    await this.database.query(
+      `INSERT INTO equipment_assets (tenant_id, id, name, quantity, location, purchase_date,
+         purchase_cost_npr, condition, maintenance_note, useful_life_years)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [context.tenantId, id, input.name, input.quantity, input.location, input.purchaseDate,
+       input.purchaseCostNpr, input.condition, input.maintenanceNote, input.usefulLifeYears],
+    );
+    return { equipment: { id, ...input } };
+  }
+
   @Get('parties')
   async listParties(
     @Headers('x-tenant-id') tenantIdHeader: string | undefined,
@@ -983,4 +1019,39 @@ function requirePermission(permissions: string[], permission: string): void {
 
 function isUniqueViolation(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === '23505';
+}
+
+function parseEquipment(value: unknown) {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new BadRequestException('Equipment details are required.');
+  }
+  const body = value as Record<string, unknown>;
+  const text = (v: unknown, label: string, max: number, required = false) => {
+    if (v === undefined || v === null || v === '') {
+      if (required) throw new BadRequestException(`${label} is required.`);
+      return '';
+    }
+    if (typeof v !== 'string' || v.trim().length > max) throw new BadRequestException(`${label} must be at most ${max} characters.`);
+    return v.trim();
+  };
+  const quantity = Number(body.quantity ?? 1);
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100000) throw new BadRequestException('Quantity must be a whole number of at least 1.');
+  const usefulLifeYears = Number(body.usefulLifeYears ?? 10);
+  if (!Number.isInteger(usefulLifeYears) || usefulLifeYears < 1 || usefulLifeYears > 50) throw new BadRequestException('Useful life must be 1–50 years.');
+  const purchaseCostNpr = text(body.purchaseCostNpr, 'Purchase cost', 20) || '0';
+  if (!/^(?:0|[1-9]\d{0,9})(?:\.\d{1,2})?$/.test(purchaseCostNpr)) throw new BadRequestException('Purchase cost must be a valid NPR amount.');
+  const purchaseDate = text(body.purchaseDate, 'Purchase date', 10) || null;
+  if (purchaseDate && !/^\d{4}-\d{2}-\d{2}$/.test(purchaseDate)) throw new BadRequestException('Purchase date must be YYYY-MM-DD.');
+  const condition = text(body.condition, 'Condition', 20) || 'good';
+  if (!['new','good','needs_repair','broken'].includes(condition)) throw new BadRequestException('Condition must be new, good, needs repair, or broken.');
+  return {
+    name: text(body.name, 'Equipment name', 160, true),
+    quantity,
+    location: text(body.location, 'Location', 160),
+    purchaseDate,
+    purchaseCostNpr,
+    condition,
+    maintenanceNote: text(body.maintenanceNote, 'Maintenance note', 500),
+    usefulLifeYears,
+  };
 }
