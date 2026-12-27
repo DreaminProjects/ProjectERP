@@ -3,7 +3,8 @@ import { Boxes, Plus, RotateCw, Warehouse } from 'lucide-react';
 import type { BusinessType } from './dashboard-data';
 import { CustomSelect } from './controls';
 import { unitOptions } from './units';
-import { CategorySelect } from './categories';
+import { CategorySelect, productTypeLabel, productTypeOptions, type ProductType } from './categories';
+import { EquipmentSection } from './EquipmentSection';
 import { apiRequest, errorMessage, errorMessageFromBody } from './api-client';
 import { EmptyState, ErrorState, showToast } from './ui-states';
 
@@ -25,6 +26,7 @@ interface Product {
   sku: string;
   name: string;
   category: string;
+  product_type: ProductType;
   description: string;
   image_url: string | null;
   components: ProductComponent[];
@@ -87,6 +89,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
     sku: '',
     name: '',
     category: '',
+    productType: 'finished_good' as ProductType,
     description: '',
     baseUnitCode: 'piece',
     salePriceNpr: '',
@@ -208,6 +211,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
           sku: productForm.sku,
           name: productForm.name,
           category: productForm.category,
+          productType: productForm.productType,
           description: productForm.description,
           baseUnitCode: productForm.baseUnitCode,
           salePriceNpr: productForm.salePriceNpr,
@@ -284,6 +288,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
         sku: '',
         name: '',
         category: '',
+        productType: 'finished_good',
         description: '',
         baseUnitCode: 'piece',
         salePriceNpr: '0',
@@ -416,14 +421,15 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
             <label>SKU<input required maxLength={64} placeholder="e.g. SOF-001" value={productForm.sku} onChange={(event) => setProductForm({ ...productForm, sku: event.target.value })} /></label>
             <label>Product name<input required maxLength={160} placeholder="e.g. Sofa 4 seated pink" value={productForm.name} onChange={(event) => setProductForm({ ...productForm, name: event.target.value })} /></label>
             <CategorySelect value={productForm.category} existingCategories={products.map((product) => product.category)} onChange={(category) => setProductForm({ ...productForm, category })} />
+            <label>Product type<CustomSelect required aria-label="Product type" value={productForm.productType} onChange={(event) => setProductForm({ ...productForm, productType: event.target.value as ProductType })}>{productTypeOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</CustomSelect><small className="field-hint">Raw/consumable never sold.</small></label>
             <label className="inventory-description-field">Description<textarea maxLength={2000} rows={3} value={productForm.description} onChange={(event) => setProductForm({ ...productForm, description: event.target.value })} placeholder="Details that help staff identify the exact item" /></label>
-            <label>Base unit code<CustomSelect required aria-label="Base unit code" value={productForm.baseUnitCode} placeholder="Select unit, e.g. Piece" onChange={(event) => setProductForm({ ...productForm, baseUnitCode: event.target.value })}>{unitOptions.map((unit) => <option key={unit.value} value={unit.value}>{unit.label}</option>)}</CustomSelect><small className="field-hint">How one unit of this product is counted and sold.</small></label>
+            <label>Base unit code<CustomSelect required aria-label="Base unit code" value={productForm.baseUnitCode} placeholder="Select unit, e.g. Piece" onChange={(event) => setProductForm({ ...productForm, baseUnitCode: event.target.value })}>{unitOptions.map((unit) => <option key={unit.value} value={unit.value}>{unit.label}</option>)}</CustomSelect><small className="field-hint">Counted/sold unit.</small></label>
             <label>Sale price per base unit (NPR)<input required inputMode="decimal" placeholder="e.g. 65000" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" value={productForm.salePriceNpr} onChange={(event) => setProductForm({ ...productForm, salePriceNpr: event.target.value })} /></label>
             <label>Expected cost per base unit (NPR)<input required inputMode="decimal" placeholder="e.g. 45000" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" value={productForm.expectedCostNpr} onChange={(event) => setProductForm({ ...productForm, expectedCostNpr: event.target.value })} /></label>
-            <label>Optional purchase unit<CustomSelect aria-label="Optional purchase unit" value={productForm.conversionUnit} placeholder="None — bought in base unit" onChange={(event) => setProductForm({ ...productForm, conversionUnit: event.target.value, conversionFactor: event.target.value ? productForm.conversionFactor : '' })}><option value="">None — bought in base unit</option>{unitOptions.filter((unit) => unit.value !== productForm.baseUnitCode).map((unit) => <option key={unit.value} value={unit.value}>{unit.label}</option>)}</CustomSelect><small className="field-hint">Only if you buy in a different unit, e.g. a box of pieces.</small></label>
+            <label>Optional purchase unit<CustomSelect aria-label="Optional purchase unit" value={productForm.conversionUnit} placeholder="None — bought in base unit" onChange={(event) => setProductForm({ ...productForm, conversionUnit: event.target.value, conversionFactor: event.target.value ? productForm.conversionFactor : '' })}><option value="">None — bought in base unit</option>{unitOptions.filter((unit) => unit.value !== productForm.baseUnitCode).map((unit) => <option key={unit.value} value={unit.value}>{unit.label}</option>)}</CustomSelect><small className="field-hint">Only if bought differently.</small></label>
 {productForm.conversionUnit && <label>Base units per purchase unit<input aria-label="Base units per purchase unit" inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,6})?" value={productForm.conversionFactor} onChange={(event) => setProductForm({ ...productForm, conversionFactor: event.target.value })} placeholder="e.g. 12 pieces in one box" /><small className="field-hint">How many {productForm.baseUnitCode} are in one {productForm.conversionUnit}?</small></label>}
-            <label>Opening quantity (optional)<input aria-label="Opening quantity" inputMode="decimal" placeholder="e.g. 5 — leave blank for no stock" value={productForm.openingQuantity} onChange={(event) => setProductForm({ ...productForm, openingQuantity: event.target.value })} /><small className="field-hint">How many {productForm.baseUnitCode} you already have in stock. This is your stock quantity — different from the purchase-unit conversion, which only says how many {productForm.baseUnitCode} fit in one purchase unit. Leave blank for no stock; opening stock is valued at the expected cost above.</small></label>
-            {productForm.openingQuantity.trim() && <label>Opening warehouse code<input aria-label="Opening warehouse code" maxLength={40} placeholder="e.g. MAIN" value={productForm.openingWarehouseCode} onChange={(event) => setProductForm({ ...productForm, openingWarehouseCode: event.target.value })} /><small className="field-hint">Where the opening stock is kept. MAIN is your main store/godown.</small></label>}
+            <label>Opening quantity (optional)<input aria-label="Opening quantity" inputMode="decimal" placeholder="e.g. 5 — leave blank for no stock" value={productForm.openingQuantity} onChange={(event) => setProductForm({ ...productForm, openingQuantity: event.target.value })} /><small className="field-hint">Optional — stock you already have.</small></label>
+            {productForm.openingQuantity.trim() && <label>Opening warehouse code<input aria-label="Opening warehouse code" maxLength={40} placeholder="e.g. MAIN" value={productForm.openingWarehouseCode} onChange={(event) => setProductForm({ ...productForm, openingWarehouseCode: event.target.value })} /><small className="field-hint">Optional — MAIN = main godown.</small></label>}
             <label className="inventory-image-field">Product image (PNG, JPEG, WebP · max 5 MB)<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => {
               const file = event.target.files?.[0] ?? null;
               const validationMessage = file ? validateImage(file) : '';
@@ -485,7 +491,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
                 <span className="inventory-product-card-copy">
                   <span className="record-id">{product.sku}</span>
                   <strong>{product.name}</strong>
-                  <span>{product.category || 'Uncategorized'} · {product.base_unit_code}</span>
+                  <span>{product.category || 'Uncategorized'} · {productTypeLabel(product.product_type)}</span>
                   <b>{formatNpr(product.sale_price_npr)}</b>
                 </span>
               </button>
@@ -525,12 +531,12 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
 
       <section className="preview-table-panel panel" aria-label="Live stock movement history">
         <div className="preview-table-toolbar">
-          <div className="preview-table-title"><h2>Stock movement history</h2><p>Append-only movement ledger · newest first</p></div>
+          <div className="preview-table-title"><h2>Stock ledger</h2><p>Bought · issued · damaged · balance</p></div>
           <span className="live-record-pill"><RotateCw size={14} /> {movements.length} movements</span>
         </div>
         <div className="preview-table-scroll">
           <table className="preview-table">
-            <thead><tr><th scope="col">Reference</th><th scope="col">Product</th><th scope="col">Movement</th><th scope="col">Quantity</th><th scope="col">Unit cost</th><th scope="col">Warehouse / time</th></tr></thead>
+            <thead><tr><th scope="col">Reference</th><th scope="col">Product</th><th scope="col">Movement</th><th scope="col">Quantity</th><th scope="col">Balance after</th><th scope="col">Unit cost</th><th scope="col">Warehouse / time</th></tr></thead>
             <tbody>
               {movements.map((movement) => {
                 const product = products.find((candidate) => candidate.id === movement.product_id);
@@ -538,20 +544,21 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
                   <tr key={movement.id}>
                     <td><span className="record-id">{movement.source_reference || movement.id.slice(0, 8)}</span></td>
                     <td><strong className="record-primary">{product?.name ?? product?.sku ?? movement.product_id}</strong></td>
-                    <td>{movement.movement_type.replaceAll('_', ' ')}</td>
-                    <td>{movement.quantity_delta} {movement.unit_code}</td>
+                    <td>{movementLabel(movement.movement_type)}</td>
+                    <td>{movement.quantity_delta} {movement.unit_code}</td><td>{runningBalance(movements, movement)} {movement.unit_code}</td>
                     <td>{formatNpr(movement.unit_cost_npr)}</td>
                     <td>{movement.warehouse_code}<small>{new Date(movement.created_at).toLocaleString('en-NP')}</small></td>
                   </tr>
                 );
               })}
               {!loading && movements.length === 0 && (
-                <tr><td colSpan={6}><EmptyState title="No stock movements yet" description="Opening stock, purchases and sales will appear here as movements." action={<button type="button" className="primary-action" onClick={() => document.querySelector<HTMLInputElement>('.live-form-card input, form input')?.focus()}>Record first movement</button>} /></td></tr>
+                <tr><td colSpan={7}><EmptyState title="No stock movements yet" description="Opening stock, purchases and sales will appear here as movements." action={<button type="button" className="primary-action" onClick={() => document.querySelector<HTMLInputElement>('.live-form-card input, form input')?.focus()}>Record first movement</button>} /></td></tr>
               )}
             </tbody>
           </table>
         </div>
       </section>
+      <EquipmentSection accessToken={accessToken} />
       {detailProduct && (
         <div className="inventory-detail-backdrop">
           <section className="inventory-product-detail" role="dialog" aria-modal="true" aria-labelledby="product-detail-title">
@@ -565,7 +572,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
               <div className="inventory-detail-main">
                 <span className="record-id">{detailProduct.sku}</span>
                 <h2 id="product-detail-title">{detailProduct.name}</h2>
-                <p>{detailProduct.category || 'Uncategorized'} · {detailProduct.base_unit_code}</p>
+                <p>{detailProduct.category || 'Uncategorized'} · {productTypeLabel(detailProduct.product_type)} · {detailProduct.base_unit_code}</p>
                 {detailProduct.description && <p className="inventory-detail-description">{detailProduct.description}</p>}
                 <div className="inventory-detail-prices">
                   <div><span>Sale price / {detailProduct.base_unit_code}</span><strong>{formatNpr(detailProduct.sale_price_npr)}</strong></div>
@@ -589,6 +596,20 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
 }
 
 
+function movementLabel(type: string): string {
+  return ({ opening: 'Opening stock', adjustment_in: 'Found / issued back', adjustment_out: 'Issued / damaged', purchase: 'Bought', sale: 'Sold' } as Record<string, string>)[type] ?? type.replaceAll('_', ' ');
+}
+function runningBalance(movements: StockMovement[], target: StockMovement): string {
+  const chronological = [...movements].reverse();
+  let balance = 0;
+  for (const movement of chronological) {
+    if (movement.product_id === target.product_id && movement.warehouse_code === target.warehouse_code) {
+      balance += Number(movement.quantity_delta) || 0;
+    }
+    if (movement.id === target.id) break;
+  }
+  return String(Math.round(balance * 10000) / 10000);
+}
 async function readResponse(response: Response, fallback: string): Promise<unknown> {
   try {
     return await response.json();
@@ -671,6 +692,7 @@ function parseProduct(value: unknown): Product {
     sku: value.sku,
     name: value.name,
     category: value.category,
+    product_type: ('product_type' in value && (value.product_type === 'raw_material' || value.product_type === 'consumable')) ? value.product_type : 'finished_good',
     description,
     image_url: imageUrl,
     components,

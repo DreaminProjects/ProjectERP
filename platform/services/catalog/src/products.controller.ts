@@ -24,6 +24,7 @@ interface ProductInput {
   sku: string;
   name: string;
   category: string;
+  productType: 'finished_good' | 'raw_material' | 'consumable';
   description: string;
   baseUnitCode: string;
   salePriceNpr: string;
@@ -113,10 +114,10 @@ export class ProductsController {
       await client.query('BEGIN');
       await client.query(
         `INSERT INTO products (
-           id, tenant_id, business_type, sku, name, category, description, base_unit_code,
+           id, tenant_id, business_type, sku, name, category, product_type, description, base_unit_code,
            sale_price_npr, expected_cost_npr, created_by
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
         [
           productId,
           tenantId,
@@ -124,6 +125,7 @@ export class ProductsController {
           product.sku,
           product.name,
           product.category,
+          product.productType,
           product.description,
           product.baseUnitCode,
           product.salePriceNpr,
@@ -251,7 +253,7 @@ export class ProductsController {
 }
 
 const productSelect = `
-  SELECT p.id, p.sku, p.name, p.category, p.business_type,
+  SELECT p.id, p.sku, p.name, p.category, p.product_type, p.business_type,
          p.description, p.image_key,
          p.base_unit_code, p.sale_price_npr::text, p.expected_cost_npr::text,
          p.created_at, p.updated_at,
@@ -308,6 +310,10 @@ function parseProduct(value: unknown): ProductInput {
   const sku = readText(body.sku, 'SKU', 64);
   const name = readText(body.name, 'Product name', 160);
   const category = body.category === undefined ? '' : readText(body.category, 'Category', 100, true);
+  const productType = body.productType === undefined ? 'finished_good' : body.productType;
+  if (productType !== 'finished_good' && productType !== 'raw_material' && productType !== 'consumable') {
+    throw new BadRequestException('Product type must be finished good, raw material, or consumable.');
+  }
   const description = body.description === undefined ? '' : readText(body.description, 'Description', 2000, true);
   const baseUnitCode = readUnit(body.baseUnitCode);
   const salePriceNpr = readDecimal(body.salePriceNpr, 'Sale price', 2, true);
@@ -361,7 +367,7 @@ function parseProduct(value: unknown): ProductInput {
   if (new Set(componentKeys).size !== components.length) {
     throw new BadRequestException('A material can only be listed once.');
   }
-  return { sku, name, category, description, baseUnitCode, salePriceNpr, expectedCostNpr, conversions, components };
+  return { sku, name, category, productType, description, baseUnitCode, salePriceNpr, expectedCostNpr, conversions, components };
 }
 
 function readText(value: unknown, label: string, maxLength: number, allowEmpty = false): string {

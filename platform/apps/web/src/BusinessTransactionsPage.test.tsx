@@ -195,10 +195,10 @@ describe('persisted business transactions', () => {
     };
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url.endsWith('/catalog/products')) return response({ products: [product, outOfStockProduct] });
+      if (url.endsWith('/catalog/products')) return response({ products: [product, outOfStockProduct, { ...product, id: '550e8400-e29b-41d4-a716-446655440099', sku: 'PLY-RAW', name: 'Plywood sheet raw', product_type: 'raw_material' }] });
       if (url.endsWith('/inventory/parties')) return response({ parties: [customer] });
       if (url.endsWith('/inventory/balances')) {
-        return response({ balances: [{ product_id: product.id, warehouse_code: 'MAIN', quantity: '5.0000' }] });
+        return response({ balances: [{ product_id: product.id, warehouse_code: 'MAIN', quantity: '5.0000' }, { product_id: '550e8400-e29b-41d4-a716-446655440099', warehouse_code: 'MAIN', quantity: '9.0000' }] });
       }
       if (url.endsWith('/inventory/settlements/customer')) return response({ settlements: [] });
       if (url.endsWith('/inventory/transactions/sale') && init?.method === 'POST') {
@@ -214,6 +214,7 @@ describe('persisted business transactions', () => {
     await screen.findByRole('heading', { name: 'Create sales receipt' });
     fireEvent.click(screen.getByLabelText('Product'));
     expect(screen.queryByRole('option', { name: new RegExp(outOfStockProduct.name) })).toBeNull();
+    expect(screen.queryByRole('option', { name: /Plywood sheet raw/ })).toBeNull(); // raw material never sold
     fireEvent.click(screen.getByLabelText('Product'));
     fireEvent.click(screen.getByLabelText('Customer'));
     expect(screen.getByRole('option', { name: /accounts@sharma\.example/ })).toBeInTheDocument();

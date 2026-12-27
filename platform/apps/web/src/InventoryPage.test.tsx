@@ -390,7 +390,7 @@ describe('live inventory workspace', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<><ToastHost /><InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory & materials" /></>);
     await screen.findByRole('heading', { name: 'Inventory & materials' });
-    expect(screen.getByText(/different from the purchase-unit conversion/)).toBeInTheDocument();
+    expect(screen.getByText('Optional — stock you already have.')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'SOF-001' } });
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Sofa' } });
     fireEvent.change(screen.getByLabelText('Sale price per base unit (NPR)'), { target: { value: '65000' } });

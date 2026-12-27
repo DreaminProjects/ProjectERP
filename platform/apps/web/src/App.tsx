@@ -697,7 +697,7 @@ function LoginScreen({
           <div className="input-wrap"><Store size={17} /><input id="tenantSlug" name="tenantSlug" autoComplete="organization" placeholder="e.g. kalika-furniture" maxLength={64} aria-invalid={fieldErrors.tenantSlug ? true : undefined} aria-describedby={fieldErrors.tenantSlug ? 'tenantSlug-error' : 'tenantSlug-hint'} onChange={() => setFieldErrors((e) => ({ ...e, tenantSlug: '' }))} /></div>
           {fieldErrors.tenantSlug
             ? <FieldError id="tenantSlug-error">{fieldErrors.tenantSlug}</FieldError>
-            : <p className="field-hint" id="tenantSlug-hint">The short name given when your workspace was set up.</p>}
+            : <p className="field-hint" id="tenantSlug-hint">Workspace short name.</p>}
           <label htmlFor="email">Email address</label>
           <div className="input-wrap"><Users size={17} /><input id="email" name="email" type="email" autoComplete="username" placeholder="name@business.com" maxLength={254} aria-invalid={fieldErrors.email ? true : undefined} aria-describedby={fieldErrors.email ? 'email-error' : undefined} onChange={() => setFieldErrors((e) => ({ ...e, email: '' }))} /></div>
           <FieldError id="email-error">{fieldErrors.email}</FieldError>
