@@ -151,3 +151,6 @@ label{font-size:12.5px;font-weight:650;color:var(--ink2)}
 .sidebar .workspace-label,.nav-label,.metric-label,.eyebrow,thead th,.preview-table th{
   font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace!important}
 .panel,.metric-card,.preview-table-panel{border-radius:8px}
+
+.product-create-link{background:none;border:none;color:#166534;font:inherit;font-size:13px;font-weight:600;cursor:pointer;padding:4px 0;text-align:left}
+.product-create-link:hover{text-decoration:underline}

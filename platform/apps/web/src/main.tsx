@@ -21,6 +21,7 @@ import './clean-ui.css';
 import './marketing-site.css';
 import './professional.css';
 import './redesign.css';
+import './receipt.css';
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

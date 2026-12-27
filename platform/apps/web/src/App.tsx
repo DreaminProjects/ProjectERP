@@ -78,31 +78,27 @@ const navigationGroups: {
   items: { id: PageId; label: string; icon: typeof LayoutDashboard }[];
 }[] = [
   {
+    // Krishna-approved ranking 2026-12-27: most-used first, exact order.
     label: 'WORKSPACE',
     items: [
       { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-      { id: 'orders', label: 'Orders & quotes', icon: FileText },
       { id: 'sales', label: 'Sales & invoices', icon: ReceiptText },
-      { id: 'inventory', label: 'Inventory', icon: Boxes },
-      { id: 'workflow', label: 'Industry workflow', icon: Activity },
-      { id: 'adjustments', label: 'Returns & adjustments', icon: RotateCw },
-    ],
-  },
-  {
-    label: 'BUSINESS',
-    items: [
       { id: 'customers', label: 'Customers & credit', icon: Users },
+      { id: 'inventory', label: 'Inventory & materials', icon: Boxes },
       { id: 'suppliers', label: 'Purchases & suppliers', icon: BriefcaseBusiness },
-      { id: 'employees', label: 'Employees & attendance', icon: Clock3 },
       { id: 'payroll', label: 'Payments due', icon: Wallet },
       { id: 'accounting', label: 'Accounting & cashbook', icon: CreditCard },
+      { id: 'employees', label: 'Employees & attendance', icon: Clock3 },
+      { id: 'workflow', label: 'Custom orders & workshop', icon: Activity },
+      { id: 'orders', label: 'Orders & quotes', icon: FileText },
+      { id: 'adjustments', label: 'Returns & adjustments', icon: RotateCw },
+      { id: 'reports', label: 'Reports & insights', icon: ClipboardList },
+      { id: 'compliance', label: 'IRD sync (not connected)', icon: ShieldCheck },
     ],
   },
   {
     label: 'MANAGE',
     items: [
-      { id: 'reports', label: 'Reports & insights', icon: ClipboardList },
-      { id: 'compliance', label: 'IRD sync (not connected)', icon: ShieldCheck },
       { id: 'settings', label: 'Settings (read-only)', icon: Store },
       { id: 'review', label: 'Feature review', icon: ClipboardList },
     ],
@@ -545,8 +541,8 @@ export function App() {
           {activePage === 'orders' && (
             <ErpDocumentsPage accessToken={accessToken} businessLabel={currentDashboard.label} />
           )}
-          {activePage === 'sales' && <BusinessTransactionsPage key="sales" accessToken={accessToken} mode="sale" title="Sales receipts" />}
-          {activePage === 'suppliers' && <BusinessTransactionsPage key="purchase" accessToken={accessToken} mode="purchase" title="Purchase receiving & suppliers" />}
+          {activePage === 'sales' && <BusinessTransactionsPage key="sales" accessToken={accessToken} mode="sale" title="Sales & invoices" businessName={user.tenantName || user.displayName} />}
+          {activePage === 'suppliers' && <BusinessTransactionsPage key="purchase" accessToken={accessToken} mode="purchase" title="Purchases & suppliers" businessName={user.tenantName || user.displayName} />}
           {activePage === 'customers' && <BusinessTransactionsPage key="customers" accessToken={accessToken} mode="customer" title="Customers & balances" />}
           {activePage === 'employees' && <PeoplePage key="employees" accessToken={accessToken} mode="employees" />}
           {activePage === 'payroll' && <PeoplePage key="payroll" accessToken={accessToken} mode="payroll" />}
