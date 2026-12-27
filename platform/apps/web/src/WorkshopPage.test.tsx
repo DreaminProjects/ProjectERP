@@ -57,11 +57,21 @@ describe('custom workshop orders', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<WorkshopPage accessToken="test-access-token" title="Workshop" />);
 
+
+    // Clean sections; customer details stay on Customers page.
+    for (const name of ['Customer section', 'Item section', 'Money section', 'Workshop section', 'Materials section']) {
+      expect(screen.getByRole('region', { name })).toBeInTheDocument();
+    }
+    expect(screen.queryByLabelText('Find customer')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create new customer' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Height (ft)')).toHaveAttribute('placeholder', 'e.g. 7');
+    fireEvent.click(screen.getByRole('button', { name: 'New customer' }));
+    expect(screen.getByRole('dialog', { name: 'Quick create customer' })).toBeInTheDocument();
     const predictButton = screen.getByRole('button', { name: 'Predict materials' });
     expect(predictButton).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Furniture / item category'), { target: { value: 'wardrobe' } });
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'wardrobe' } });
     fireEvent.change(screen.getByLabelText('Length (ft)'), { target: { value: '6' } });
-    fireEvent.change(screen.getByLabelText('Width / Depth (ft)'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('Width / depth (ft)'), { target: { value: '2' } });
     fireEvent.change(screen.getByLabelText('Height (ft)'), { target: { value: '7' } });
     fireEvent.click(screen.getByRole('button', { name: 'Plywood / MDF' }));
 

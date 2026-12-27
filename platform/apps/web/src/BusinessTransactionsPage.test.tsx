@@ -64,7 +64,7 @@ describe('persisted business transactions', () => {
     fireEvent.change(screen.getByLabelText('Existing product (stock will be added)'), { target: { value: product.id } });
     fireEvent.change(screen.getByLabelText('Unit'), { target: { value: 'box' } });
     expect(screen.getByLabelText('Price per unit (NPR)')).toHaveValue('9000.00');
-    fireEvent.change(screen.getByPlaceholderText('Supplier bill / receipt reference'), { target: { value: 'BILL-100' } });
+    fireEvent.change(screen.getByPlaceholderText('e.g. Bill 101'), { target: { value: 'BILL-100' } });
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '3' } });
     fireEvent.change(screen.getByLabelText('Price per unit (NPR)'), { target: { value: '9500' } });
     expect(screen.getByLabelText('Line total for item 1')).toHaveTextContent('NPR 28,500.00');
@@ -217,9 +217,9 @@ describe('persisted business transactions', () => {
     expect(screen.queryByRole('option', { name: /Plywood sheet raw/ })).toBeNull(); // raw material never sold
     fireEvent.click(screen.getByLabelText('Product'));
     fireEvent.click(screen.getByLabelText('Customer'));
-    expect(screen.getByRole('option', { name: /accounts@sharma\.example/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('option', { name: /accounts@sharma\.example/ }));
-    fireEvent.change(screen.getByLabelText('Search products for item 1'), { target: { value: 'PLY-18' } });
+    expect(screen.queryByLabelText('Find customer')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Search products for item 1')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('option', { name: /Sharma Construction/ }));
     fireEvent.change(screen.getByLabelText('Product'), { target: { value: product.id } });
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2' } });
     fireEvent.change(screen.getByLabelText('Price per unit (NPR)'), { target: { value: '1200' } });
@@ -287,8 +287,8 @@ describe('persisted business transactions', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<BusinessTransactionsPage accessToken="test-token" mode="purchase" title="Purchase receiving" />);
     await screen.findByRole('heading', { name: 'Receive purchase' });
-    const createSupplierButton = screen.getByRole('button', { name: 'Create new supplier' });
-    expect(createSupplierButton).toHaveTextContent('Create new supplier');
+    const createSupplierButton = screen.getByRole('button', { name: 'New supplier' });
+    expect(createSupplierButton).toHaveTextContent('New supplier');
     expect(screen.getByLabelText('Supplier').closest('.party-select-group')).toContainElement(createSupplierButton);
     fireEvent.click(createSupplierButton);
     fireEvent.change(screen.getByLabelText('Supplier name'), { target: { value: supplier.name } });
@@ -338,8 +338,8 @@ describe('persisted business transactions', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales receipts" />);
     await screen.findByRole('heading', { name: 'Create sales receipt' });
-    const createCustomerButton = screen.getByRole('button', { name: 'Create new customer' });
-    expect(createCustomerButton).toHaveTextContent('Create new customer');
+    const createCustomerButton = screen.getByRole('button', { name: 'New customer' });
+    expect(createCustomerButton).toHaveTextContent('New customer');
     expect(screen.getByLabelText('Customer').closest('.party-select-group')).toContainElement(createCustomerButton);
     fireEvent.click(createCustomerButton);
     fireEvent.change(screen.getByLabelText('Customer name'), { target: { value: customer.name } });

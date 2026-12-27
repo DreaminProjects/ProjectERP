@@ -93,7 +93,7 @@ describe('industry dashboard review', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Customers' }));
     expect(await screen.findByRole('heading', { name: 'Customers & balances' })).toBeInTheDocument();
-    expect(screen.getAllByText('Live business records').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Live business records')).not.toBeInTheDocument();
 
     expect(screen.getByText('Furniture workspace')).toBeInTheDocument();
     expect(screen.queryByText('Tiles & Marble workspace')).not.toBeInTheDocument();

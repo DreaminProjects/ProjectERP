@@ -471,7 +471,7 @@ export function App() {
               <span>Quick jump…</span>
               <kbd>⌘K</kbd>
             </button>
-            <span className="preview-chip"><span className="preview-dot" /> {isLiveBusinessPage(activePage) ? 'Live business records' : 'Workspace'}</span>
+            <span className="preview-chip"><span className="preview-dot" /> Workspace</span>
             {user.role === 'owner' && <button className="icon-button" type="button" aria-label="Workspace billing" title="Workspace billing" onClick={() => setBillingOpen(true)}><CreditCard size={17} /></button>}
             <button className="icon-button help-button" type="button" aria-label="About workspace data" title="Workspace information">
               <CircleHelp size={18} />
@@ -521,14 +521,6 @@ export function App() {
               displayName={user.displayName}
               onNavigate={(page) => navigateTo(page)}
             />
-          )}
-
-          {isLiveBusinessPage(activePage) && (
-            <section className="preview-notice" aria-label="Live business records notice">
-              <span className="notice-icon"><Boxes size={16} /></span>
-              <p><strong>Live business records</strong><span> Records on this page are saved to your tenant workspace.</span></p>
-              <span className="live-record-pill">LIVE</span>
-            </section>
           )}
 
           {activePage === 'review' && <section className="review-section" id="review">

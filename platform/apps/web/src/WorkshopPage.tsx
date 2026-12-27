@@ -145,8 +145,8 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
   const [specifications, setSpecifications] = useState('');
   const [assignedTo, setAssignedTo] = useState('');
   const [warehouseCode, setWarehouseCode] = useState('MAIN');
-  const [quotedPriceNpr, setQuotedPriceNpr] = useState('0');
-  const [depositNpr, setDepositNpr] = useState('0');
+  const [quotedPriceNpr, setQuotedPriceNpr] = useState('');
+  const [depositNpr, setDepositNpr] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [notes, setNotes] = useState('');
   const [materials, setMaterials] = useState<MaterialLine[]>([]);
@@ -329,8 +329,8 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
       setMaterialTypes([]);
       setSpecifications('');
       setAssignedTo('');
-      setQuotedPriceNpr('0');
-      setDepositNpr('0');
+      setQuotedPriceNpr('');
+      setDepositNpr('');
       setDueDate('');
       setNotes('');
       setMaterials([]);
@@ -452,7 +452,7 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
         <div>
           <div className="eyebrow"><span className="eyebrow-line" /> WORKSHOP & CUSTOM MANUFACTURING</div>
           <h1>{title}</h1>
-          <p>Record custom customer orders, specify material types, predict & link required materials, and track production stages.</p>
+          <p>Custom orders, materials and production stages.</p>
         </div>
         <span className="live-record-pill"><Hammer size={14} /> {activeOrdersCount} ACTIVE JOBS</span>
       </header>
@@ -480,11 +480,14 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
           <span className="metric-icon metric-icon-work"><Hammer size={18} /></span>
           <div>
             <h2>Record custom order</h2>
-            <p>Select or create a customer, configure dimensions and material types, and predict required materials.</p>
+            <p>Customer, item, money, workshop, materials.</p>
           </div>
         </div>
 
+        <section className="custom-order-section" aria-label="Customer section">
+          <h3><span>1</span> Customer</h3>
         <PartySelectorWithCreate
+          compact
           accessToken={accessToken}
           partyType="customer"
           parties={customers}
@@ -498,69 +501,81 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
           }}
           onInlineDraftChange={setInlineCustomer}
         />
+        </section>
 
-        <div className="live-form-grid">
-          <label>
-            Order title / piece description
-            <input
-              required
-              maxLength={180}
-              value={orderTitle}
-              onChange={(event) => setOrderTitle(event.target.value)}
-              placeholder="e.g. 8x7 ft Sliding Wardrobe (Walnut Finish)"
-            />
-          </label>
-          <label>
-            Furniture / item category
-            <CustomSelect required value={itemCategory} onChange={(event) => setItemCategory(event.target.value)}>
-              <option value="">Select item category</option>
-              {ITEM_CATEGORIES.map((cat) => (
-                <option key={cat.value} value={cat.value}>{cat.label}</option>
-              ))}
-            </CustomSelect>
-          </label>
-          <label>
-            Quantity (units)
-            <input placeholder="e.g. 5" type="number" min={1} max={500} step={1} required value={quantity} onChange={(event) => setQuantity(event.target.value)} />
-          </label>
-          <label>
-            Length (ft)
-            <input placeholder="e.g. 5" type="number" min={0.01} step="0.01" inputMode="decimal" value={lengthFt} onChange={(event) => setLengthFt(event.target.value)} />
-          </label>
-          <label>
-            Width / Depth (ft)
-            <input placeholder="e.g. 10" type="number" min={0.01} step="0.01" inputMode="decimal" value={widthFt} onChange={(event) => setWidthFt(event.target.value)} />
-          </label>
-          <label>
-            Height (ft)
-            <input placeholder="e.g. 65000" type="number" min={0.01} step="0.01" inputMode="decimal" value={heightFt} onChange={(event) => setHeightFt(event.target.value)} />
-          </label>
-          <label>
-            Cutting wastage (%)
-            <input placeholder="e.g. 65000" type="number" min={0} max={50} value={wastagePercent} onChange={(event) => setWastagePercent(event.target.value)} />
-          </label>
-          <label>
-            Warehouse
-            <input placeholder="e.g. MAIN" required maxLength={40} value={warehouseCode} onChange={(event) => setWarehouseCode(event.target.value)} />
-          </label>
-          <label>
-            Quoted price (NPR)
-            <input placeholder="e.g. 65000" type="number" min="0" step="0.01" required inputMode="decimal" value={quotedPriceNpr} onChange={(event) => setQuotedPriceNpr(event.target.value)} />
-          </label>
-          <label>
-            Customer deposit (NPR)
-            <input placeholder="e.g. 65000" type="number" min="0" step="0.01" required inputMode="decimal" value={depositNpr} onChange={(event) => setDepositNpr(event.target.value)} />
-          </label>
-          <label>
-            Assigned artisan / team
-            <input maxLength={160} value={assignedTo} onChange={(event) => setAssignedTo(event.target.value)} placeholder="Master carpenter / workshop bay" />
-          </label>
-          <label>
-            Promised delivery date
-            <DateField value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
-          </label>
-        </div>
+        <section className="custom-order-section" aria-label="Item section">
+          <h3><span>2</span> Item</h3>
+          <div className="live-form-grid custom-order-grid">
+            <label className="custom-order-wide">
+              Order title
+              <input required maxLength={180} value={orderTitle} onChange={(event) => setOrderTitle(event.target.value)} placeholder="e.g. 8×7 ft sliding wardrobe, walnut" />
+            </label>
+            <label>
+              Category
+              <CustomSelect required value={itemCategory} onChange={(event) => setItemCategory(event.target.value)}>
+                <option value="">Select category</option>
+                {ITEM_CATEGORIES.map((cat) => <option key={cat.value} value={cat.value}>{cat.label}</option>)}
+              </CustomSelect>
+            </label>
+            <label>
+              Quantity
+              <input placeholder="e.g. 1" type="number" min={1} max={500} step={1} required value={quantity} onChange={(event) => setQuantity(event.target.value)} />
+            </label>
+            <label>
+              Length (ft)
+              <input placeholder="e.g. 8" type="number" min={0.01} step="0.01" inputMode="decimal" value={lengthFt} onChange={(event) => setLengthFt(event.target.value)} />
+            </label>
+            <label>
+              Width / depth (ft)
+              <input placeholder="e.g. 2" type="number" min={0.01} step="0.01" inputMode="decimal" value={widthFt} onChange={(event) => setWidthFt(event.target.value)} />
+            </label>
+            <label>
+              Height (ft)
+              <input placeholder="e.g. 7" type="number" min={0.01} step="0.01" inputMode="decimal" value={heightFt} onChange={(event) => setHeightFt(event.target.value)} />
+            </label>
+          </div>
+        </section>
 
+        <section className="custom-order-section" aria-label="Money section">
+          <h3><span>3</span> Money</h3>
+          <div className="live-form-grid custom-order-grid custom-order-money">
+            <label>
+              Quoted price (NPR)
+              <input placeholder="e.g. 85000" type="number" min="0" step="0.01" inputMode="decimal" value={quotedPriceNpr} onChange={(event) => setQuotedPriceNpr(event.target.value)} />
+              <small className="field-hint">Optional</small>
+            </label>
+            <label>
+              Deposit taken (NPR)
+              <input placeholder="e.g. 20000" type="number" min="0" step="0.01" inputMode="decimal" value={depositNpr} onChange={(event) => setDepositNpr(event.target.value)} />
+              <small className="field-hint">Optional</small>
+            </label>
+            <div className="custom-order-balance" aria-label="Balance after deposit">
+              <span>Balance</span>
+              <strong>NPR {Math.max(0, (Number(quotedPriceNpr) || 0) - (Number(depositNpr) || 0)).toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+            </div>
+          </div>
+        </section>
+
+        <section className="custom-order-section" aria-label="Workshop section">
+          <h3><span>4</span> Workshop</h3>
+          <div className="live-form-grid custom-order-grid">
+            <label>
+              Artisan / team
+              <input maxLength={160} value={assignedTo} onChange={(event) => setAssignedTo(event.target.value)} placeholder="e.g. Master carpenter" />
+            </label>
+            <label>
+              Delivery date
+              <DateField value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
+            </label>
+            <label>
+              Warehouse
+              <input placeholder="e.g. MAIN" required maxLength={40} value={warehouseCode} onChange={(event) => setWarehouseCode(event.target.value)} />
+            </label>
+            <label>
+              Cutting wastage (%)
+              <input placeholder="e.g. 10" type="number" min={0} max={50} value={wastagePercent} onChange={(event) => setWastagePercent(event.target.value)} />
+            </label>
+          </div>
         <div className="material-types-picker">
           <span className="field-section-label">Material types involved</span>
           <div className="chip-toggle-row">
@@ -583,20 +598,23 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
 
         <div className="live-form-grid">
           <label>
-            Finish & design specifications
-            <input maxLength={1000} value={specifications} onChange={(event) => setSpecifications(event.target.value)} placeholder="Color, laminate code, fabric shade, handle style" />
+            Finish
+            <input maxLength={1000} value={specifications} onChange={(event) => setSpecifications(event.target.value)} placeholder="e.g. Walnut laminate, brass handles" />
           </label>
           <label>
             Workshop notes
-            <input maxLength={1000} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Delivery site instructions or special notes" />
+            <input maxLength={1000} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="e.g. Deliver after 5 pm" />
           </label>
         </div>
+        </section>
 
+        <section className="custom-order-section custom-order-bom" aria-label="Materials section">
+          <h3><span>5</span> Materials (BOM)</h3>
         <div className="transaction-lines">
           <div className="transaction-lines-heading">
             <div>
-              <h3>Required materials (Bill of Materials)</h3>
-              <p className="muted-small">Record manually or auto-predict quantities from item category, dimensions, and material types.</p>
+              <h3>Required materials</h3>
+              <p className="muted-small">Add manually or predict.</p>
             </div>
             <div className="inline-button-group">
               <button type="button" className="secondary-action" disabled={predicting || !itemCategory || !lengthFt || !widthFt || !heightFt || materialTypes.length === 0} onClick={() => void predictMaterials()}>
@@ -636,19 +654,19 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
               </label>
               <label>
                 Material name
-                <input required maxLength={160} value={line.materialName} onChange={(event) => updateMaterial(index, { materialName: event.target.value })} placeholder="Material description" />
+                <input required maxLength={160} value={line.materialName} onChange={(event) => updateMaterial(index, { materialName: event.target.value })} placeholder="e.g. Plywood 18mm" />
               </label>
               <label>
                 Qty needed
-                <input placeholder="e.g. 5" required inputMode="decimal" value={line.requiredQuantity} onChange={(event) => updateMaterial(index, { requiredQuantity: event.target.value })} />
+                <input placeholder="e.g. 4" required inputMode="decimal" value={line.requiredQuantity} onChange={(event) => updateMaterial(index, { requiredQuantity: event.target.value })} />
               </label>
               <label>
                 Unit
-                <input placeholder="e.g. 5" required maxLength={16} value={line.unitCode} onChange={(event) => updateMaterial(index, { unitCode: event.target.value })} />
+                <input placeholder="e.g. sheet" required maxLength={16} value={line.unitCode} onChange={(event) => updateMaterial(index, { unitCode: event.target.value })} />
               </label>
               <label>
                 Est. unit cost (NPR)
-                <input inputMode="decimal" value={line.estimatedUnitCostNpr} onChange={(event) => updateMaterial(index, { estimatedUnitCostNpr: event.target.value })} placeholder="Not available" />
+                <input inputMode="decimal" value={line.estimatedUnitCostNpr} onChange={(event) => updateMaterial(index, { estimatedUnitCostNpr: event.target.value })} placeholder="e.g. 3200" />
               </label>
               <div className="material-meta-cell">
                 {line.predicted && <span className="record-status status-neutral">Predicted</span>}
@@ -670,6 +688,8 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
             </div>
           ))}
         </div>
+
+        </section>
 
         <div className="transaction-total">
           <span>

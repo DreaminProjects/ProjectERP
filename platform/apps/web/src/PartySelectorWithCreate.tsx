@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, Search, UserPlus, X } from 'lucide-react';
+import { Check, Plus, Search, UserPlus, X } from 'lucide-react';
 import { CustomSelect } from './controls';
 import { apiFetch, errorMessage, errorMessageFromBody } from './api-client';
 import { FieldError } from './ui-states';
@@ -32,6 +32,8 @@ interface Props {
   /** Inline validation wiring from the parent money form. */
   fieldId?: string;
   fieldError?: string;
+  /** One searchable select + small create link/modal; details live on the party page. */
+  compact?: boolean;
 }
 
 export function PartySelectorWithCreate({
@@ -46,6 +48,7 @@ export function PartySelectorWithCreate({
   onInlineDraftChange,
   fieldId,
   fieldError,
+  compact = false,
 }: Props) {
   const [search, setSearch] = useState('');
   const [quickOpen, setQuickOpen] = useState(false);
@@ -58,12 +61,13 @@ export function PartySelectorWithCreate({
   const label = partyType === 'supplier' ? 'Supplier' : 'Customer';
 
   const filteredParties = useMemo(() => {
+    if (compact) return parties;
     const q = search.trim().toLowerCase();
     if (!q) return parties;
     return parties.filter((party) =>
       `${party.name} ${party.phone} ${party.email}`.toLowerCase().includes(q),
     );
-  }, [parties, search]);
+  }, [compact, parties, search]);
 
   function openQuickCreate(prefillName = ''): void {
     setError('');
@@ -134,12 +138,14 @@ export function PartySelectorWithCreate({
   const noContactsFound = parties.length === 0 || filteredParties.length === 0;
 
   return (
-    <div className="party-picker-block">
+    <div className={`party-picker-block${compact ? ' party-picker-compact' : ''}`}>
       <div className="party-picker-row">
         <div className="party-select-group">
           <label className="party-select-label">
             {label}
             <CustomSelect
+              searchable={compact}
+              placeholder={compact ? `Search ${partyType} name or phone` : undefined}
               id={fieldId}
               aria-invalid={fieldError ? true : undefined}
               aria-describedby={fieldError && fieldId ? `${fieldId}-error` : undefined}
@@ -152,8 +158,8 @@ export function PartySelectorWithCreate({
                 <option key={party.id} value={party.id}>
                   {party.name}
                   {party.phone ? ` · ${party.phone}` : ''}
-                  {party.email ? ` · ${party.email}` : ''}
-                  {` · Due NPR ${party.balance_npr}`}
+                  {!compact && party.email ? ` · ${party.email}` : ''}
+                  {!compact ? ` · Due NPR ${party.balance_npr}` : ''}
                 </option>
               ))}
             </CustomSelect>
@@ -161,17 +167,17 @@ export function PartySelectorWithCreate({
           {fieldError && fieldId && <FieldError id={`${fieldId}-error`}>{fieldError}</FieldError>}
           <button
             type="button"
-            className="secondary-action party-create-trigger"
+            className={compact ? 'party-create-link' : 'secondary-action party-create-trigger'}
             aria-expanded={quickOpen}
-            aria-label={quickOpen ? `Close ${partyType} form` : `Create new ${partyType}`}
+            aria-label={compact ? `New ${partyType}` : quickOpen ? `Close ${partyType} form` : `Create new ${partyType}`}
             onClick={() => (quickOpen ? closeQuickCreate() : openQuickCreate(search))}
           >
-            {quickOpen ? <X size={14} /> : <UserPlus size={14} />}
-            {quickOpen ? `Close ${partyType} form` : `Create new ${partyType}`}
+            {compact ? <Plus size={14} /> : quickOpen ? <X size={14} /> : <UserPlus size={14} />}
+            {compact ? `New ${partyType}` : quickOpen ? `Close ${partyType} form` : `Create new ${partyType}`}
           </button>
         </div>
 
-        <label className="party-search-label">
+        {!compact && <label className="party-search-label">
           Find {partyType}
           <div className="party-search-wrap">
             <Search size={14} />
@@ -183,7 +189,7 @@ export function PartySelectorWithCreate({
               placeholder={`Search ${partyType} name or phone`}
             />
           </div>
-        </label>
+        </label>}
       </div>
 
       {noContactsFound && !quickOpen && (
@@ -197,7 +203,17 @@ export function PartySelectorWithCreate({
       )}
 
       {quickOpen && (
-        <div className="party-quick-drawer" aria-label={`Quick create ${partyType}`}>
+        <div
+          className={compact ? 'party-modal-backdrop' : undefined}
+          onClick={compact ? closeQuickCreate : undefined}
+        >
+        <div
+          className="party-quick-drawer"
+          role={compact ? 'dialog' : undefined}
+          aria-modal={compact || undefined}
+          aria-label={`Quick create ${partyType}`}
+          onClick={compact ? (event) => event.stopPropagation() : undefined}
+        >
           <div className="party-quick-drawer-head">
             <span className="party-quick-title">
               <UserPlus size={15} />
@@ -259,6 +275,7 @@ export function PartySelectorWithCreate({
                 : 'Saves directly to your workspace contacts.'}
             </small>
           </div>
+        </div>
         </div>
       )}
     </div>
