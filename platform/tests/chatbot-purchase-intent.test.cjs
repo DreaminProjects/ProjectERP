@@ -89,3 +89,19 @@ test('known supplier party flips sale draft to purchase, zero posting', async ()
     assert.equal(inserts, 1); // draft only, nothing posted
   } finally { global.fetch = realFetch; delete process.env.CATALOG_SERVICE_URL; }
 });
+
+test('rate vs total markers', () => {
+  const rate = parseTranscript('Sanam Suppliers bata 4 ota sofa prati ota 12500 ma kinye');
+  assert.equal(rate.amountKind, 'unit'); assert.equal(rate.unitPriceNpr, 12500);
+  assert.equal(rate.totalNpr, 50000);
+  const ekko = parseTranscript('Ram lai 4 ota chair ek ko 5000 becheko');
+  assert.equal(ekko.amountKind, 'unit'); assert.equal(ekko.totalNpr, 20000);
+  const jamma = parseTranscript('Sanam bata 4 ota sofa jamma 50000 kinye');
+  assert.equal(jamma.amountKind, 'total'); assert.equal(jamma.totalNpr, 50000);
+  const ma = parseTranscript('Sanam bata 4 ota sofa 50000 ma kinye');
+  assert.equal(ma.amountKind, 'total');
+  const amb = parseTranscript('Sanam bata 4 ota sofa 50000 kinye');
+  assert.equal(amb.amountKind, 'ambiguous');
+  const one = parseTranscript('Ram le 65000 ko sofa kinyo');
+  assert.notEqual(one.amountKind, 'ambiguous');
+});

@@ -14,6 +14,7 @@ export interface ParseResult {
   intent: VoiceIntent; language: 'ne' | 'en' | 'mixed';
   partyName?: string; productQuery?: string; quantity?: number; unitCode?: string;
   totalNpr?: number; paidNpr?: number; amountNpr?: number;
+  unitPriceNpr?: number; amountKind?: 'total' | 'unit' | 'ambiguous';
   direction?: 'received' | 'paid';
   confidence: Record<string, number>; warnings: string[];
 }
@@ -106,6 +107,7 @@ export const DEVANAGARI_WORDS: Record<string, string> = {
   'लिएँ': 'liye', 'लिए': 'liye', 'लियो': 'liyo', 'किन्यौं': 'kinyeu', 'किनियो': 'kiniyo',
   'बेच्नु': 'beche', 'सफा': 'safa', 'गोटा': 'ota', 'प्रति': 'prati',
   'रुपैयाँ': 'rupaiya', 'रुपियाँ': 'rupaiya', 'करोड': 'karod',
+  'जम्मा': 'jamma', 'सबै': 'sabai', 'कुल': 'kul', 'दर': 'rate',
   'दस': 'das', 'एघार': 'eghara', 'बाह्र': 'bahra', 'तेह्र': 'tehra', 'चौध': 'chaudha',
   'पन्ध्र': 'pandhra', 'सोह्र': 'sohra', 'सत्र': 'satra', 'अठार': 'athara',
   'उन्नाइस': 'unnais', 'पच्चीस': 'pachis', 'तीस': 'tis', 'चालीस': 'chalis',
@@ -224,7 +226,16 @@ export function parseTranscript(raw: string): ParseResult {
   const productQuery = extractProductQuery(tokens);
   const partyName = extractPartyName(tokens);
   // Amount order: total first, advance/paid second when present.
-  const totalNpr = amounts[0];
+  // Rate vs total: "prati ota 12500" / "ek ko 12500" / "rate 12500" is
+  // per piece; "jamma 50000" / "sabai ko 50000" / "50000 ma" is total.
+  // Qty>1 amount with NO marker is ambiguous — clarify, never guess.
+  const unitMarker = /(prati|per (piece|ota|unit)|ek ko|each|rate)/.test(joined);
+  const totalMarker = /(jamma|total|sabai ko|kul|parne)/.test(joined)
+    || new RegExp(`\\b${amounts[0] ?? ''} ma\\b`).test(joined)
+    || /hajar ma|lakh ma/.test(joined);
+  let amountKind: 'total' | 'unit' | 'ambiguous' | undefined;
+  let unitPriceNpr: number | undefined;
+  let totalNpr = amounts[0];
   const paidNpr = paidMatch && amounts.length > 1 ? amounts[1]
     : paidMatch && amounts.length === 1 && quantity !== undefined ? undefined : undefined;
   // Amount-only phrasing ("65000 ko sofa"): quantity defaults to 1, shown
@@ -239,12 +250,23 @@ export function parseTranscript(raw: string): ParseResult {
   if (partyName) confidence.party = 0.6; else warnings.push('Party name not heard — a new party can be created on confirm.');
   if (totalNpr !== undefined) confidence.total = 0.9; else warnings.push('Total amount not heard; catalog price will be used.');
   if (paidNpr !== undefined) confidence.paid = 0.9;
-  if (quantity !== undefined && quantity > 1 && totalNpr !== undefined) {
-    warnings.push(`Rs. ${totalNpr.toLocaleString('en-IN')} treated as the total for ${quantity} `
-      + `(Rs. ${Math.round((totalNpr / quantity) * 100) / 100} each) — edit the card if that was per piece.`);
+  if (totalNpr !== undefined && quantity !== undefined) {
+    if (unitMarker && quantity > 1) {
+      amountKind = 'unit'; unitPriceNpr = totalNpr; totalNpr = totalNpr * quantity;
+      warnings.push(`Rate Rs. ${unitPriceNpr.toLocaleString('en-IN')} x ${quantity} = total Rs. ${totalNpr.toLocaleString('en-IN')}.`);
+    } else if (unitMarker || totalMarker || quantity === 1) {
+      amountKind = unitMarker && quantity === 1 ? 'unit' : 'total';
+      if (amountKind === 'unit') unitPriceNpr = totalNpr;
+      else if (quantity > 1) warnings.push(`Rs. ${totalNpr.toLocaleString('en-IN')} total for ${quantity} `
+        + `(rate Rs. ${Math.round((totalNpr / quantity) * 100) / 100} each).`);
+    } else if (quantity > 1) {
+      amountKind = 'ambiguous';
+      warnings.push(`Rs. ${totalNpr.toLocaleString('en-IN')} total ho ki per piece ho? Confirm garnus.`);
+    }
   }
   return { intent, language, partyName, productQuery, quantity, unitCode,
-    totalNpr, paidNpr, confidence: { intent: intentConfidence, ...confidence }, warnings };
+    totalNpr, paidNpr, unitPriceNpr, amountKind,
+    confidence: { intent: intentConfidence, ...confidence }, warnings };
 }
 
 function detectLanguage(tokens: string[]): 'ne' | 'en' | 'mixed' {
@@ -295,7 +317,8 @@ const STOP = new Set(['lai', 'ma', 'becheko', 'beche', 'bechyo', 'sold', 'kineko
   'aja', 'hisab', 'baki', 'balance', 'ko', 'ho', 'rs', 'rupees', 'rupaiya', 'piece', 'pieces', 'pcs',
   'le', 'kinyo', 'kineko', 'kincha', 'kinya', 'hello', 'hi', 'malai', 'hamilai',
   'maile', 'kinnu', 'kinnuparne', 'parne', 'chahiyo', 'bata', 'prati', 'kharid',
-  'kinye', 'kineye', 'kinyeu', 'kiniyo', 'lieko', 'liye', 'liyo', 'lyayeko', 'lyaeko', 'lyayo', 'lyaye']);
+  'kinye', 'kineye', 'kinyeu', 'kiniyo', 'lieko', 'liye', 'liyo', 'lyayeko', 'lyaeko', 'lyayo', 'lyaye',
+  'prati', 'per', 'each', 'rate', 'jamma', 'total', 'sabai', 'kul']);
 function extractProductQuery(tokens: string[]): string | undefined {
   const alias = tokens.find((t) => PRODUCT_ALIASES[t] || NEAR_MISS_ALIASES[t]);
   if (alias) return alias;

@@ -77,6 +77,10 @@ export class DraftActionsController {
     const followUpQty = pendingCommand ? parseQuantityOnly(transcript) : undefined;
     if (pendingCommand && followUpQty !== undefined) {
       transcript = `${pendingCommand} ${followUpQty} ota`;
+    } else if (pendingCommand && /^(total|jamma|sabai ko)/i.test(transcript)) {
+      transcript = `${pendingCommand} jamma`;
+    } else if (pendingCommand && /^(per piece|prati|rate|ek ko)/i.test(transcript)) {
+      transcript = `${pendingCommand} prati ota`;
     }
     // Chatbot (text) and voice assistant share this pipeline; source only
     // records which surface the command came from.
@@ -328,10 +332,20 @@ export class DraftActionsController {
           pendingCommand: transcript,
           suggestions: ['2 ota', '5 ota', '10 ota'] };
       }
-      const unitPrice = parsed.totalNpr
+      if (parsed.amountKind === 'ambiguous' && parsed.totalNpr && parsed.quantity > 1) {
+        const amt = parsed.totalNpr; const qty = parsed.quantity;
+        return { intent: parsed.intent, language: parsed.language, understanding, warnings,
+          reply: `Rs. ${amt.toLocaleString('en-IN')} total ho ki per piece ho? `
+            + `Total bhaye ${qty} ota = Rs. ${amt.toLocaleString('en-IN')} `
+            + `(rate Rs. ${Math.round((amt / qty) * 100) / 100}); `
+            + `per piece bhaye total Rs. ${(amt * qty).toLocaleString('en-IN')}. Tap garnus — ahile kei post bhayeko chhaina.`,
+          pendingCommand: transcript,
+          suggestions: [`Total ${amt} ho`, `Per piece ${amt} ho`] };
+      }
+      const unitPrice = parsed.unitPriceNpr ?? (parsed.totalNpr
         ? Math.round((parsed.totalNpr / parsed.quantity) * 100) / 100
         : Number(parsed.intent === 'record_purchase'
-          ? product.expectedCostNpr ?? 0 : product.salePriceNpr ?? 0);
+          ? product.expectedCostNpr ?? 0 : product.salePriceNpr ?? 0));
       if (!unitPrice) warnings.push('Unit price is zero — edit the card before confirming.');
       payload = {
         ...(party ? { partyId: party.id } : { newParty: { name: parsed.partyName ?? 'Walk-in' } }),
