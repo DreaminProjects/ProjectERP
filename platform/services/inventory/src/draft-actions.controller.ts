@@ -77,6 +77,10 @@ export class DraftActionsController {
     const followUpQty = pendingCommand ? parseQuantityOnly(transcript) : undefined;
     if (pendingCommand && followUpQty !== undefined) {
       transcript = `${pendingCommand} ${followUpQty} ota`;
+    } else if (pendingCommand && /^(total|jamma|sabai ko)/i.test(transcript)) {
+      transcript = `${pendingCommand} jamma`;
+    } else if (pendingCommand && /^(per piece|prati|rate|ek ko)/i.test(transcript)) {
+      transcript = `${pendingCommand} prati ota`;
     }
     // Chatbot (text) and voice assistant share this pipeline; source only
     // records which surface the command came from.
@@ -115,7 +119,7 @@ export class DraftActionsController {
           if (ai) {
             understanding = { mode: 'ai', provider: ai.provider };
             if (ai.intent === 'general_question' || ai.intent === 'unknown') {
-              const fallback = clarify(ai.language);
+              const fallback = clarify(ai.language, transcript);
               return { intent: ai.intent, language: ai.language, answer: null,
                 reply: ai.reply ?? fallback.reply, suggestions: fallback.suggestions,
                 understanding, warnings: [] };
@@ -140,7 +144,7 @@ export class DraftActionsController {
     // product/quantity) becomes a clarifying question with tappable options.
     if (!isResubmit && understanding.mode === 'deterministic'
       && parserGuessIsWeak(parsed, transcript)) {
-      const fallback = clarify(parsed.language);
+      const fallback = clarify(parsed.language, transcript);
       return { intent: 'clarify', language: parsed.language, answer: null,
         reply: fallback.reply, suggestions: fallback.suggestions,
         understanding, warnings: aiWarnings };
@@ -206,6 +210,23 @@ export class DraftActionsController {
     }
 
     const products = await this.catalogProducts(ctx);
+    // Party-role validation: a known supplier can never be the customer on
+    // a sale draft (Krishna's Sanam Suppliers sale). Strong match in the
+    // other role flips the draft to purchase/sale with a plain warning.
+    if ((parsed.intent === 'record_sale' || parsed.intent === 'record_purchase') && parsed.partyName) {
+      const allParties = (await this.database.query(
+        `SELECT id, name, party_type AS "partyType" FROM account_parties
+         WHERE tenant_id=$1 AND active ORDER BY lower(name)`, [ctx.tenantId])).rows;
+      const wantType = parsed.intent === 'record_purchase' ? 'supplier' : 'customer';
+      const matches = matchCandidates(parsed.partyName, allParties)
+        .map((c) => ({ ...c, party: allParties.find((x: any) => x.id === c.id) }));
+      const strong = matches.filter((m) => m.score >= 0.8);
+      if (strong.length && !strong.some((m) => m.party.partyType === wantType)) {
+        parsed.intent = wantType === 'customer' ? 'record_purchase' : 'record_sale';
+        warnings.push(`"${strong[0].label}" is saved as a ${strong[0].party.partyType}, so this draft was switched to ${parsed.intent === 'record_purchase' ? 'purchase (kharid)' : 'sale (bikri)'}. Check before confirming.`);
+        confidence.intent = 0.8;
+      }
+    }
     const partyType = parsed.intent === 'record_purchase' || parsed.direction === 'paid'
       ? 'supplier' : 'customer';
     const parties = (await this.database.query(
@@ -311,10 +332,20 @@ export class DraftActionsController {
           pendingCommand: transcript,
           suggestions: ['2 ota', '5 ota', '10 ota'] };
       }
-      const unitPrice = parsed.totalNpr
+      if (parsed.amountKind === 'ambiguous' && parsed.totalNpr && parsed.quantity > 1) {
+        const amt = parsed.totalNpr; const qty = parsed.quantity;
+        return { intent: parsed.intent, language: parsed.language, understanding, warnings,
+          reply: `Rs. ${amt.toLocaleString('en-IN')} total ho ki per piece ho? `
+            + `Total bhaye ${qty} ota = Rs. ${amt.toLocaleString('en-IN')} `
+            + `(rate Rs. ${Math.round((amt / qty) * 100) / 100}); `
+            + `per piece bhaye total Rs. ${(amt * qty).toLocaleString('en-IN')}. Tap garnus — ahile kei post bhayeko chhaina.`,
+          pendingCommand: transcript,
+          suggestions: [`Total ${amt} ho`, `Per piece ${amt} ho`] };
+      }
+      const unitPrice = parsed.unitPriceNpr ?? (parsed.totalNpr
         ? Math.round((parsed.totalNpr / parsed.quantity) * 100) / 100
         : Number(parsed.intent === 'record_purchase'
-          ? product.expectedCostNpr ?? 0 : product.salePriceNpr ?? 0);
+          ? product.expectedCostNpr ?? 0 : product.salePriceNpr ?? 0));
       if (!unitPrice) warnings.push('Unit price is zero — edit the card before confirming.');
       payload = {
         ...(party ? { partyId: party.id } : { newParty: { name: parsed.partyName ?? 'Walk-in' } }),
@@ -413,6 +444,23 @@ export class DraftActionsController {
         const draft = await this.find(ctx.tenantId, pendingDraftId);
         assertEditable(draft.status);
         const payload = { ...draft.payload };
+        if (route.edit.field === 'intent') {
+          // "hoina, purchase ho": flip sale<->purchase, drop party link
+          // (role differs), keep name as new party for confirm-time create.
+          requireIntentPermission(ctx, route.edit.value as DraftIntent);
+          delete payload.partyId;
+          if (payload.partyName) payload.newParty = { name: payload.partyName };
+          await this.database.query(
+            `UPDATE draft_actions SET intent=$3, payload=$4::jsonb, status='edited',
+               edit_count=edit_count+1, updated_at=now()
+             WHERE tenant_id=$1 AND id=$2 AND status IN ('proposed','edited','failed')`,
+            [ctx.tenantId, pendingDraftId, route.edit.value, JSON.stringify(payload)]);
+          const updated = await this.find(ctx.tenantId, pendingDraftId);
+          return { ...base, draft: updated,
+            reply: route.edit.value === 'record_purchase'
+              ? 'Huncha — draft purchase (kharid) banayo, sale hoina. Card check garera Confirm garnus.'
+              : 'Huncha — draft sale (bikri) banayo, purchase hoina. Card check garera Confirm garnus.' };
+        }
         if (route.edit.field === 'paidNpr') payload.paidNpr = route.edit.value;
         else if (route.edit.field === 'partyName') {
           const parties = (await this.database.query(
