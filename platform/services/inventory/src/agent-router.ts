@@ -11,7 +11,7 @@
 // intents still flow through the DraftAction propose -> confirm pipeline;
 // read-only answers are computed server-side from the database; the
 // optional LLM only classifies/extracts and its output is validated.
-import { hasDevanagari, parseAmount, tokenize } from './voice-parser';
+import { hasDevanagari, parseAmount, parseTranscript, tokenize } from './voice-parser';
 
 export type AgentIntent =
   | 'greeting' | 'help' | 'thanks'
@@ -21,7 +21,7 @@ export type AgentIntent =
   | 'clarify' | 'out_of_scope';
 
 export interface DraftEdit {
-  field: 'quantity' | 'unitPriceNpr' | 'paidNpr' | 'partyName';
+  field: 'quantity' | 'unitPriceNpr' | 'paidNpr' | 'partyName' | 'intent';
   value: string;
 }
 
@@ -120,6 +120,12 @@ export function routeAgentMessage(raw: string, hasPendingDraft: boolean): AgentR
     }
     return { intent: isConfirm ? 'confirm_draft' : 'cancel_draft', language };
   }
+  if (hasPendingDraft && /(hoina|haina|not|sale hoina|bikri hoina).*(purchase|kharid)|(purchase|kharid) ho\b/.test(joined)) {
+    return { intent: 'edit_draft', language, edit: { field: 'intent', value: 'record_purchase' } };
+  }
+  if (hasPendingDraft && /(hoina|haina|not|purchase hoina|kharid hoina).*(sale|bikri)|(sale|bikri) ho\b/.test(joined)) {
+    return { intent: 'edit_draft', language, edit: { field: 'intent', value: 'record_sale' } };
+  }
   const edit = parseDraftEdit(text, tokens, joined);
   if (edit) {
     if (!hasPendingDraft) {
@@ -212,11 +218,26 @@ function plainNumber(tokens: string[]): number | undefined {
 }
 
 /** Friendly clarification with tappable options — the no-dead-end reply. */
-export function clarify(language: 'ne' | 'en' | 'mixed' = 'mixed'): AgentRoute {
-  return { intent: 'clarify', language, suggestions: AGENT_SUGGESTIONS.slice(0, 4),
+export function clarify(language: 'ne' | 'en' | 'mixed' = 'mixed', transcript = ''): AgentRoute {
+  // Chips come from THIS message (party/product/qty/amount heard), never
+  // stale examples: Krishna tapped a clarification and got Ram/sofa chips
+  // unrelated to his Sanam Suppliers purchase.
+  const parsed = transcript ? parseTranscript(transcript) : null;
+  const dynamic: string[] = [];
+  if (parsed?.partyName && parsed.productQuery) {
+    const qty = parsed.quantity ? `${parsed.quantity} ota ` : '';
+    const amt = parsed.totalNpr ? ` ${parsed.totalNpr} ma` : '';
+    dynamic.push(`${parsed.partyName} bata ${qty}${parsed.productQuery}${amt} kineko`);
+    dynamic.push(`${parsed.partyName} lai ${qty}${parsed.productQuery}${amt} becheko`);
+    dynamic.push(`${parsed.partyName} ko baki kati chha?`);
+  } else if (parsed?.productQuery) {
+    dynamic.push(`${parsed.productQuery} kati chha?`, 'Aja ko hisab');
+  }
+  return { intent: 'clarify', language,
+    suggestions: dynamic.length ? dynamic : AGENT_SUGGESTIONS.slice(0, 4),
     reply: language === 'en'
-      ? 'I could not connect that to the shop yet. Did you mean one of these? Tap one, or tell me a sale like "Ram le 65000 ko sofa kinyo".'
-      : 'Tyo bujhna sakina. Yini madhye kun ho? Tap garnus, wa bikri bhannus — jastai "Ram le 65000 ko sofa kinyo".' };
+      ? 'I could not connect that to the shop yet. Was it a purchase or a sale? Tap one, or say it like "Sanam Suppliers bata 4 ota sofa 50000 ma kineko".'
+      : 'Tyo bujhna sakina. Kharid ho ki bikri ho? Tap garnus, wa yesari bhannus — "Sanam Suppliers bata 4 ota sofa 50000 ma kineko".' };
 }
 
 /**
@@ -230,7 +251,7 @@ export function parserGuessIsWeak(parsed: {
 }, transcript: string): boolean {
   const joined = ` ${tokenize(transcript).join(' ')} `;
   if (parsed.intent === 'record_sale' || parsed.intent === 'record_purchase') {
-    const hasVerb = /(beche|bechyo|becheko|sold|kine|kinyo|kineko|kincha|kinnu|kinnuparne|chahiyo|bought|purchase|lyaye|lyayeko|sale|lagyo|diye|diyeko)/.test(joined);
+    const hasVerb = /(beche|bechyo|becheko|sold|kinye|kineye|kine|kinyo|kineko|kincha|kinnu|kinnuparne|chahiyo|bought|purchase|lyaye|lyayeko|lieko|liye|kharid|supplier|suppliers|sale|lagyo|diye|diyeko)/.test(joined);
     const hasPartyMarker = /( lai | bata | le | to | from )/.test(joined);
     if (!hasVerb && !hasPartyMarker) return true;
     if (!parsed.productQuery && !parsed.quantity) return true;

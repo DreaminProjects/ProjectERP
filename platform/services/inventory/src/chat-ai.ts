@@ -281,7 +281,7 @@ export function deterministicNeedsAi(parsed: ParseResult, transcript: string): b
       return !parsed.partyName || !parsed.amountNpr;
     default: {
       if (!parsed.quantity || !parsed.productQuery) return true;
-      const hasVerb = /(beche|bechyo|becheko|sold|kine|kinyo|kineko|kinnu|kinnuparne|chahiyo|bought|purchase|lyaye|lyayeko|sale)/.test(joined);
+      const hasVerb = /(beche|bechyo|becheko|sold|kinye|kine|kinyo|kineko|kinnu|kinnuparne|chahiyo|bought|purchase|lyaye|lyayeko|lieko|liye|kharid|supplier|suppliers|sale)/.test(joined);
       const hasPartyMarker = /( lai | bata | to | from )/.test(joined);
       return !hasVerb && !hasPartyMarker;
     }
@@ -293,6 +293,14 @@ export function aiToParseResult(ai: AiUnderstanding, fallback: ParseResult,
   transcript = ''): ParseResult | null {
   if (!['record_sale', 'record_purchase', 'record_payment', 'check_stock_price',
     'daily_summary', 'check_party_balance'].includes(ai.intent)) return null;
+  // Strong deterministic direction (supplier/bata/purchase verb, or sale
+  // verb) beats an LLM flip: Sanam Suppliers purchase must stay purchase.
+  if ((fallback.confidence.intent ?? 0) >= 0.85
+    && (fallback.intent === 'record_purchase' || fallback.intent === 'record_sale')
+    && (ai.intent === 'record_purchase' || ai.intent === 'record_sale')
+    && ai.intent !== fallback.intent) {
+    ai = { ...ai, intent: fallback.intent };
+  }
   const sameIntent = ai.intent === fallback.intent;
   const pick = <T,>(aiValue: T | undefined, fallbackValue: T | undefined): T | undefined =>
     aiValue ?? (sameIntent ? fallbackValue : undefined);

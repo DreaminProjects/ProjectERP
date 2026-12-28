@@ -101,6 +101,9 @@ export const DEVANAGARI_WORDS: Record<string, string> = {
   'मलाई': 'malai', 'हामीलाई': 'hamilai', 'किन्नुपर्ने': 'kinnuparne',
   'किन्नुपर्छ': 'kinnuparne', 'किन्नु': 'kinnu', 'किनेँ': 'kine', 'किनेका': 'kineko',
   'पर्ने': 'parne', 'चाहियो': 'chahiyo', 'चाहिएको': 'chahiyo', 'ल्याउनु': 'lyaye',
+  'सप्लाईस': 'suppliers', 'सप्लायर्स': 'suppliers', 'सप्लायर': 'supplier', 'सनन': 'sanam',
+  'ल्याएको': 'lyayeko', 'ल्याएँ': 'lyaye', 'ल्यायो': 'lyayo', 'लिएको': 'lieko',
+  'लिएँ': 'liye', 'लिए': 'liye', 'लियो': 'liyo', 'किन्यौं': 'kinyeu', 'किनियो': 'kiniyo',
   'बेच्नु': 'beche', 'सफा': 'safa', 'गोटा': 'ota', 'प्रति': 'prati',
   'रुपैयाँ': 'rupaiya', 'रुपियाँ': 'rupaiya', 'करोड': 'karod',
   'दस': 'das', 'एघार': 'eghara', 'बाह्र': 'bahra', 'तेह्र': 'tehra', 'चौध': 'chaudha',
@@ -192,15 +195,30 @@ export function parseTranscript(raw: string): ParseResult {
   // Buyer-subject Nepali: "Ram le 65000 ko sofa kinyo" = Ram bought FROM
   // the shop -> sale. Shop-buying is "Supplier bata kinyo" (bata = from)
   // or "maile kinyo" (I bought) -> purchase.
+  // Purchase verbs in every form Krishna actually speaks/types:
+  // kinye/kineye (I bought), lieko/lyayeko (brought/took), kinnu (to buy).
+  // A supplier-looking party name (Sanam Suppliers / सनन सप्लाईस, traders,
+  // distributors) means the shop bought FROM them — never a sale to them.
+  const supplierHint = /(supplier|suppliers|trader|traders|distributor|distributors|wholesale)/.test(joined);
+  const purchaseVerb = /(kinye|kineye|kinyeu|kiniyo|kine|kinyo|kineko|kinera|kinnu|kinnuparne|chahiyo|bought|purchase|lyaye|lyayeko|lyaeko|lyayo|lieko|liye|liyo|kharid)/.test(joined);
+  const saleVerb = /(beche|bechyo|becheko|bechne|sold|bikri)/.test(joined);
   const leIndex = tokens.indexOf('le');
   const buyerSubject = leIndex > 0
     && !['maile', 'hami', 'tapai', 'ma'].includes(tokens[leIndex - 1])
     && /(kinyo|kineko|kincha|kinya)/.test(joined)
-    && !joined.includes(' bata ');
-  const isPurchase = !buyerSubject
-    && /(kine|kinyo|kinera|kinnu|kinnuparne|chahiyo|bought|purchase|supplier|lyaye|lyayeko|kharid)/.test(joined)
-    || (!buyerSubject && joined.includes(' bata ') && /(malai|maile|hamilai|kinnu|chahiyo)/.test(joined));
+    && !joined.includes(' bata ') && !supplierHint;
+  const shopBuying = /(maile|malai|hamilai|hami le)/.test(joined) && purchaseVerb;
+  const isPurchase = !saleVerb && (supplierHint && (purchaseVerb || joined.includes(' bata '))
+    || shopBuying
+    || (!buyerSubject && purchaseVerb && !joined.includes(' lai '))
+    || joined.includes(' bata ') && purchaseVerb);
   const intent: VoiceIntent = isPurchase ? 'record_purchase' : 'record_sale';
+  const intentConfidence = saleVerb || shopBuying || (joined.includes(' bata ') && purchaseVerb) ? 0.9
+    : supplierHint && purchaseVerb ? 0.85
+    : buyerSubject || purchaseVerb ? 0.8 : 0.55;
+  if (supplierHint && isPurchase && leIndex > 0) {
+    warnings.push('Party name looks like a supplier, so this is a purchase (kharid), not a sale. Check the card.');
+  }
   let quantity = extractQuantity(tokens);
   const unitCode = tokens.map((t) => UNITS[t]).find(Boolean) ?? 'pcs';
   const productQuery = extractProductQuery(tokens);
@@ -218,7 +236,7 @@ export function parseTranscript(raw: string): ParseResult {
   } else if (quantity !== undefined) confidence.quantity = 0.9;
   else warnings.push('Quantity not heard.');
   if (productQuery) confidence.product = 0.8; else warnings.push('Product not heard.');
-  if (partyName) confidence.party = 0.75; else warnings.push('Party name not heard — a new party can be created on confirm.');
+  if (partyName) confidence.party = 0.6; else warnings.push('Party name not heard — a new party can be created on confirm.');
   if (totalNpr !== undefined) confidence.total = 0.9; else warnings.push('Total amount not heard; catalog price will be used.');
   if (paidNpr !== undefined) confidence.paid = 0.9;
   if (quantity !== undefined && quantity > 1 && totalNpr !== undefined) {
@@ -226,7 +244,7 @@ export function parseTranscript(raw: string): ParseResult {
       + `(Rs. ${Math.round((totalNpr / quantity) * 100) / 100} each) — edit the card if that was per piece.`);
   }
   return { intent, language, partyName, productQuery, quantity, unitCode,
-    totalNpr, paidNpr, confidence: { intent: 0.85, ...confidence }, warnings };
+    totalNpr, paidNpr, confidence: { intent: intentConfidence, ...confidence }, warnings };
 }
 
 function detectLanguage(tokens: string[]): 'ne' | 'en' | 'mixed' {
@@ -258,6 +276,9 @@ function extractQuantity(tokens: string[]): number | undefined {
   for (let i = 0; i < tokens.length; i++) {
     const value = numericToken(tokens[i]);
     if (value === undefined) continue;
+    // 'chha' is usually the verb "is", only 6 before a unit/product.
+    if (tokens[i] === 'chha' && !UNITS[tokens[i + 1] ?? '']
+      && !PRODUCT_ALIASES[tokens[i + 1] ?? '']) continue;
     if (MULTIPLIERS[tokens[i + 1] ?? '']) continue; // amount, not quantity
     if (UNITS[tokens[i + 1] ?? ''] || PRODUCT_ALIASES[tokens[i + 1] ?? '']) return value;
     if (value < 1000 && i + 1 < tokens.length && !MULTIPLIERS[tokens[i + 1]]) {
@@ -273,7 +294,8 @@ const STOP = new Set(['lai', 'ma', 'becheko', 'beche', 'bechyo', 'sold', 'kineko
   'price', 'mulya', 'rate', 'to', 'for', 'from', 'payment', 'paisa', 'payo', 'diye', 'tireko',
   'aja', 'hisab', 'baki', 'balance', 'ko', 'ho', 'rs', 'rupees', 'rupaiya', 'piece', 'pieces', 'pcs',
   'le', 'kinyo', 'kineko', 'kincha', 'kinya', 'hello', 'hi', 'malai', 'hamilai',
-  'maile', 'kinnu', 'kinnuparne', 'parne', 'chahiyo', 'bata', 'prati', 'kharid']);
+  'maile', 'kinnu', 'kinnuparne', 'parne', 'chahiyo', 'bata', 'prati', 'kharid',
+  'kinye', 'kineye', 'kinyeu', 'kiniyo', 'lieko', 'liye', 'liyo', 'lyayeko', 'lyaeko', 'lyayo', 'lyaye']);
 function extractProductQuery(tokens: string[]): string | undefined {
   const alias = tokens.find((t) => PRODUCT_ALIASES[t] || NEAR_MISS_ALIASES[t]);
   if (alias) return alias;
@@ -301,7 +323,15 @@ function extractPartyName(tokens: string[]): string | undefined {
   const bata = tokens.indexOf('bata');
   if (bata > 0) return capitalize(tokens.slice(0, bata).join(' '));
   if (tokens[0] && !STOP.has(tokens[0]) && numericToken(tokens[0]) === undefined
-    && !PRODUCT_ALIASES[tokens[0]]) return capitalize(tokens[0]);
+    && !PRODUCT_ALIASES[tokens[0]]) {
+    // Leading multi-word party: "Sanam Suppliers sofa 4 ota" (no marker).
+    const name: string[] = [];
+    for (const t of tokens) {
+      if (STOP.has(t) || numericToken(t) !== undefined || PRODUCT_ALIASES[t] || UNITS[t]) break;
+      name.push(t); if (name.length >= 3) break;
+    }
+    return capitalize(name.join(' '));
+  }
   return undefined;
 }
 function capitalize(s: string): string {
