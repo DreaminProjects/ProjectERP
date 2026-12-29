@@ -6,6 +6,7 @@ const css = readFileSync(join(process.cwd(), 'src/form-matrix.css'), 'utf8');
 const main = readFileSync(join(process.cwd(), 'src/main.tsx'), 'utf8');
 const txn = readFileSync(join(process.cwd(), 'src/BusinessTransactionsPage.tsx'), 'utf8');
 const palette = readFileSync(join(process.cwd(), 'src/hrms-palette.css'), 'utf8');
+const previewCss = readFileSync(join(process.cwd(), 'src/receipt-preview.css'), 'utf8');
 
 describe('form matrix layout', () => {
   it('loads after professional layout as the final form layer', () => {
@@ -32,5 +33,16 @@ describe('HRMS palette', () => {
       expect(palette).toContain(token);
     }
     expect(palette).not.toContain('#2563EB');
+  });
+});
+
+describe('sales receipt preview pattern', () => {
+  it('banner, 62/38 workspace, live draft preview without fake number', () => {
+    expect(txn).toContain('txn-banner');
+    expect(txn).toContain('Draft preview');
+    expect(txn).toContain('receipt number is assigned when you save');
+    expect(previewCss).toContain('62fr');
+    expect(previewCss).toContain('38fr');
+    expect(main.indexOf('receipt-preview.css')).toBeGreaterThan(main.indexOf('hrms-palette.css'));
   });
 });
