@@ -44,7 +44,7 @@ import {
 import type { PreviewPageId } from './PagePreview';
 import { TurnstileWidget, turnstileSiteKey } from './Turnstile';
 import { FieldError } from './ui-states';
-import { canSeeFeatureReview, hashForPage, resolvePage, type AppPage } from './routing';
+import { canSeeFeatureReview, isProtectedPath, isPublicPath, loginPath, normalizePath, pageFromHash, pathForPage, resolvePageForPath, safeReturnTo, type AppPage } from './routing';
 
 const MarketingSite = lazy(() => import('./MarketingSite').then((module) => ({ default: module.MarketingSite })));
 // Signed-in pages load on demand: the login/landing shell stays small and
@@ -141,7 +141,8 @@ export function App() {
   const [captchaToken, setCaptchaToken] = useState('');
   const [captchaReset, setCaptchaReset] = useState(0);
   const [previewType, setPreviewType] = useState<BusinessType>('furniture');
-  const [activePage, setActivePage] = useState<PageId>(() => resolvePage(window.location.hash, undefined));
+  const [routePath, setRoutePath] = useState(() => normalizePath(window.location.pathname));
+  const [activePage, setActivePage] = useState<PageId>(() => resolvePageForPath(window.location.pathname, undefined) ?? pageFromHash(window.location.hash) ?? 'overview');
   const [review, setReview] = useState<Record<string, ReviewChoice>>({});
   const [reviewMessage, setReviewMessage] = useState('');
   const [billingOpen, setBillingOpen] = useState(false);
@@ -179,9 +180,25 @@ export function App() {
   }, [profileMenuOpen]);
 
   useEffect(() => {
-    const onHashChange = () => setActivePage(resolvePage(window.location.hash, user?.role));
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    const syncRoute = () => {
+      const legacyPage = pageFromHash(window.location.hash);
+      // Migrate old #/sales links (including the dashboard-on-/login bug) to
+      // clean pathnames without adding a history entry.
+      if (legacyPage && normalizePath(window.location.pathname) !== '/activate') {
+        window.history.replaceState(null, '', pathForPage(legacyPage));
+      }
+      const pathname = normalizePath(window.location.pathname);
+      setRoutePath(pathname);
+      const page = resolvePageForPath(pathname, user?.role);
+      if (page) setActivePage(page);
+    };
+    syncRoute();
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('hashchange', syncRoute);
+    };
   }, [user?.role]);
 
   // A staff/member deep-linking to #/review lands on overview, not the
@@ -189,7 +206,7 @@ export function App() {
   useEffect(() => {
     if (user && activePage === 'review' && !canSeeFeatureReview(user.role)) {
       setActivePage('overview');
-      window.history.replaceState(null, '', hashForPage('overview'));
+      window.history.replaceState(null, '', pathForPage('overview')); setRoutePath(pathForPage('overview'));
     }
   }, [user, activePage]);
 
@@ -203,9 +220,25 @@ export function App() {
     return () => window.removeEventListener('projecterp:session', onSession);
   }, []);
 
+  const sessionExpiredRedirected = useRef(false);
+  useEffect(() => {
+    const onExpired = () => {
+      if (sessionExpiredRedirected.current) return;
+      sessionExpiredRedirected.current = true;
+      const returnTo = `${window.location.pathname}${window.location.search}`;
+      setUser(null);
+      setAccessToken(null);
+      setAuthError('Your session expired. Please sign in again.');
+      window.history.replaceState(null, '', loginPath(returnTo));
+      setRoutePath('/login');
+    };
+    window.addEventListener('projecterp:session-expired', onExpired);
+    return () => window.removeEventListener('projecterp:session-expired', onExpired);
+  }, []);
+
   useEffect(() => {
     let active = true;
-    if (['/', '/request-trial', '/activate', '/admin'].includes(window.location.pathname)) {
+    if (['/', '/request-trial', '/activate', '/admin'].includes(normalizePath(window.location.pathname)) || (!isProtectedPath(window.location.pathname) && normalizePath(window.location.pathname) !== '/login')) {
       setLoading(false);
       return () => {
         active = false;
@@ -239,6 +272,23 @@ export function App() {
       active = false;
     };
   }, []);
+
+  // Route guard (UX only; APIs enforce auth server-side).
+  useEffect(() => {
+    if (loading) return;
+    const pathname = normalizePath(window.location.pathname);
+    if (user && accessToken && pathname === '/login') {
+      const target = safeReturnTo(new URLSearchParams(window.location.search).get('returnTo'));
+      window.history.replaceState(null, '', target);
+      setRoutePath(normalizePath(target));
+      const page = resolvePageForPath(target, user.role);
+      if (page) setActivePage(page);
+    } else if ((!user || !accessToken) && isProtectedPath(pathname)) {
+      const target = loginPath(`${pathname}${window.location.search}`);
+      window.history.replaceState(null, '', target);
+      setRoutePath('/login');
+    }
+  }, [loading, user, accessToken, routePath]);
 
   const currentDashboard = dashboards[previewType];
   const reviewFeatures = useMemo(() => getReviewFeatures(previewType), [previewType]);
@@ -283,13 +333,33 @@ export function App() {
     };
 
     try {
-      const response = await apiFetchRaw('/api/v1/auth/login', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const result = await readResponse(response);
+      // Free-tier cold start: a 502/503/504 or network failure usually means
+      // Render is waking/redeploying, not bad credentials. Retry the same
+      // sign-in for up to ~75s; the button already shows the waking state.
+      // 401/429/captcha responses are never retried.
+      let result: AuthResponse | undefined;
+      const deadline = Date.now() + 75_000;
+      for (;;) {
+        try {
+          const response = await apiFetchRaw('/api/v1/auth/login', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          if ([502, 503, 504].includes(response.status) && Date.now() < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, 3_000));
+            continue;
+          }
+          result = await readResponse(response);
+          break;
+        } catch (error) {
+          const retryable = !(error instanceof LoginError) && Date.now() < deadline &&
+            /temporarily unavailable|failed to fetch|network/i.test(error instanceof Error ? error.message : '');
+          if (!retryable) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 3_000));
+        }
+      }
       if (!isBusinessType(result.user?.businessType) || typeof result.accessToken !== 'string') {
         throw new Error('The sign-in service returned an invalid session.');
       }
@@ -298,6 +368,12 @@ export function App() {
       setPreviewType(result.user.businessType);
       setCaptchaRequired(false);
       setCaptchaToken('');
+      sessionExpiredRedirected.current = false;
+      const target = safeReturnTo(new URLSearchParams(window.location.search).get('returnTo'));
+      window.history.replaceState(null, '', target);
+      setRoutePath(normalizePath(target));
+      const page = resolvePageForPath(target, result.user.role);
+      if (page) setActivePage(page);
     } catch (error) {
       if (error instanceof LoginError && error.captchaRequired) setCaptchaRequired(true);
       setCaptchaToken('');
@@ -308,19 +384,19 @@ export function App() {
 
   async function handleLogout(): Promise<void> {
     try {
-      const response = await apiFetchRaw('/api/v1/auth/logout', {
-        method: 'POST',
-        credentials: 'include',
-      });
-      if (!response.ok) throw new Error('Sign-out could not be confirmed by the server.');
+      await apiFetchRaw('/api/v1/auth/logout', { method: 'POST', credentials: 'include' });
+    } catch {
+      // Local session is cleared regardless; the refresh cookie is revoked
+      // server-side when reachable and expires on its own otherwise.
+    } finally {
       setUser(null);
       setAccessToken(null);
       setReview({});
       setReviewMessage('');
       setActivePage('overview');
-      window.history.replaceState(null, '', window.location.pathname);
-    } catch (error) {
-      setAuthError(error instanceof Error ? error.message : 'Sign-out failed.');
+      setBillingOpen(false);
+      window.history.replaceState(null, '', '/login');
+      setRoutePath('/login');
     }
   }
 
@@ -342,7 +418,7 @@ export function App() {
     }
   }
 
-  const route = window.location.pathname;
+  const route = routePath;
   if (route === '/') {
     return (
       <Suspense fallback={<LoadingScreen />}>
@@ -353,6 +429,18 @@ export function App() {
   if (route === '/request-trial') return <TrialRequestPage />;
   if (route === '/activate') return <ActivationPage />;
   if (route === '/admin') return <AdminPortal />;
+  if (!isPublicPath(route) && !isProtectedPath(route)) {
+    return (
+      <main className="portal-page">
+        <section className="portal-card">
+          <div className="portal-heading"><span className="portal-icon"><CircleHelp size={18} /></span><h1>Page not found</h1></div>
+          <p>That address does not exist in this workspace.</p>
+          <a className="portal-primary" href={user ? '/dashboard' : '/login'}>{user ? 'Go to dashboard' : 'Go to sign in'}</a>
+        </section>
+      </main>
+    );
+  }
+  if (isProtectedPath(route) && loading && !user) return <LoadingScreen />;
 
   // Show the sign-in form immediately: on the free tier the session-restore
   // request can wait for the sleeping API to wake, and a spinner-only screen
@@ -409,8 +497,10 @@ export function App() {
   function navigateTo(page: PageId): void {
     const target = page === 'review' && !canSeeFeatureReview(user?.role) ? 'overview' : page;
     setActivePage(target);
-    if (window.location.hash !== hashForPage(target)) {
-      window.location.hash = hashForPage(target);
+    const targetPath = pathForPage(target);
+    if (normalizePath(window.location.pathname) !== targetPath) {
+      window.history.pushState(null, '', targetPath);
+      setRoutePath(targetPath);
     }
     setMobileNavOpen(false);
     setCommandOpen(false);

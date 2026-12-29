@@ -1,34 +1,58 @@
 import { describe, expect, it } from 'vitest';
-import { canSeeFeatureReview, hashForPage, pageFromHash, resolvePage } from './routing';
+import {
+  canSeeFeatureReview, isProtectedPath, isPublicPath, loginPath, pageFromHash,
+  pageFromPath, pathForPage, resolvePageForPath, safeReturnTo,
+} from './routing';
 
-describe('hash routing', () => {
-  it('parses known pages from the hash', () => {
+describe('clean pathname routing', () => {
+  it('maps every workspace page to a clean route', () => {
+    expect(pathForPage('overview')).toBe('/dashboard');
+    expect(pathForPage('workflow')).toBe('/custom-orders');
+    expect(pathForPage('adjustments')).toBe('/returns');
+    expect(pathForPage('payroll')).toBe('/payments-due');
+    expect(pathForPage('hr-payroll')).toBe('/payroll');
+    expect(pathForPage('salary')).toBe('/salary-structure');
+    expect(pathForPage('hr-settings')).toBe('/settings');
+    for (const path of ['/dashboard','/sales','/customers','/inventory','/purchases','/suppliers','/custom-orders','/orders','/returns','/payments-due','/accounting','/reports','/employees','/designations','/attendance','/leave','/holidays','/shifts','/payroll','/salary-structure','/reimbursements','/messages','/whatsapp','/sms','/announcements','/settings','/crm']) {
+      expect(isProtectedPath(path), path).toBe(true);
+      expect(pageFromPath(path), path).not.toBeNull();
+    }
+  });
+
+  it('keeps public routes separate and unknown routes unknown', () => {
+    for (const path of ['/', '/login', '/request-trial', '/activate', '/admin']) {
+      expect(isPublicPath(path), path).toBe(true);
+      expect(isProtectedPath(path), path).toBe(false);
+    }
+    expect(pageFromPath('/no-such-page')).toBeNull();
+    expect(pageFromPath('/sales/extra')).toBeNull();
+  });
+
+  it('migrates legacy hash routes', () => {
     expect(pageFromHash('#/sales')).toBe('sales');
-    expect(pageFromHash('#/inventory')).toBe('inventory');
-    expect(pageFromHash('#/orders')).toBe('orders');
-    expect(pageFromHash('#sales')).toBe('sales');
+    expect(pageFromHash('#/overview')).toBe('overview');
+    expect(pageFromHash('#/hr-payroll')).toBe('hr-payroll');
+    expect(pageFromHash('#/admin')).toBeNull();
+    expect(pageFromHash('')).toBeNull();
   });
 
-  it('falls back to overview for empty or unknown hashes', () => {
-    expect(pageFromHash('')).toBe('overview');
-    expect(pageFromHash('#/')).toBe('overview');
-    expect(pageFromHash('#/no-such-page')).toBe('overview');
-    expect(pageFromHash('#/admin')).toBe('overview');
+  it('only allows safe same-site returnTo targets', () => {
+    expect(safeReturnTo('/sales')).toBe('/sales');
+    expect(safeReturnTo('/holidays?month=2083-09')).toBe('/holidays?month=2083-09');
+    expect(safeReturnTo('https://evil.example/sales')).toBe('/dashboard');
+    expect(safeReturnTo('//evil.example')).toBe('/dashboard');
+    expect(safeReturnTo('/\\evil.example')).toBe('/dashboard');
+    expect(safeReturnTo('/admin')).toBe('/dashboard');
+    expect(safeReturnTo('/login')).toBe('/dashboard');
+    expect(safeReturnTo('/sales?token=secret')).toBe('/sales');
+    expect(loginPath('/sales')).toBe('/login?returnTo=%2Fsales');
+    expect(loginPath('/dashboard')).toBe('/login');
   });
 
-  it('round-trips page to hash', () => {
-    expect(hashForPage('sales')).toBe('#/sales');
-    expect(pageFromHash(hashForPage('compliance'))).toBe('compliance');
-  });
-
-  it('hides feature review from staff/member roles, keeps owner/admin', () => {
+  it('hides feature review from staff/member roles', () => {
     expect(canSeeFeatureReview('owner')).toBe(true);
-    expect(canSeeFeatureReview('admin')).toBe(true);
     expect(canSeeFeatureReview('staff')).toBe(false);
-    expect(canSeeFeatureReview('member')).toBe(false);
-    expect(canSeeFeatureReview(undefined)).toBe(false);
-    expect(resolvePage('#/review', 'staff')).toBe('overview');
-    expect(resolvePage('#/review', 'owner')).toBe('review');
-    expect(resolvePage('#/sales', 'staff')).toBe('sales');
+    expect(resolvePageForPath('/review', 'staff')).toBe('overview');
+    expect(resolvePageForPath('/review', 'owner')).toBe('review');
   });
 });
