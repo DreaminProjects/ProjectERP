@@ -28,6 +28,9 @@ describe('CRM pipeline', () => {
     expect(screen.getByText('Open leads')).toBeTruthy();
     expect(screen.getByText('Ram Sharma')).toBeTruthy();
     expect(screen.queryByText(/Coming soon/)).toBeNull();
+    expect(screen.getByRole('button', { name: /WhatsApp lead links/ })).toBeTruthy();
+    expect(document.getElementById('whatsapp-lead-links')).toBeTruthy();
+    expect(document.querySelectorAll('.crm-kpi-icon')).toHaveLength(6);
     fireEvent.click(screen.getByText('Ram Sharma'));
     expect(await screen.findByText('Timeline')).toBeTruthy();
     expect(screen.getByText('Called Ram')).toBeTruthy();

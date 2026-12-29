@@ -92,3 +92,5 @@ strong, .record-primary { color: var(--hrms-text); font-variant-numeric: tabular
     gap: 10px; align-items: start; }
   .transaction-table-head { display: grid; grid-template-columns: minmax(220px,2.2fr) 90px 120px 150px 110px 40px; gap: 10px; }
 }
+
+.sidebar .nav-item span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

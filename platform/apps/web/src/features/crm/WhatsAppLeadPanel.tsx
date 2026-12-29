@@ -61,7 +61,7 @@ export function WhatsAppLeadPanel({ accessToken, businessName, onAddLead }: {
     w.document.write(`<title>${businessName ?? 'WhatsApp us'}</title><body style="font-family:Arial;text-align:center;padding:40px"><h1>${businessName ?? 'WhatsApp us'}</h1><p>Scan to ask on WhatsApp</p><img src="${qr[c.id]}" width="420"><h2>${c.product || c.name}</h2><p>${c.code}</p><script>print()</script></body>`);
     w.document.close();
   }
-  return <section className="panel whatsapp-leads" aria-label="WhatsApp lead links">
+  return <section id="whatsapp-lead-links" className="panel whatsapp-leads" aria-label="WhatsApp lead links">
     <header><h2><MessageCircle size={19} /> WhatsApp lead links & QR</h2>
       <span className="manual-badge">Manual capture — no auto leads</span></header>
     <p>Share the link or QR. When a customer messages you, tap <strong>Add lead from WhatsApp</strong> and enter their name/phone. No WhatsApp Cloud API, webhook or fake analytics.</p>

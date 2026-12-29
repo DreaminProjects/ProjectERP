@@ -52,6 +52,7 @@ export function CrmPage({ accessToken, businessName, onNavigate }: {
     } catch (cause) { setError(errorMessage(cause, 'CRM pipeline could not be loaded.')); }
   }
   useEffect(() => { void load(); }, [accessToken]);
+  useEffect(() => { if (data && window.location.hash === '#whatsapp-lead-links') document.getElementById('whatsapp-lead-links')?.scrollIntoView({ block: 'start' }); }, [data]);
 
   async function request(path: string, method: string, body: unknown, message: string) {
     setBusy(true);
@@ -122,6 +123,7 @@ export function CrmPage({ accessToken, businessName, onNavigate }: {
           <button type="button" className={view === 'kanban' ? 'active' : ''} onClick={() => setView('kanban')}><LayoutGrid size={15} /> Kanban</button>
           <button type="button" className={view === 'list' ? 'active' : ''} onClick={() => setView('list')}><List size={15} /> List</button>
         </div>
+        <button type="button" className="secondary-action" onClick={() => document.getElementById('whatsapp-lead-links')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}><MessageCircle size={16} /> WhatsApp lead links</button>
         <button type="button" className="primary-action" onClick={() => setEditing('new')}><Plus size={16} /> Add lead</button>
       </div>
     </header>
