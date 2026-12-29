@@ -23,16 +23,29 @@ class DatabaseHealthService {
     this.pool = createPool('smart-business-inventory');
   }
 
+  private readyUntil = 0;
+  private inFlight: Promise<void> | null = null;
+
   async check(): Promise<void> {
+    // Cache + single-flight: gateway/supervisor/frontend readiness probes
+    // must not queue a SELECT 1 behind business queries on a 2-client pool.
+    if (Date.now() < this.readyUntil) return;
+    if (this.inFlight) return this.inFlight;
+    this.inFlight = (async () => {
     try {
-      await this.pool.query('SELECT 1');
+      await this.pool.query({ text: 'SELECT 1', query_timeout: 3500 } as never);
+      this.readyUntil = Date.now() + 5000;
     } catch (error) {
       this.logger.error(
         'Database readiness check failed',
         error instanceof Error ? error.stack : String(error),
       );
       throw error;
+    } finally {
+      this.inFlight = null;
     }
+    })();
+    return this.inFlight;
   }
 
   async onApplicationShutdown(): Promise<void> {

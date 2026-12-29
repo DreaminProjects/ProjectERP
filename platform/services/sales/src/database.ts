@@ -13,12 +13,33 @@ export function pgSslConfig(env: NodeJS.ProcessEnv = process.env): PoolConfig['s
   return undefined;
 }
 
+let sharedPool: Pool | undefined;
+
+/**
+ * One pool per process. Health + controllers each used to create their own
+ * pool (max 3 each), multiplying Neon connections and queueing readiness
+ * SELECT 1 behind business queries until the gateway timed out at 5s.
+ */
 export function createPool(applicationName: string): Pool {
-  return new Pool({
+  if (sharedPool) return sharedPool;
+  const pool = new Pool({
     ssl: pgSslConfig(),
-    max: Number(process.env.PGPOOL_MAX ?? 10),
-    connectionTimeoutMillis: 10000,
-    idleTimeoutMillis: 30000,
+    max: Math.max(1, Math.min(Number(process.env.PGPOOL_MAX ?? 2), 5)),
+    // Neon compute scales to zero: first connect after idle can take >10s.
+    connectionTimeoutMillis: 15000,
+    idleTimeoutMillis: 60000,
+    keepAlive: true,
+    query_timeout: 30000,
+    statement_timeout: 30000,
     application_name: applicationName,
   });
+  // An idle client dropped by Neon emits 'error' on the pool; without a
+  // listener Node crashes the whole service and supervisor restart leaves
+  // a multi-second unavailable window.
+  pool.on('error', (error) => {
+    console.error('[sales-database] idle pool client error (pool will reconnect):', error.message);
+  });
+  pool.once('end', () => { if (sharedPool === pool) sharedPool = undefined; });
+  sharedPool = pool;
+  return pool;
 }

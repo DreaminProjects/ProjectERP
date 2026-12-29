@@ -1,7 +1,7 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PaymentsPage } from './PaymentsPage';
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/payments'); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); window.history.replaceState(null, '', '/payments'); });
 const response = (body: unknown) => ({ ok: true, status: 200, json: async () => body } as Response);
 const payload = {
   dues: [
@@ -38,5 +38,20 @@ describe('segmented payments', () => {
     expect(await screen.findByText('Create salary due')).toBeTruthy();
     expect(screen.getByText('Give employee advance')).toBeTruthy();
     expect(screen.queryByText('Cash In / Out')).toBeNull();
+  });
+  it('auto-retries with countdown when service is temporarily unavailable', async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) return { ok: false, status: 503, json: async () => ({ error: 'Upstream service unavailable' }) } as Response;
+      return response(payload);
+    }));
+    render(<PaymentsPage accessToken="t" businessName="Daunne Furniture" />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByText(/Retrying automatically in 2s/)).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(screen.getByText('Receivable (Customers)')).toBeTruthy();
+    expect(calls).toBe(2);
   });
 });

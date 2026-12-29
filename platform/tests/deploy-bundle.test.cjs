@@ -16,7 +16,7 @@ test('supervisor: per-service database + internal ports, gateway on $PORT', () =
     assert.equal(child.PORT, String(service.port));
     // Internal services must never win Render's public port scan.
     assert.equal(child.HOST, '127.0.0.1');
-    assert.equal(child.PGPOOL_MAX, '3');
+    assert.equal(child.PGPOOL_MAX, '2');
   }
   assert.equal(supervisor.databaseFor({ name: 'auth', database: 'auth' }, { AUTH_PGDATABASE: 'auth_prod' }), 'auth_prod');
   const gateway = supervisor.gatewayEnv(env);
@@ -25,7 +25,7 @@ test('supervisor: per-service database + internal ports, gateway on $PORT', () =
   assert.equal(gateway.INVENTORY_SERVICE_URL, 'http://127.0.0.1:3002');
 });
 
-test('supervisor: missing env reported by name only; backoff caps at 30s', () => {
+test('supervisor: missing env reported by name only; backoff caps at 10s', () => {
   assert.deepEqual(supervisor.missingEnv({}), [
     'PGHOST', 'PGUSER', 'PGPASSWORD', 'AUTH_JWT_PRIVATE_KEY', 'GATEWAY_JWT_PUBLIC_KEY',
   ]);
@@ -35,7 +35,7 @@ test('supervisor: missing env reported by name only; backoff caps at 30s', () =>
   }), []);
   assert.equal(supervisor.backoffDelay(0), 1000);
   assert.equal(supervisor.backoffDelay(3), 8000);
-  assert.equal(supervisor.backoffDelay(20), 30000);
+  assert.equal(supervisor.backoffDelay(20), 10000);
 });
 
 test('JWT keys load from base64 or PEM env (auth + gateway helpers)', () => {
@@ -110,4 +110,22 @@ test('supervisor: downstream not-ready is non-fatal; notifications pool is @Opti
   assert.match(supervisor, /not ready yet, continuing/);
   const notifications = fs.readFileSync(path.join(__dirname, '..', 'services', 'inventory', 'src', 'notifications.controller.ts'), 'utf8');
   assert.match(notifications, /constructor\(@Optional\(\) pool\?: Pool\)/);
+});
+
+test('supervisor: heap caps + inventory/auth start first (512MB stability)', () => {
+  assert.deepEqual(supervisor.SERVICES.map((s) => s.name), ['inventory', 'auth', 'catalog', 'sales']);
+  const totalHeap = Object.values(supervisor.HEAP_MB).reduce((a, b) => a + b, 0);
+  assert.ok(totalHeap <= 288, `total heap cap ${totalHeap}MB`);
+  assert.match(supervisor.nodeArgsFor('inventory')[0], /--max-old-space-size=80/);
+});
+
+test('database pools: singleton per process with idle-error handler', () => {
+  for (const svc of ['catalog', 'inventory', 'sales']) {
+    const { createPool } = require(`../services/${svc}/dist/database.js`);
+    const a = createPool(`smart-business-${svc}`);
+    const b = createPool(`smart-business-${svc}-again`);
+    assert.equal(a, b, `${svc} pool must be shared`);
+    assert.ok(a.listenerCount('error') >= 1, `${svc} pool needs idle-error handler`);
+    assert.equal(a.options.max <= 5, true);
+  }
 });

@@ -24,12 +24,23 @@ const path = require('node:path');
 
 const APP_ROOT = process.env.APP_ROOT || path.resolve(__dirname, '..', '..');
 
+// Start order matters on 512 MB: inventory (Payments/Sales data) and auth
+// (sign-in/session) first, staggered below, so boot CPU/memory spikes do not
+// take every service down together (2026-12-29 Payments outage).
 const SERVICES = [
-  { name: 'catalog', port: 3001, database: 'catalog', migrate: true },
   { name: 'inventory', port: 3002, database: 'inventory', migrate: true },
-  { name: 'sales', port: 3003, database: 'sales', migrate: false },
   { name: 'auth', port: 3004, database: 'auth', migrate: true },
+  { name: 'catalog', port: 3001, database: 'catalog', migrate: true },
+  { name: 'sales', port: 3003, database: 'sales', migrate: false },
 ];
+
+// Five Nest processes idle at ~100 MB RSS each locally; uncapped V8 heaps let
+// GC lag until the 512 MB cgroup kills a child. Caps keep total old-space
+// <= 288 MB and force earlier collection. Inventory carries the most routes.
+const HEAP_MB = { gateway: 48, inventory: 80, auth: 64, catalog: 48, sales: 48 };
+function nodeArgsFor(name) {
+  return [`--max-old-space-size=${HEAP_MB[name] ?? 48}`, '--max-semi-space-size=2', '--optimize-for-size'];
+}
 
 function databaseFor(service, env) {
   return env[`${service.name.toUpperCase()}_PGDATABASE`] || service.database;
@@ -47,7 +58,7 @@ function childEnv(service, env) {
     HOST: '127.0.0.1',
     PGDATABASE: databaseFor(service, env),
     // Small pools: 5 processes on a 512 MB free instance + Neon compute.
-    PGPOOL_MAX: env.PGPOOL_MAX || '3',
+    PGPOOL_MAX: env.PGPOOL_MAX || '2',
     CATALOG_SERVICE_URL: env.CATALOG_SERVICE_URL || 'http://127.0.0.1:3001',
   };
 }
@@ -81,7 +92,7 @@ function missingEnv(env) {
 }
 
 function backoffDelay(attempt) {
-  return Math.min(1000 * 2 ** attempt, 30000);
+  return Math.min(1000 * 2 ** attempt, 10000);
 }
 
 function serviceEntry(service) {
@@ -96,7 +107,7 @@ function log(name, chunk) {
 
 function runOnce(name, entry, env) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [entry], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [...nodeArgsFor(name.split('-')[0]), entry], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     child.stdout.on('data', (c) => log(name, c));
     child.stderr.on('data', (c) => log(name, c));
     child.on('error', () => resolve(1));
@@ -141,7 +152,7 @@ function supervise(name, entry, env) {
   let startedAt = Date.now();
   const start = () => {
     startedAt = Date.now();
-    const child = spawn(process.execPath, [entry], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [...nodeArgsFor(name), entry], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     children.set(name, child);
     child.stdout.on('data', (c) => log(name, c));
     child.stderr.on('data', (c) => log(name, c));
@@ -189,6 +200,13 @@ async function main() {
   await runMigrations(process.env);
   for (const service of SERVICES) {
     supervise(service.name, serviceEntry(service), childEnv(service, process.env));
+    // Stagger: wait until this child answers /health/live before starting the
+    // next, instead of five Nest boots competing for one small CPU.
+    try {
+      await waitReady(service.name, `http://127.0.0.1:${service.port}/health/live`, 30000);
+    } catch (error) {
+      console.error(`[supervisor] ${service.name} not live yet, continuing: ${error instanceof Error ? error.message : error}`);
+    }
   }
   for (const service of SERVICES) {
     try {
@@ -214,4 +232,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { SERVICES, childEnv, gatewayEnv, missingEnv, backoffDelay, databaseFor };
+module.exports = { SERVICES, HEAP_MB, nodeArgsFor, childEnv, gatewayEnv, missingEnv, backoffDelay, databaseFor };

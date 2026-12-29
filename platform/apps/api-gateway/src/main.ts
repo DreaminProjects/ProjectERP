@@ -148,6 +148,10 @@ async function bootstrap(): Promise<void> {
       createProxyMiddleware({
         target,
         changeOrigin: true,
+        // Bounded upstream wait: a hung downstream must surface as a
+        // retryable 503, not an endless spinner (Payments, 2026-12-29).
+        timeout: 30000,
+        proxyTimeout: 30000,
         pathRewrite: (path) => rewriteServicePath(service, path),
         on: {
           proxyRes: (proxyResponse, request) => {
