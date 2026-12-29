@@ -116,6 +116,23 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  // SSE notifications stream: no proxy timeout, or the 30s bound below cuts
+  // every stream and browsers reconnect in a churn loop. Registered before
+  // the generic inventory proxy so it wins for this exact path.
+  const inventoryTarget = process.env.INVENTORY_SERVICE_URL;
+  if (inventoryTarget) {
+    server.use('/api/v1/inventory/notifications/stream', (request: Request, response: Response, next: NextFunction) => {
+      void authenticate(request, response, next, 'inventory');
+    });
+    server.use('/api/v1/inventory/notifications/stream', createProxyMiddleware({
+      target: inventoryTarget,
+      changeOrigin: true,
+      timeout: 0,
+      proxyTimeout: 0,
+      pathRewrite: () => '/inventory/notifications/stream',
+    }));
+  }
+
   for (const [service, environmentVariable] of Object.entries({
     auth: 'AUTH_SERVICE_URL',
     catalog: 'CATALOG_SERVICE_URL',

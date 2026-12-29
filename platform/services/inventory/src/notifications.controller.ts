@@ -155,8 +155,10 @@ export class NotificationsController {
     let since = new Date();
     let closed = false;
     response.on('close', () => { closed = true; });
+    let ticking = false;
     const tick = async () => {
-      if (closed) return;
+      if (closed || ticking) return;
+      ticking = true;
       try {
         const rows = await this.pool.query(
           `SELECT n.id, n.type, n.title, n.body, n.link, n.actor_id, n.created_at, false AS read
@@ -171,8 +173,11 @@ export class NotificationsController {
           response.write(`event: notification\ndata: ${JSON.stringify(row)}\n\n`);
         }
       } catch { /* next tick retries; client also polls as fallback */ }
+      finally { ticking = false; }
     };
-    const poll = setInterval(() => void tick(), 3000);
+    // 10s, not 3s: every open tab polls the shared 2-client pool; 3s ticks
+    // starved Payments/overview queries (2026-12-29 unavailable errors).
+    const poll = setInterval(() => void tick(), 10000);
     const heartbeat = setInterval(() => { if (!closed) response.write(': heartbeat\n\n'); }, 25000);
     response.on('close', () => { clearInterval(poll); clearInterval(heartbeat); });
     void userId;

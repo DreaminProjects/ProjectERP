@@ -128,7 +128,13 @@ async function runMigrations(env) {
       if (attempt > 0) await new Promise((r) => setTimeout(r, backoffDelay(attempt - 1)));
       code = await runOnce(`${service.name}-migrate`, entry, migrateEnv);
     }
-    if (code !== 0) throw new Error(`${service.name} migrations failed (exit ${code})`);
+    if (code !== 0) {
+      // Non-fatal: exiting here crash-loops the whole container on Render
+      // (Exited with status 1, 2026-12-29 23:58) and takes login/Payments
+      // down with it. Start services anyway; /health/ready stays honest
+      // and the failure is loud in logs for follow-up.
+      console.error(`[supervisor] ${service.name} migrations FAILED (exit ${code}); starting services anyway`);
+    }
   }
 }
 
@@ -190,12 +196,24 @@ async function main() {
     console.error(`[supervisor] Missing required environment variables: ${missing.join(', ')} (see docs/DEPLOY.md)`);
     process.exit(1);
   }
+  process.on('unhandledRejection', (reason) => {
+    console.error('[supervisor] unhandled rejection (continuing):', reason instanceof Error ? reason.stack : reason);
+  });
+  process.on('uncaughtException', (error) => {
+    console.error('[supervisor] uncaught exception (continuing):', error.stack);
+  });
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
 
   const gatewayPort = process.env.PORT || 10000;
   supervise('gateway', path.join(APP_ROOT, 'apps', 'api-gateway', 'dist', 'main.js'), gatewayEnv(process.env));
-  await waitReady('gateway', `http://127.0.0.1:${gatewayPort}/health/live`);
+  try {
+    await waitReady('gateway', `http://127.0.0.1:${gatewayPort}/health/live`);
+  } catch (error) {
+    // supervise() keeps restarting the gateway; a fatal exit here only
+    // makes Render restart the whole container and flap every service.
+    console.error(`[supervisor] gateway not live yet, continuing: ${error instanceof Error ? error.message : error}`);
+  }
   console.info(`[supervisor] gateway live on port ${gatewayPort}; starting services`);
   await runMigrations(process.env);
   for (const service of SERVICES) {
