@@ -80,3 +80,17 @@
 
 .crm-kpi{min-height:150px}.crm-kpi-icon{width:44px;height:44px;border-radius:14px}.crm-kpi strong{font-size:24px}.whatsapp-leads{scroll-margin-top:88px}
 .whatsapp-grid>button{align-self:end;min-height:44px}
+
+/* Compact WhatsApp lead panel */
+.whatsapp-leads{padding:18px}.whatsapp-purpose{max-width:920px;margin:8px 0 14px;color:#475569;line-height:1.5}
+.whatsapp-phone-row{display:grid;grid-template-columns:minmax(240px,420px) auto;gap:10px;align-items:end;margin:0 0 14px}
+.whatsapp-phone-row label{display:grid;gap:6px;font-weight:650}.whatsapp-phone-row input{height:44px;padding:0 12px;border:1px solid #cbd5e1;border-radius:10px}
+.whatsapp-phone-row .secondary-action{width:auto;min-height:44px;padding:0 18px;white-space:nowrap;justify-self:start}
+.whatsapp-leads .whatsapp-grid{grid-template-columns:1.35fr 1fr 1fr 1fr;align-items:end;margin:0}
+.whatsapp-leads .whatsapp-grid label{min-width:0}.whatsapp-leads .whatsapp-grid input,.whatsapp-leads .whatsapp-grid textarea{width:100%;box-sizing:border-box}
+.whatsapp-leads .whatsapp-grid textarea{min-height:64px;resize:vertical}.whatsapp-leads .whatsapp-grid small{font-weight:500;color:#64748b}
+.whatsapp-leads .whatsapp-grid .primary-action{width:100%;min-height:44px;align-self:end;justify-content:center}
+.whatsapp-saved-head{display:flex;justify-content:space-between;align-items:center;margin:18px 0 10px}.whatsapp-saved-head h3{margin:0;font-size:15px}.whatsapp-saved-head span{color:#64748b;font-size:13px}
+.whatsapp-empty{margin:0;padding:14px;border:1px dashed #cbd5e1;border-radius:12px;color:#64748b;background:#f8fafc}
+@media(max-width:900px){.whatsapp-leads .whatsapp-grid{grid-template-columns:1fr 1fr}.whatsapp-leads .whatsapp-grid .wide{grid-column:span 1}}
+@media(max-width:560px){.whatsapp-phone-row{grid-template-columns:1fr}.whatsapp-phone-row .secondary-action{width:100%}.whatsapp-leads .whatsapp-grid{grid-template-columns:1fr}.whatsapp-leads header{align-items:flex-start;flex-direction:column}}

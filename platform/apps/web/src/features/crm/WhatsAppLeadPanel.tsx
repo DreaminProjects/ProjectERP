@@ -13,6 +13,7 @@ export function normalizeWhatsAppPhone(value: string) {
 }
 export const whatsAppLink = (phone: string, message: string, code: string) =>
   `https://wa.me/${normalizeWhatsAppPhone(phone)}?text=${encodeURIComponent(`${message.trim()} [${code}]`)}`;
+const channelLabels: Record<string,string> = { facebook:'Facebook', instagram:'Instagram', tiktok:'TikTok', shop:'Shop QR', website:'Website', other:'Other' };
 const templates = {
   roman_nepali: (p: string) => `Namaste, malai ${p || 'product'} ko price ra details chahiyo.`,
   english: (p: string) => `Hello, please share the price and details for ${p || 'this product'}.`,
@@ -64,33 +65,35 @@ export function WhatsAppLeadPanel({ accessToken, businessName, onAddLead }: {
   return <section id="whatsapp-lead-links" className="panel whatsapp-leads" aria-label="WhatsApp lead links">
     <header><h2><MessageCircle size={19} /> WhatsApp lead links & QR</h2>
       <span className="manual-badge">Manual capture — no auto leads</span></header>
-    <p>Share the link or QR. When a customer messages you, tap <strong>Add lead from WhatsApp</strong> and enter their name/phone. No WhatsApp Cloud API, webhook or fake analytics.</p>
-    <div className="whatsapp-grid">
+    <p className="whatsapp-purpose">Create a shareable WhatsApp link or QR for Facebook, Instagram or your shop. Customers tap it and message you with the product already written; then tap <strong>Add lead from WhatsApp</strong> to save them in CRM.</p>
+    <div className="whatsapp-phone-row">
       <label>Shop WhatsApp number<input value={shopPhone} onChange={(e) => setShopPhone(e.target.value)} placeholder="e.g. 9812345678" /></label>
       <button type="button" className="secondary-action" onClick={() => void savePhone()}>Save number</button>
     </div>
     <form className="whatsapp-grid" onSubmit={create}>
       <label>Campaign name<input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Facebook Sofa Offer" /></label>
       <label>Channel<CustomSelect value={form.channel} onChange={(e) => setForm({ ...form, channel: e.target.value })}>
-        {['facebook', 'instagram', 'tiktok', 'shop', 'website', 'other'].map((x) => <option key={x} value={x}>{x}</option>)}</CustomSelect></label>
+        {Object.entries(channelLabels).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</CustomSelect></label>
       <label>Product<input value={form.product} onChange={(e) => setForm({ ...form, product: e.target.value, message: templates[form.language as keyof typeof templates](e.target.value) })} placeholder="e.g. Sofa" /></label>
       <label>Language<CustomSelect value={form.language} onChange={(e) => setForm({ ...form, language: e.target.value, message: templates[e.target.value as keyof typeof templates](form.product) })}>
         <option value="roman_nepali">Roman Nepali</option><option value="english">English</option></CustomSelect></label>
-      <label className="wide">Customer message<textarea value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} /></label>
+      <label className="wide">Customer message <small>Prefilled when customer opens WhatsApp</small><textarea value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} /></label>
       <button className="primary-action"><Plus size={16} /> Save campaign</button>
     </form>
+    <div className="whatsapp-saved-head"><h3>Saved campaigns</h3><span>{campaigns.length} saved</span></div>
+    {campaigns.length===0 && <p className="whatsapp-empty">No campaign yet. Save one above to get its link and QR.</p>}
     <div className="whatsapp-campaigns">{campaigns.map((c) => {
       const link = shopPhone ? whatsAppLink(shopPhone, c.message, c.code) : '';
       return <article key={c.id} className={c.archived ? 'archived' : ''}>
         {qr[c.id] && <img src={qr[c.id]} alt={`QR for ${c.code}`} />}
-        <div><strong>{c.name}</strong><small>{c.code} · {c.channel} · {c.product || 'General'}{c.archived ? ' · Archived' : ''}</small>
+        <div><strong>{c.name}</strong><small>{c.code} · {channelLabels[c.channel] ?? c.channel} · {c.product || 'General'}{c.archived ? ' · Archived' : ''}</small>
           <code>{link || 'Save shop number first'}</code>
           <div className="whatsapp-actions">
             <button type="button" disabled={!link} onClick={() => { void navigator.clipboard.writeText(link); showToast('success', 'WhatsApp link copied.'); }}><Copy size={14} /> Copy link</button>
             <a href={link || '#'} target="_blank" rel="noreferrer">Test</a>
             {qr[c.id] && <a href={qr[c.id]} download={`${c.code}.png`}><Download size={14} /> QR PNG</a>}
             <button type="button" disabled={!qr[c.id]} onClick={() => poster(c)}><Printer size={14} /> Print poster</button>
-            <button type="button" onClick={() => onAddLead({ source: 'whatsapp', product_interest: c.product, notes: `WhatsApp campaign ${c.code} (${c.channel})` })}>Add lead from WhatsApp</button>
+            <button type="button" onClick={() => onAddLead({ source: 'whatsapp', product_interest: c.product, notes: `WhatsApp campaign ${c.code} (${channelLabels[c.channel] ?? c.channel})` })}>Add lead from WhatsApp</button>
             <button type="button" onClick={() => void archive(c)}><Archive size={14} /> {c.archived ? 'Restore' : 'Archive'}</button>
           </div></div>
       </article>;
