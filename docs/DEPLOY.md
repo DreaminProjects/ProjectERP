@@ -194,3 +194,25 @@ password ≥12 chars with upper/lower/number/symbol). Same pattern with
 - **Rollback**: Render → service → Deploys → previous deploy → Rollback.
   Vercel → Deployments → previous → Promote. Database migrations are
   forward-only; take a Neon branch/snapshot before risky changes.
+
+### Reset the platform-admin password
+
+Forgot the `/admin` password? Two routes:
+
+1. **Email link** — works only when `RESEND_API_KEY` and `EMAIL_FROM` are
+   set in the Render environment. Use "Forgot password?" on `/admin`; the
+   response is generic either way, and the link expires in 1 hour.
+2. **Local reset script** (works today, no email needed). From your own
+   computer, with the Neon `auth` database values from the Neon console
+   (never paste the password into chat):
+
+```bash
+cd ProjectERP/platform && npm ci && npm run build --workspace @smart-business/auth-service
+PGHOST=<neon-host> PGUSER=<neon-user> PGPASSWORD=<neon-password> \
+PGDATABASE=auth PGSSLMODE=require \
+node services/auth/dist/reset-platform-admin.js
+```
+
+Answer the prompts: admin email, then the new password (masked, minimum
+12 characters with upper, lower, number, and symbol). All existing admin
+sessions are revoked; sign in at `/admin` with the new password.

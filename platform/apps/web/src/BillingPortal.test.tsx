@@ -123,3 +123,20 @@ describe('trial form hints, inline errors and toasts', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('platform admin forgot password', () => {
+  it('shows forgot link and a generic reset message', async () => {
+    const { AdminPortal } = await import('./BillingPortal');
+    const fetchMock = vi.fn((url: string) => {
+      if (url.endsWith('/admin/refresh')) return Promise.resolve(response({}, 401));
+      if (url.endsWith('/admin/forgot-password')) return Promise.resolve(response({ message: 'generic' }, 202));
+      return Promise.resolve(response([]));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<AdminPortal />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Forgot password?' }));
+    fireEvent.change(screen.getByLabelText(/^Email address/), { target: { value: 'admin@business.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Email me a reset link' }));
+    expect(await screen.findByText(/If that email is a platform administrator/)).toBeInTheDocument();
+  });
+});

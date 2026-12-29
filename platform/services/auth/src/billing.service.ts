@@ -166,6 +166,69 @@ export class BillingService {
     };
   }
 
+
+  // Generic response always: never reveal whether the email is an admin.
+  // A reset email is sent only when RESEND_API_KEY + EMAIL_FROM are set;
+  // otherwise recovery is the local reset script (docs/DEPLOY.md).
+  async requestAdminPasswordReset(email: string): Promise<void> {
+    const apiKey = process.env.RESEND_API_KEY;
+    const from = process.env.EMAIL_FROM;
+    if (!apiKey || !from) return;
+    const result = await this.database.pool.query<{ id: string; email: string }>(
+      `SELECT id, email FROM platform_admins WHERE email = $1 AND status = 'active'`,
+      [email.trim().toLowerCase()],
+    );
+    const admin = result.rows[0];
+    if (!admin) return;
+    const token = randomBytes(32).toString('base64url');
+    await this.database.pool.query(
+      `INSERT INTO platform_admin_password_resets (id, admin_id, token_hash, expires_at)
+       VALUES ($1, $2, $3, $4)`,
+      [randomUUID(), admin.id, hashToken(token), new Date(Date.now() + 60 * 60 * 1000)],
+    );
+    const appUrl = (process.env.APP_URL ?? 'https://projecterp-web.vercel.app').replace(/\/$/, '');
+    const link = `${appUrl}/admin?reset=${token}`;
+    await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        from,
+        to: [admin.email],
+        subject: 'Reset your Softvisory platform administrator password',
+        text: `Use this link within 1 hour to set a new administrator password:\n${link}\n\nIf you did not request this, ignore this email.`,
+      }),
+    }).catch(() => undefined);
+  }
+
+  async resetAdminPassword(token: string, newPassword: string): Promise<void> {
+    const passwordHash = await argon2.hash(newPassword, {
+      type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1,
+    });
+    const client = await this.database.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const found = await client.query<{ id: string; admin_id: string }>(
+        `SELECT id, admin_id FROM platform_admin_password_resets
+         WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now() FOR UPDATE`,
+        [hashToken(token)],
+      );
+      const reset = found.rows[0];
+      if (!reset) throw new BadRequestException('This reset link is invalid or has expired. Request a new one.');
+      await client.query('UPDATE platform_admin_password_resets SET used_at = now() WHERE id = $1', [reset.id]);
+      await client.query('UPDATE platform_admins SET password_hash = $2 WHERE id = $1', [reset.admin_id, passwordHash]);
+      await client.query(
+        `UPDATE platform_admin_sessions SET revoked_at = COALESCE(revoked_at, now()) WHERE admin_id = $1`,
+        [reset.admin_id],
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async refreshPlatformAdmin(refreshToken: string): Promise<{
     accessToken: string;
     refreshToken: string;
