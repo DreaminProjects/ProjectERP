@@ -633,10 +633,11 @@ export function App() {
               aria-label="Quick search"
             >
               <Search size={14} />
-              <span>Search customers, products, pages…</span>
+              <span>Search customers, suppliers, invoices, payments...</span>
               <kbd>⌘K</kbd>
             </button>
             <div className="topbar-date" aria-label="Today">
+              <CalendarDays size={16} aria-hidden="true" />
               {new Intl.DateTimeFormat('en-NP', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kathmandu' }).format(new Date())}
             </div>
             <NotificationsBell accessToken={accessToken} currentUserId={user.id} />
