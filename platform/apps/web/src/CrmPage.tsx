@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarClock, LayoutGrid, List, MessageCircle, Phone, Plus, Search, X } from 'lucide-react';
+import { Building2, CalendarClock, LayoutGrid, List, Mail, MapPin, MessageCircle, Package, Phone, Plus, Search, Target, UserRound, Wallet, X } from 'lucide-react';
 import { apiFetch, errorMessage } from './api-client';
-import { CustomSelect } from './controls';
+import { CustomSelect, DateTimeField } from './controls';
+import { ModalSection, ModalShell } from './modal';
 import { EmptyState, ErrorState, showToast } from './ui-states';
 
 export const CRM_STAGES = [
@@ -179,17 +180,17 @@ export function CrmPage({ accessToken, onNavigate }: {
     </>}
     {editing && <LeadModal lead={editing === 'new' ? null : editing} employees={data?.employees ?? []}
       busy={busy} onClose={() => setEditing(null)} onSubmit={saveLead} />}
-    {duplicates && <div className="crm-modal-backdrop"><div className="panel crm-modal" role="dialog" aria-modal="true" aria-label="Possible duplicate lead">
-      <h2>Possible duplicate</h2>
-      <p>Same phone/email already exists:</p>
-      <ul>{duplicates.map((d) => <li key={`${d.kind}-${d.id}`}>{label(d.kind)}: {d.name} · {d.phone || d.email}</li>)}</ul>
-      <div className="crm-actions">
+    {duplicates && <ModalShell title="Possible duplicate" size="sm" busy={busy}
+      subtitle="Same phone or email already exists." onClose={() => { setDuplicates(null); setPendingBody(null); }}
+      footer={<>
         <button type="button" className="secondary-action" onClick={() => { setDuplicates(null); setPendingBody(null); }}>Cancel</button>
         <button type="button" className="primary-action" disabled={busy} onClick={async () => {
           const result = await request('/api/v1/inventory/crm/leads', 'POST', { ...pendingBody, force: true }, 'Lead saved.');
           if (result) { setDuplicates(null); setPendingBody(null); setEditing(null); }
         }}>Save anyway</button>
-      </div></div></div>}
+      </>}>
+      <ul>{duplicates.map((d) => <li key={`${d.kind}-${d.id}`}>{label(d.kind)}: {d.name} · {d.phone || d.email}</li>)}</ul>
+    </ModalShell>}
     {selected && <LeadDrawer lead={selected} activities={(data?.activities ?? []).filter((a) => a.lead_id === selected.id)}
       busy={busy} onClose={() => setSelected(null)} onEdit={() => setEditing(selected)}
       onConvert={(target) => void convert(selected, target)}
@@ -236,41 +237,65 @@ function LeadModal({ lead, employees, busy, onClose, onSubmit }: {
   lead: Lead | null; employees: Lead[]; busy: boolean; onClose: () => void;
   onSubmit: (event: React.FormEvent<HTMLFormElement>) => Promise<void>;
 }) {
-  return <div className="crm-modal-backdrop"><form className="panel crm-modal" onSubmit={onSubmit}
-    role="dialog" aria-modal="true" aria-label={lead ? 'Edit lead' : 'Add lead'}>
-    <header><h2>{lead ? 'Edit lead' : 'Add lead'}</h2>
-      <button type="button" onClick={onClose} aria-label="Close"><X size={18} /></button></header>
-    <div className="crm-form-grid">
-      <label>Name<input name="name" required defaultValue={lead?.name ?? ''} placeholder="e.g. Ram Sharma" /></label>
-      <label>Company<input name="company" defaultValue={lead?.company ?? ''} placeholder="e.g. Hotel Everest" /></label>
-      <label>Phone<input name="phone" defaultValue={lead?.phone ?? ''} placeholder="e.g. 9812345678" /></label>
-      <label>Email<input name="email" type="email" defaultValue={lead?.email ?? ''} placeholder="e.g. ram@example.com" /></label>
-      <label>Address<input name="address" defaultValue={lead?.address ?? ''} placeholder="e.g. Kawasoti-3" /></label>
-      <label>Source<CustomSelect name="source" defaultValue={lead?.source ?? 'walk_in'}>
-        {SOURCES.map((s) => <option key={s} value={s}>{label(s)}</option>)}</CustomSelect></label>
-      <label>Product interest<input name="productInterest" defaultValue={lead?.product_interest ?? ''} placeholder="e.g. Sofa 4 head" /></label>
-      <label>Expected amount (NPR)<input name="expectedAmountNpr" inputMode="decimal"
-        defaultValue={lead?.expected_amount_npr ?? ''} placeholder="e.g. 65000" /></label>
-      <label>Probability %<input name="probability" type="number" min="0" max="100"
-        defaultValue={lead?.probability ?? 20} /></label>
-      <label>Stage<CustomSelect name="stage" defaultValue={lead?.stage === 'won' ? 'negotiation' : lead?.stage ?? 'new'}>
+  const [stage, setStage] = useState(lead?.stage === 'won' ? 'negotiation' : lead?.stage ?? 'new');
+  const [probability, setProbability] = useState(Number(lead?.probability ?? 20));
+  const req = <span className="modal-required" aria-hidden> *</span>;
+  return <ModalShell title={lead ? 'Edit lead' : 'Add lead'} size="lg" busy={busy} onClose={onClose} onSubmit={onSubmit}
+    icon={<Target size={19} />}
+    subtitle="Enquiry details, expected value and next follow-up."
+    footer={<>
+      <button type="button" className="secondary-action" disabled={busy} onClick={onClose}>Cancel</button>
+      <button className="primary-action" disabled={busy}>{busy ? 'Saving…' : lead ? 'Save changes' : 'Save lead'}</button>
+    </>}>
+    <ModalSection title="Contact">
+      <label><span>Name{req}</span><span className="modal-input-icon"><UserRound size={16} />
+        <input name="name" required maxLength={160} defaultValue={lead?.name ?? ''} placeholder="e.g. Ram Sharma" /></span></label>
+      <label>Company<span className="modal-input-icon"><Building2 size={16} />
+        <input name="company" maxLength={160} defaultValue={lead?.company ?? ''} placeholder="e.g. Hotel Everest" /></span></label>
+      <label>Phone<span className="modal-input-icon"><Phone size={16} />
+        <input name="phone" inputMode="tel" maxLength={40} defaultValue={lead?.phone ?? ''} placeholder="e.g. 9812345678" /></span>
+        <small className="modal-hint">For call and WhatsApp follow-up.</small></label>
+      <label>Email<span className="modal-input-icon"><Mail size={16} />
+        <input name="email" type="email" maxLength={254} defaultValue={lead?.email ?? ''} placeholder="e.g. ram@example.com" /></span></label>
+      <label>Address<span className="modal-input-icon"><MapPin size={16} />
+        <input name="address" maxLength={300} defaultValue={lead?.address ?? ''} placeholder="e.g. Kawasoti-3" /></span></label>
+      <label>Source<CustomSelect name="source" aria-label="Lead source" defaultValue={lead?.source ?? 'walk_in'}>
+        {SOURCES.map((s) => <option key={s} value={s}>{label(s)}</option>)}</CustomSelect>
+        <small className="modal-hint">Where this enquiry came from.</small></label>
+    </ModalSection>
+    <ModalSection title="Opportunity">
+      <label>Product interest<span className="modal-input-icon"><Package size={16} />
+        <input name="productInterest" maxLength={200} defaultValue={lead?.product_interest ?? ''} placeholder="e.g. Sofa 4 head" /></span></label>
+      <label>Expected amount (NPR)<span className="modal-input-icon"><Wallet size={16} />
+        <input name="expectedAmountNpr" inputMode="decimal" defaultValue={lead?.expected_amount_npr ?? ''} placeholder="e.g. 65000" /></span></label>
+      <div className="modal-field">Probability
+        <span className="modal-probability">
+          <input type="range" min="0" max="100" step="5" value={probability} aria-label="Probability percent"
+            onChange={(event) => setProbability(Number(event.target.value))} />
+          <input name="probability" type="number" min="0" max="100" value={probability} aria-label="Probability value"
+            onChange={(event) => setProbability(Math.max(0, Math.min(100, Number(event.target.value || 0))))} />
+        </span>
+        <small className="modal-hint">Chance this lead becomes a sale.</small></div>
+      <label>Stage<CustomSelect name="stage" aria-label="Lead stage" value={stage}
+        onChange={(event) => setStage(event.target.value)}>
         {CRM_STAGES.filter((s) => s.id !== 'won').map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-      </CustomSelect></label>
-      <label>Assigned employee<CustomSelect name="assignedEmployeeId" defaultValue={lead?.assigned_employee_id ?? ''}>
+      </CustomSelect><small className="modal-hint">Won is set by converting the lead.</small></label>
+      {stage === 'lost' && <label className="modal-wide"><span>Lost reason{req}</span>
+        <input name="lostReason" required maxLength={300} defaultValue={lead?.lost_reason ?? ''}
+          placeholder="e.g. Bought from another shop" /></label>}
+    </ModalSection>
+    <ModalSection title="Follow-up">
+      <label>Assigned employee<CustomSelect name="assignedEmployeeId" aria-label="Assigned employee"
+        defaultValue={lead?.assigned_employee_id ?? ''}>
         <option value="">Unassigned</option>{employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
       </CustomSelect></label>
-      <label>Next follow-up<input name="nextFollowUpAt" type="datetime-local"
-        defaultValue={localInput(lead?.next_follow_up_at)} /></label>
-      <label className="crm-wide">Notes<textarea name="notes" defaultValue={lead?.notes ?? ''}
+      <div className="modal-field">Next follow-up
+        <DateTimeField name="nextFollowUpAt" aria-label="Next follow-up" defaultValue={localInput(lead?.next_follow_up_at)} />
+        <small className="modal-hint">Date and time to call or message.</small></div>
+      <label className="modal-wide">Notes<textarea name="notes" maxLength={1000} defaultValue={lead?.notes ?? ''}
         placeholder="e.g. Asked for delivery before Dashain" /></label>
-      <label className="crm-wide">Lost reason<input name="lostReason" defaultValue={lead?.lost_reason ?? ''}
-        placeholder="Only if stage is Lost" /></label>
-    </div>
-    <div className="crm-actions">
-      <button type="button" className="secondary-action" onClick={onClose}>Cancel</button>
-      <button className="primary-action" disabled={busy}>{lead ? 'Save changes' : 'Save lead'}</button>
-    </div>
-  </form></div>;
+    </ModalSection>
+  </ModalShell>;
 }
 
 function LeadDrawer({ lead, activities, busy, onClose, onEdit, onConvert, onActivity, onComplete }: {
@@ -319,7 +344,7 @@ function LeadDrawer({ lead, activities, busy, onClose, onEdit, onConvert, onActi
             <option key={t} value={t}>{label(t)}</option>)}
         </CustomSelect></label>
         <label>Title<input name="title" required placeholder="e.g. Call about sofa price" /></label>
-        <label>Due<input name="dueAt" type="datetime-local" /></label>
+        <div className="modal-field">Due<DateTimeField name="dueAt" aria-label="Activity due" /></div>
         <label>Details<input name="details" placeholder="e.g. Asked for discount" /></label>
       </div>
       <button className="primary-action" disabled={busy}>Save activity</button>

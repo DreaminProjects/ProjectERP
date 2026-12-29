@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { addDaysIso, CustomSelect, DateField, formatDateLabel, todayIso } from './controls';
 import { apiFetch, errorMessage, errorMessageFromBody } from './api-client';
 import { EmptyState, ErrorState } from './ui-states';
+import { ModalShell } from './modal';
 
 type Mode = 'employees' | 'payroll';
 type Person = {
@@ -174,16 +175,19 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
     {notice && <div role="status" className="live-form-message success">{notice}</div>}
 
     {mode === 'employees' ? <>
-      {employeeModalOpen && <div className="party-modal-backdrop" onClick={() => setEmployeeModalOpen(false)}>
-      <form className="live-form-card panel employee-modal" role="dialog" aria-modal="true" aria-label="Add employee" onSubmit={employeeForm} onClick={(event) => event.stopPropagation()}>
-        <div className="party-quick-drawer-head"><h2>Add employee</h2><button type="button" className="row-action" aria-label="Close add employee" onClick={() => setEmployeeModalOpen(false)}>×</button></div><div className="live-form-grid">
+      {employeeModalOpen && <ModalShell title="Add employee" size="md" busy={busy} closeLabel="Close add employee"
+        subtitle="Employee record for attendance, payroll and payments."
+        onClose={() => setEmployeeModalOpen(false)} onSubmit={employeeForm}
+        footer={<><button type="button" className="secondary-action" disabled={busy} onClick={() => setEmployeeModalOpen(false)}>Cancel</button>
+          <button className="primary-action" disabled={busy}>{busy ? 'Saving…' : 'Save employee'}</button></>}>
+        <div className="live-form-grid">
           <label>Name<input placeholder="e.g. Ram Sharma" name="name" required maxLength={160} /></label>
           <label>Phone<input placeholder="e.g. 98XXXXXXXX" name="phone" maxLength={40} /></label><label>Email<input placeholder="e.g. ram@example.com" name="email" type="email" maxLength={254} /></label>
           <label>Work type<CustomSelect name="employmentType"><option value="full_time">Full-time</option><option value="part_time">Part-time</option><option value="daily_wage">Daily wage</option></CustomSelect></label>
           <label>Pay basis<CustomSelect name="payBasis"><option value="monthly">Monthly</option><option value="hourly">Hourly</option><option value="daily">Daily</option></CustomSelect></label>
           <label>Base rate (NPR)<input placeholder="e.g. 30000" name="baseRateNpr" required min="0.01" inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
-        </div><button className="primary-action" disabled={busy}>{busy ? 'Saving…' : 'Save employee'}</button>
-      </form></div>}
+        </div>
+      </ModalShell>}
       <section className="preview-table-panel panel" aria-label="Employees list">
         <div className="preview-table-toolbar"><div className="preview-table-title"><h2>Employee directory</h2><p>{employeeRecords.length} {employeeRecords.length === 1 ? 'employee' : 'employees'}</p></div></div>
         <div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Name</th><th>Phone</th><th>Work type</th><th>Pay</th><th>Rate (NPR)</th><th>Status today</th></tr></thead><tbody>
