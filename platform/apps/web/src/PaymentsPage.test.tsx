@@ -18,10 +18,15 @@ describe('segmented payments', () => {
   it('overview KPIs, segment tabs, settle modal and payment receipt', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => response(payload)));
     render(<PaymentsPage accessToken="t" businessName="Daunne Furniture" />);
-    expect(await screen.findByText('Receivable (customers)')).toBeTruthy();
-    expect(screen.getByText('Cash in / out')).toBeTruthy();
+    expect(await screen.findByText('Receivable (Customers)')).toBeTruthy();
+    expect(screen.getByText('Cash In / Out')).toBeTruthy();
+    expect(screen.getByText('Payment Distribution')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Record Customer Receipt/ })).toBeTruthy();
+    expect(screen.queryByText(/\+12%|\+8%|\+5%/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Customers' }));
     expect(await screen.findByText('Customers payment dues')).toBeTruthy();
+    expect(screen.queryByText('Cash In / Out')).toBeNull();
+    expect(screen.queryByText('Payment Distribution')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Collect' }));
     expect(await screen.findByRole('dialog', { name: 'Settle payment' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
@@ -32,5 +37,6 @@ describe('segmented payments', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Employees' }));
     expect(await screen.findByText('Create salary due')).toBeTruthy();
     expect(screen.getByText('Give employee advance')).toBeTruthy();
+    expect(screen.queryByText('Cash In / Out')).toBeNull();
   });
 });
