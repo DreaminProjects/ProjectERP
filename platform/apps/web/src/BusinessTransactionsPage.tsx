@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BriefcaseBusiness, Download, Eye, Plus, Printer, ReceiptText, Trash2, X } from 'lucide-react';
+import { BarChart3, BriefcaseBusiness, Download, Eye, Maximize2, Plus, Printer, ReceiptText, RotateCcw, ShoppingCart, Trash2, Truck, X } from 'lucide-react';
+import { BrandLogo } from './brand';
 import { ReceiptDocument } from './ReceiptDocument';
 import { PartySelectorWithCreate, type InlineNewParty, type PartyOption } from './PartySelectorWithCreate';
 import { CustomSelect, DateField, todayIso } from './controls';
@@ -145,6 +146,8 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
   const [reference, setReference] = useState('');
   const [warehouseCode, setWarehouseCode] = useState('MAIN');
   const [paidNpr, setPaidNpr] = useState('0');
+  const [notes, setNotes] = useState('');
+  const [previewExpanded, setPreviewExpanded] = useState(false);
   const [lines, setLines] = useState<Line[]>([emptyLine()]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -509,15 +512,40 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
     )?.quantity ?? '0';
   }
 
+  const selectedParty = parties.find((party) => party.id === partyId);
+  const previewPartyName = selectedParty?.name ?? inlineNewParty?.name ?? (mode === 'sale' ? 'Walk-in customer' : 'Select supplier');
+  const previewPartyPhone = selectedParty?.phone ?? inlineNewParty?.phone ?? '';
+  const paidCents = BigInt(Math.round((Number(paidNpr) || 0) * 100));
+  const dueCents = totalCents - paidCents;
+  const totalQty = lines.reduce((sum, line) => sum + (Number(line.quantity) || 0), 0);
+  function clearForm(): void {
+    setReference(''); setPaidNpr('0'); setNotes(''); setInlineNewParty(null);
+    setLines([emptyLine()]); setFieldErrors({ lines: {} });
+    document.getElementById('txn-party')?.focus();
+  }
+
   return (
     <section className="preview-page live-inventory-page" aria-label={`${title} live page`}>
-      <header className="page-title-row">
-        <div>
-          <h1>{title}</h1>
-          {!isDocument && <p>For udharo, advance or VAT invoice.</p>}
-        </div>
-        {!isDocument && <button type="button" className="primary-action" onClick={() => { setPartyFieldErrors({}); setPartyModalOpen(true); }}><Plus size={16} /> Add {partyType}</button>}
-      </header>
+      {isDocument ? (
+        <header className="txn-banner">
+          <div className="txn-banner-icon" aria-hidden="true">{mode === 'sale' ? <ShoppingCart size={26} /> : <Truck size={26} />}</div>
+          <div className="txn-banner-text">
+            <h1>{title}</h1>
+            <p>{mode === 'sale' ? 'Create a new sales receipt' : 'Receive stock from a supplier'}</p>
+          </div>
+          <svg className="txn-banner-art" viewBox="0 0 220 90" aria-hidden="true"><rect x="118" y="52" width="18" height="38" rx="3"/><rect x="144" y="38" width="18" height="52" rx="3"/><rect x="170" y="24" width="18" height="66" rx="3"/><path d="M0 78 Q60 48 120 66 T220 58 V90 H0 Z"/></svg>
+          <div className="txn-banner-actions">
+            <button type="button" className="txn-banner-primary" onClick={clearForm}><Plus size={16} /> {mode === 'sale' ? 'New Sale' : 'New Purchase'}</button>
+            <button type="button" className="txn-banner-action" onClick={() => document.getElementById('txn-history')?.scrollIntoView({ behavior: 'smooth' })}><ReceiptText size={16} /> {mode === 'sale' ? 'Sales Receipts' : 'Purchase Receipts'}</button>
+            <a className="txn-banner-action" href="/reports"><BarChart3 size={16} /> Analytics</a>
+          </div>
+        </header>
+      ) : (
+        <header className="page-title-row">
+          <div><h1>{title}</h1><p>For udharo, advance or VAT invoice.</p></div>
+          <button type="button" className="primary-action" onClick={() => { setPartyFieldErrors({}); setPartyModalOpen(true); }}><Plus size={16} /> Add {partyType}</button>
+        </header>
+      )}
 
       {error && <ErrorState title="This needs attention" description={error} onRetry={() => void load()} retrying={loading} />}
       {message && <div className="live-form-message success" role="status">{message}</div>}
@@ -530,7 +558,9 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
             No products are in stock at {warehouseCode}. Receive or add stock before recording a sale.
           </div>
         )}
+        <div className="txn-workspace">
         <form id="txn-form" className="live-form-card panel transaction-form" noValidate onSubmit={(event) => void createTransaction(event)}>
+          <div className="txn-form-heading"><span className="txn-section-icon"><ReceiptText size={17} /></span><h2>{mode === 'sale' ? 'Sales Form' : 'Purchase Form'}</h2></div>
           <div className="transaction-top-matrix">
           <section className="ledger-section transaction-meta" aria-label="Party">
           <PartySelectorWithCreate
@@ -618,13 +648,66 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
             })}
           </div>
           </section>
-          <div className="transaction-sticky-summary">
-            <div><span>Total</span><strong>{formatNprCents(totalCents)}</strong></div>
-            <label>Paid now (NPR)<input placeholder="e.g. 10000" id="txn-paid" inputMode="decimal" value={paidNpr} aria-invalid={fieldErrors.paidNpr ? true : undefined} aria-describedby={fieldErrors.paidNpr ? 'txn-paid-error' : undefined} onChange={(event) => { setPaidNpr(event.target.value); setFieldErrors((c) => ({ ...c, paidNpr: undefined })); }} /><FieldError id="txn-paid-error">{fieldErrors.paidNpr}</FieldError></label>
-            <div><span>{mode === 'sale' ? 'Udharo' : 'Payable'}</span><strong>{formatNprCents(totalCents - BigInt(Math.round((Number(paidNpr) || 0) * 100)))}</strong></div>
-            <button className="primary-action" type="submit" disabled={submitting}>{submitting ? 'Saving…' : mode === 'purchase' ? 'Receive purchase' : 'Save sales receipt'}</button>
+          <div className="txn-payment-notes">
+            <section className="txn-subpanel" aria-label="Payment">
+              <h3><span className="txn-section-icon"><ReceiptText size={15} /></span> Payment</h3>
+              <div className="txn-payment-grid">
+                <label>Paid now (NPR)<input placeholder="e.g. 10000" id="txn-paid" inputMode="decimal" value={paidNpr} aria-invalid={fieldErrors.paidNpr ? true : undefined} aria-describedby={fieldErrors.paidNpr ? 'txn-paid-error' : undefined} onChange={(event) => { setPaidNpr(event.target.value); setFieldErrors((c) => ({ ...c, paidNpr: undefined })); }} /><FieldError id="txn-paid-error">{fieldErrors.paidNpr}</FieldError></label>
+                <div className="txn-due-box"><span>{mode === 'sale' ? 'Due Amount (Udharo)' : 'Payable Amount'}</span><strong>{formatNprCents(dueCents)}</strong></div>
+              </div>
+            </section>
+            <section className="txn-subpanel" aria-label="Notes">
+              <h3><span className="txn-section-icon"><ReceiptText size={15} /></span> Notes <small>(Optional)</small></h3>
+              <label className="txn-notes-label">Note<textarea placeholder="Add a note..." maxLength={300} value={notes} onChange={(event) => setNotes(event.target.value)} /></label>
+              <small className="field-hint">Shown on the preview.</small>
+            </section>
+          </div>
+          <div className="txn-green-summary">
+            <div><span>Total Items</span><strong>{totalQty}</strong></div>
+            <div><span>Total Amount</span><strong>{formatNprCents(totalCents)}</strong></div>
+          </div>
+          <div className="txn-form-actions">
+            <button type="button" className="secondary-action" onClick={clearForm}><RotateCcw size={15} /> Clear Form</button>
+            <span className="txn-actions-spacer" />
+            <button type="button" className="secondary-action" onClick={() => document.getElementById('txn-preview')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}><Eye size={15} /> Preview Receipt</button>
+            <button className="primary-action" type="submit" disabled={submitting}>{submitting ? 'Saving…' : mode === 'purchase' ? 'Receive purchase' : 'Save Sales Receipt'}</button>
           </div>
         </form>
+        <aside id="txn-preview" className={`txn-preview panel${previewExpanded ? ' expanded' : ''}`} aria-label="Live receipt preview">
+          <div className="txn-preview-head">
+            <span className="txn-section-icon"><ReceiptText size={17} /></span>
+            <h2>{mode === 'sale' ? 'Sales Receipt' : 'Purchase Receipt'}</h2>
+            <span className="txn-draft-pill">Draft preview</span>
+            <button type="button" className="row-action" aria-label={previewExpanded ? 'Close expanded preview' : 'Expand preview'} onClick={() => setPreviewExpanded((v) => !v)}>{previewExpanded ? <X size={15} /> : <Maximize2 size={15} />}</button>
+          </div>
+          <div className="txn-preview-body">
+            <BrandLogo className="txn-preview-logo" />
+            <strong className="txn-preview-business">{businessName}</strong>
+            <div className="txn-preview-meta">
+              <span>Date: {new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+              <span>Warehouse: {warehouseCode || '—'}</span>
+              <span>{partyType === 'customer' ? 'Customer' : 'Supplier'}: {previewPartyName}</span>
+              {previewPartyPhone && <span>Contact: {previewPartyPhone}</span>}
+              {reference.trim() && <span>Reference: {reference.trim()}</span>}
+            </div>
+            <div className="preview-table-scroll"><table className="preview-table txn-preview-table">
+              <thead><tr><th>#</th><th>Product</th><th>Qty</th><th>Unit</th><th>Price (NPR)</th><th>Total (NPR)</th></tr></thead>
+              <tbody>{lines.map((line, index) => {
+                const product = products.find((candidate) => candidate.id === line.productId);
+                return <tr key={index}><td>{index + 1}</td><td>{product ? product.name : '—'}</td><td>{line.quantity || '—'}</td><td>{line.unitCode || '—'}</td><td>{line.unitPriceNpr || '0.00'}</td><td>{formatNprCents(lineTotalCents(line))}</td></tr>;
+              })}</tbody>
+            </table></div>
+            <dl className="txn-preview-totals">
+              <div><dt>Total Amount</dt><dd>{formatNprCents(totalCents)}</dd></div>
+              <div><dt>Paid Now</dt><dd>{formatNprCents(paidCents)}</dd></div>
+              <div className="txn-preview-due"><dt>{mode === 'sale' ? 'Due Amount' : 'Payable'}</dt><dd>{formatNprCents(dueCents)}</dd></div>
+            </dl>
+            {notes.trim() && <p className="txn-preview-notes">{notes.trim()}</p>}
+            <p className="txn-preview-thanks">{mode === 'sale' ? 'Thank you for your purchase!' : 'Thank you.'}</p>
+            <small className="field-hint">Draft — receipt number is assigned when you save. Print/download from the saved receipt below.</small>
+          </div>
+        </aside>
+        </div>
         </>
       ) : (
         <div className="party-page">
@@ -657,7 +740,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
         </div>
       )}
 
-      {isDocument && (<div className="transaction-bottom-matrix"><section className="preview-table-panel panel transaction-history">
+      {isDocument && (<div className="transaction-bottom-matrix"><section id="txn-history" className="preview-table-panel panel transaction-history">
         <div className="preview-table-toolbar"><div className="preview-table-title"><h2>{mode === 'purchase' ? 'Purchase receipts' : 'Sales receipts'}</h2></div><span className="live-record-pill">{loading ? 'Loading…' : `${transactions.length} receipts`}</span></div>
         <div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Reference</th><th>{partyType}</th><th>Items</th><th>Total</th><th>Paid</th><th>Outstanding</th><th>Date</th><th>Details</th></tr></thead><tbody>
           {transactions.map((transaction) => <tr key={transaction.id}><td><span className="record-id">{transaction.reference || transaction.id.slice(0, 8)}</span></td><td>{transaction.party_name}</td><td>{transaction.line_count}</td><td>{formatNpr(transaction.total_npr)}</td><td>{formatNpr(transaction.paid_npr)}</td><td>{formatNpr(transaction.balance_npr)}</td><td>{new Date(transaction.created_at).toLocaleDateString('en-NP')}</td><td><button type="button" className="row-action" aria-label={`Inspect ${transaction.reference || transaction.id.slice(0, 8)}`} title="View receipt items" disabled={loadingDetail} onClick={() => void inspectTransaction(transaction.id)}><Eye size={14} /></button></td></tr>)}
