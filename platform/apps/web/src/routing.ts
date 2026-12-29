@@ -27,6 +27,9 @@ export const APP_PAGES = [
   'review',
   'scanner',
   'copilot',
+  'crm', 'designations', 'attendance', 'leave', 'holidays', 'shifts',
+  'hr-payroll', 'salary', 'reimbursements', 'messages', 'whatsapp', 'sms',
+  'announcements', 'hr-settings',
 ] as const;
 
 export type AppPage = (typeof APP_PAGES)[number];

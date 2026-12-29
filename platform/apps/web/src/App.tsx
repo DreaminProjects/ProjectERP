@@ -30,6 +30,7 @@ import {
   Undo2,
   Wallet,
   X,
+  BriefcaseBusiness, CalendarDays, Clock3, MessageSquare, Megaphone, Phone, Mail, BadgeDollarSign, Landmark,
 } from 'lucide-react';
 import { apiFetchRaw } from './api-client';
 import { ActivationPage, AdminPortal, OwnerBillingPage, TrialRequestPage } from './BillingPortal';
@@ -53,6 +54,7 @@ const PeoplePage = lazy(() => import('./PeoplePage').then((m) => ({ default: m.P
 const PagePreview = lazy(() => import('./PagePreview').then((m) => ({ default: m.PagePreview })));
 const OverviewDashboard = lazy(() => import('./OverviewDashboard').then((m) => ({ default: m.OverviewDashboard })));
 const ErpDocumentsPage = lazy(() => import('./ErpDocumentsPage').then((m) => ({ default: m.ErpDocumentsPage })));
+const HrPage = lazy(() => import('./HrPage').then((m) => ({ default: m.HrPage })));
 const FloatingAssistant = lazy(() => import('./FloatingAssistant').then((m) => ({ default: m.FloatingAssistant })));
 
 interface AuthUser {
@@ -90,7 +92,8 @@ const navigationGroups: {
   items: { id: PageId; label: string; icon: typeof LayoutDashboard; tone: string }[];
 }[] = [
   { label: 'MAIN', items: [
-    { id: 'overview', label: 'Overview', icon: Gauge, tone: 'green' },
+    { id: 'overview', label: 'Dashboard', icon: Gauge, tone: 'green' },
+    { id: 'crm', label: 'CRM Pipeline', icon: Users, tone: 'emerald' },
     { id: 'sales', label: 'Sales', icon: ReceiptText, tone: 'emerald' },
     { id: 'customers', label: 'Customers', icon: HandCoins, tone: 'amber' },
   ] },
@@ -98,18 +101,34 @@ const navigationGroups: {
     { id: 'inventory', label: 'Inventory', icon: PackageSearch, tone: 'teal' },
     { id: 'purchases', label: 'Purchases', icon: Truck, tone: 'orange' },
     { id: 'suppliers', label: 'Suppliers', icon: Building2, tone: 'coral' },
+    { id: 'workflow', label: 'Custom Orders', icon: Hammer, tone: 'brown' },
+    { id: 'orders', label: 'Orders & Quotes', icon: FileSpreadsheet, tone: 'gold' },
+    { id: 'adjustments', label: 'Returns', icon: Undo2, tone: 'sage' },
   ] },
   { label: 'FINANCE', items: [
-    { id: 'payroll', label: 'Payments due', icon: Wallet, tone: 'rose' },
+    { id: 'payroll', label: 'Payments Due', icon: Wallet, tone: 'rose' },
     { id: 'accounting', label: 'Accounting', icon: NotebookText, tone: 'olive' },
+    { id: 'reports', label: 'Reports', icon: ClipboardList, tone: 'green' },
   ] },
-  { label: 'PEOPLE', items: [
-    { id: 'employees', label: 'Employees', icon: CalendarCheck2, tone: 'lime' },
+  { label: 'PEOPLE / HRMS', items: [
+    { id: 'employees', label: 'Employees', icon: Users, tone: 'lime' },
+    { id: 'designations', label: 'Designations & Departments', icon: BriefcaseBusiness, tone: 'green' },
+    { id: 'attendance', label: 'Attendance', icon: CalendarCheck2, tone: 'emerald' },
+    { id: 'leave', label: 'Leave Management', icon: CalendarDays, tone: 'amber' },
+    { id: 'holidays', label: 'Holidays', icon: CalendarDays, tone: 'gold' },
+    { id: 'shifts', label: 'Shift & Schedule', icon: Clock3, tone: 'teal' },
+    { id: 'hr-payroll', label: 'Payroll', icon: BadgeDollarSign, tone: 'rose' },
+    { id: 'salary', label: 'Salary Structure', icon: Landmark, tone: 'olive' },
+    { id: 'reimbursements', label: 'Reimbursements', icon: Wallet, tone: 'coral' },
   ] },
-  { label: 'WORKSHOP', items: [
-    { id: 'workflow', label: 'Custom orders', icon: Hammer, tone: 'brown' },
-    { id: 'orders', label: 'Orders & quotes', icon: FileSpreadsheet, tone: 'gold' },
-    { id: 'adjustments', label: 'Returns', icon: Undo2, tone: 'sage' },
+  { label: 'COMMUNICATION', items: [
+    { id: 'messages', label: 'Messages', icon: MessageSquare, tone: 'green' },
+    { id: 'whatsapp', label: 'WhatsApp', icon: Phone, tone: 'emerald' },
+    { id: 'sms', label: 'SMS', icon: Mail, tone: 'amber' },
+    { id: 'announcements', label: 'Announcements', icon: Megaphone, tone: 'gold' },
+  ] },
+  { label: 'SETTINGS', items: [
+    { id: 'hr-settings', label: 'Business / HR Settings', icon: Settings, tone: 'sage' },
   ] },
 ];
 
@@ -572,11 +591,12 @@ export function App() {
           {activePage === 'customers' && <BusinessTransactionsPage key="customers" accessToken={accessToken} mode="customer" title="Customers" />}
           {activePage === 'employees' && <PeoplePage key="employees" accessToken={accessToken} mode="employees" />}
           {activePage === 'payroll' && <PeoplePage key="payroll" accessToken={accessToken} mode="payroll" />}
+          {isHrPage(activePage) && <HrPage key={activePage} accessToken={accessToken} section={activePage as never} />}
 
-          {activePage !== 'overview' && activePage !== 'orders' && activePage !== 'review' && !isTransactionPage(activePage) && !isPeoplePage(activePage) && (
+          {activePage !== 'overview' && activePage !== 'orders' && activePage !== 'review' && !isTransactionPage(activePage) && !isPeoplePage(activePage) && !isHrPage(activePage) && (
             <PagePreview
               key={`${activePage}-${previewType}`}
-              page={activePage}
+              page={activePage as PreviewPageId}
               businessType={previewType}
               accessToken={accessToken}
               workspace={{ tenantName: user.tenantName, displayName: user.displayName, email: user.email, role: user.role, subscriptionStatus: user.subscriptionStatus, maxUsers: user.maxUsers, activeUserCount: user.activeUserCount }}
@@ -661,6 +681,9 @@ function isTransactionPage(page: PageId): boolean {
 
 function isPeoplePage(page: PageId): boolean {
   return page === 'employees' || page === 'payroll';
+}
+function isHrPage(page: PageId): boolean {
+  return ['crm','designations','attendance','leave','holidays','shifts','hr-payroll','salary','reimbursements','messages','whatsapp','sms','announcements','reports','hr-settings'].includes(page);
 }
 
 function LoginScreen({

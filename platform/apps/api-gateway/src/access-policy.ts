@@ -22,6 +22,7 @@ export function getRequiredFeatures(service: string, path: string, method = 'GET
     if (path.includes('/people/attendance')) return ['inventory', 'attendance'];
     if (path.includes('/people/payroll') || path.includes('/people/payments')) return ['inventory', 'staff_payments'];
     if (path.includes('/people/records')) return ['inventory', 'attendance', 'staff_payments'];
+    if (path.includes('/hr/')) return ['inventory', 'attendance', 'staff_payments'];
     if (path.includes('/reports/')) return ['inventory', 'business_reports'];
     if (path.includes('/cashbook')) return ['inventory', 'accounting'];
     return ['inventory'];

@@ -15,7 +15,7 @@ describe('HRMS-style dashboard trial', () => {
     expect(css.toLowerCase()).not.toMatch(/#(2563eb|1d4ed8|3b82f6|7c3aed|8b5cf6)/);
   });
   it('uses grouped sidebar and workspace/search/date/profile topbar', () => {
-    for (const group of ['MAIN', 'OPERATIONS', 'FINANCE', 'PEOPLE', 'WORKSHOP']) expect(app).toContain(`label: '${group}'`);
+    for (const group of ['MAIN', 'OPERATIONS', 'FINANCE', 'PEOPLE / HRMS', 'COMMUNICATION', 'SETTINGS']) expect(app).toContain(`label: '${group}'`);
     expect(app).toContain('topbar-workspace');
     expect(app).toContain('Search customers, products, pages');
     expect(app).toContain('topbar-date');
