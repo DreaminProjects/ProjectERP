@@ -44,6 +44,7 @@ export interface TrialRequestInput {
 
 export interface ReceiptInput {
   transactionReference: string;
+  discountCode?: string;
   receiptContentType: 'image/jpeg' | 'image/png' | 'application/pdf';
   receiptFileName: string;
   receiptBase64: string;
@@ -184,7 +185,7 @@ export class BillingService {
        VALUES ($1, $2, $3, $4)`,
       [randomUUID(), admin.id, hashToken(token), new Date(Date.now() + 60 * 60 * 1000)],
     );
-    await this.email.send({
+    await this.sendEmail({
       to: admin.email,
       subject: 'Reset your Softvisory platform administrator password',
       heading: 'Reset your administrator password',
@@ -201,7 +202,7 @@ export class BillingService {
       'SELECT email, display_name FROM platform_admins WHERE id = $1 AND status = $2', [adminId, 'active']);
     const admin = result.rows[0];
     if (!admin) throw new NotFoundException('Platform administrator not found.');
-    const delivery = await this.email.send({
+    const delivery = await this.sendEmail({
       to: admin.email,
       subject: 'Softvisory email is working',
       heading: 'Email delivery test successful',
@@ -228,7 +229,7 @@ export class BillingService {
       `INSERT INTO user_password_resets (id, tenant_id, user_id, token_hash, expires_at) VALUES ($1,$2,$3,$4,$5)`,
       [randomUUID(), user.tenant_id, user.id, hashToken(token), new Date(Date.now() + 60 * 60 * 1000)],
     );
-    await this.email.send({
+    await this.sendEmail({
       to: user.email,
       subject: `Reset your ${user.company_name} password`,
       heading: 'Reset your workspace password',
@@ -604,7 +605,7 @@ export class BillingService {
           reason: rejectionReason,
         });
         await client.query('COMMIT');
-        const delivery = await this.email.send({
+        const delivery = await this.sendEmail({
           to: trialRequest.owner_email,
           subject: `Update on your Softvisory trial request for ${trialRequest.company_name}`,
           heading: 'Trial request update',
@@ -637,6 +638,11 @@ export class BillingService {
          VALUES ($1, $2, $3, $4, $5, 'owner')`,
         [userId, tenantId, trialRequest.owner_email.trim().toLowerCase(), trialRequest.owner_name, unusablePasswordHash],
       );
+      const settingsRow = await client.query<{ trial_days: number; activation_expiry_hours: number }>(
+        'SELECT trial_days, activation_expiry_hours FROM platform_settings WHERE id = 1',
+      ).catch(() => ({ rows: [] as { trial_days: number; activation_expiry_hours: number }[] }));
+      const trialDays = settingsRow.rows[0]?.trial_days ?? TRIAL_LENGTH_DAYS;
+      const expiryHours = settingsRow.rows[0]?.activation_expiry_hours ?? 48;
       await client.query(
         `INSERT INTO tenant_subscriptions (
            id, tenant_id, plan_id, status, trial_started_at, trial_ends_at, monthly_price_snapshot_npr
@@ -646,14 +652,14 @@ export class BillingService {
           subscriptionId,
           tenantId,
           trialRequest.selected_plan_id,
-          TRIAL_LENGTH_DAYS,
+          trialDays,
           trialRequest.monthly_price_npr,
         ],
       );
       await client.query(
         `INSERT INTO owner_invites (id, tenant_id, user_id, token_hash, created_by, expires_at)
-         VALUES ($1, $2, $3, $4, $5, now() + interval '48 hours')`,
-        [inviteId, tenantId, userId, hashToken(inviteToken), adminId],
+         VALUES ($1, $2, $3, $4, $5, now() + ($6 * interval '1 hour'))`,
+        [inviteId, tenantId, userId, hashToken(inviteToken), adminId, expiryHours],
       );
       await client.query(
         `UPDATE trial_requests
@@ -665,15 +671,15 @@ export class BillingService {
         tenantId,
         tenantSlug: slug,
         planCode: trialRequest.plan_code,
-        trialLengthDays: TRIAL_LENGTH_DAYS,
+        trialLengthDays: trialDays,
       });
       await client.query('COMMIT');
       const activationPath = `/activate#token=${encodeURIComponent(inviteToken)}`;
-      const delivery = await this.email.send({
+      const delivery = await this.sendEmail({
         to: trialRequest.owner_email,
         subject: `Your Softvisory trial for ${trialRequest.company_name} is approved`,
-        heading: 'Your 15-day free trial is approved',
-        paragraphs: [`Namaste ${trialRequest.owner_name},`, `${trialRequest.company_name} is approved for a 15-day Softvisory free trial on the ${trialRequest.plan_code} plan.`, `Your workspace name is ${slug}. Activate your owner account within 48 hours and set your password using the secure link below.`],
+        heading: `Your ${trialDays}-day free trial is approved`,
+        paragraphs: [`Namaste ${trialRequest.owner_name},`, `${trialRequest.company_name} is approved for a ${trialDays}-day Softvisory free trial on the ${trialRequest.plan_code} plan.`, `Your workspace name is ${slug}. Activate your owner account within ${expiryHours} hours and set your password using the secure link below.`],
         actionLabel: 'Activate your workspace', actionUrl: `${this.email.appUrl()}${activationPath}`,
       });
       return { status: 'approved', activationPath, tenantSlug: slug, deliveryStatus: delivery.status };
@@ -751,7 +757,7 @@ export class BillingService {
       }
       await client.query('UPDATE owner_invites SET used_at = now() WHERE id = $1', [invite.id]);
       await client.query('COMMIT');
-      await this.email.send({
+      await this.sendEmail({
         to: owner.email,
         subject: `Welcome to Softvisory, ${owner.company_name}`,
         heading: 'Welcome to Softvisory',
@@ -796,21 +802,25 @@ export class BillingService {
         [owner.user_id],
       );
       const inviteToken = randomBytes(32).toString('base64url');
+      const settingsRow = await client.query<{ activation_expiry_hours: number }>(
+        'SELECT activation_expiry_hours FROM platform_settings WHERE id = 1',
+      ).catch(() => ({ rows: [] as { activation_expiry_hours: number }[] }));
+      const expiryHours = settingsRow.rows[0]?.activation_expiry_hours ?? 48;
       await client.query(
         `INSERT INTO owner_invites (id, tenant_id, user_id, token_hash, created_by, expires_at)
-         VALUES ($1, $2, $3, $4, $5, now() + interval '48 hours')`,
-        [randomUUID(), tenantId, owner.user_id, hashToken(inviteToken), adminId],
+         VALUES ($1, $2, $3, $4, $5, now() + ($6 * interval '1 hour'))`,
+        [randomUUID(), tenantId, owner.user_id, hashToken(inviteToken), adminId, expiryHours],
       );
       await writeAudit(client, adminId, 'owner_invite_issued', 'tenant', tenantId, {
         tenantSlug: owner.tenant_slug,
       });
       await client.query('COMMIT');
       const activationPath = `/activate#token=${encodeURIComponent(inviteToken)}`;
-      const delivery = await this.email.send({
+      const delivery = await this.sendEmail({
         to: owner.email,
         subject: `Activate your Softvisory workspace for ${owner.company_name}`,
         heading: 'Activate your workspace',
-        paragraphs: [`Namaste ${owner.display_name},`, `Use this secure link within 48 hours to activate ${owner.company_name}. Your workspace name is ${owner.tenant_slug}.`],
+        paragraphs: [`Namaste ${owner.display_name},`, `Use this secure link within ${expiryHours} hours to activate ${owner.company_name}. Your workspace name is ${owner.tenant_slug}.`],
         actionLabel: 'Activate your workspace', actionUrl: `${this.email.appUrl()}${activationPath}`,
       });
       return { activationPath, tenantSlug: owner.tenant_slug, deliveryStatus: delivery.status };
@@ -888,7 +898,33 @@ export class BillingService {
     if (!isDecimalAmount(basePrice) || compareDecimalAmounts(basePrice, '0.00') <= 0) {
       throw new BadRequestException('This plan does not have a payable monthly price.');
     }
-    const amounts = calculateDiscount(basePrice, subscription.discount_type, subscription.discount_value);
+    let discountType: DiscountType | null = subscription.discount_type;
+    let discountValue: string | null = subscription.discount_value;
+    let appliedCode: string | null = null;
+    if (input.discountCode?.trim()) {
+      const code = input.discountCode.trim().toUpperCase();
+      const codeResult = await this.database.pool.query<{
+        discount_type: DiscountType; discount_value: string; plan_code: string | null;
+        starts_at: Date | null; ends_at: Date | null; max_uses: number | null;
+        used_count: number; active: boolean;
+      }>(
+        `SELECT discount_type, discount_value, plan_code, starts_at, ends_at, max_uses, used_count, active
+         FROM discount_codes WHERE code = $1`, [code],
+      );
+      const discount = codeResult.rows[0];
+      const now = Date.now();
+      if (!discount || !discount.active
+        || (discount.starts_at && new Date(discount.starts_at).getTime() > now)
+        || (discount.ends_at && new Date(discount.ends_at).getTime() <= now)
+        || (discount.plan_code && discount.plan_code !== subscription.plan_code)
+        || (discount.max_uses !== null && discount.used_count >= discount.max_uses)) {
+        throw new BadRequestException('That discount code is not valid for this plan right now.');
+      }
+      discountType = discount.discount_type;
+      discountValue = discount.discount_value;
+      appliedCode = code;
+    }
+    const amounts = calculateDiscount(basePrice, discountType, discountValue);
     const receiptBytes = decodeReceipt(input.receiptBase64);
     const fileName = input.receiptFileName.split(/[\\/]/).pop()?.trim() ?? '';
     if (!fileName || fileName.length > 180) {
@@ -904,23 +940,24 @@ export class BillingService {
         `INSERT INTO subscription_payments (
            id, tenant_id, subscription_id, submitted_by, base_amount_npr,
            discount_type, discount_value, discount_amount_npr, payable_amount_npr,
-           transaction_reference, receipt_content_type, receipt_file_name, receipt_bytes
+           transaction_reference, receipt_content_type, receipt_file_name, receipt_bytes, discount_code
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
         [
           id,
           actor.tenantId,
           subscription.id,
           actor.userId,
           basePrice,
-          subscription.discount_type,
-          subscription.discount_value,
+          discountType,
+          discountValue,
           amounts.discount,
           amounts.payable,
           input.transactionReference.trim(),
           input.receiptContentType,
           fileName,
           receiptBytes,
+          appliedCode,
         ],
       );
     } catch (error) {
@@ -934,18 +971,19 @@ export class BillingService {
 
   async listClients(): Promise<unknown[]> {
     const result = await this.database.pool.query(
-      `SELECT t.id, t.name, t.slug, t.business_type, t.created_at,
-              s.status AS subscription_status, s.trial_ends_at, s.period_ends_at,
-              s.discount_type, s.discount_value,
+      `SELECT t.id, t.name, t.slug, t.business_type, t.created_at, t.status AS tenant_status,
+              s.id AS subscription_id, s.status AS subscription_status, s.trial_started_at,
+              s.trial_ends_at, s.period_started_at, s.period_ends_at,
+              s.monthly_price_snapshot_npr, s.discount_type, s.discount_value,
               p.code AS plan_code, p.name AS plan_name,
               (SELECT count(*)::int FROM users u WHERE u.tenant_id = t.id AND u.status = 'active') AS active_users,
-              owner.email AS owner_email,
+              owner.email AS owner_email, owner.display_name AS owner_name,
               (owner.email_verified_at IS NOT NULL) AS owner_activated
        FROM tenants t
        LEFT JOIN tenant_subscriptions s ON s.tenant_id = t.id
        LEFT JOIN billing_plans p ON p.id = s.plan_id
        LEFT JOIN LATERAL (
-         SELECT u.email, u.email_verified_at
+         SELECT u.email, u.display_name, u.email_verified_at
          FROM users u
          WHERE u.tenant_id = t.id AND u.role = 'owner' AND u.status = 'active'
          ORDER BY u.created_at
@@ -961,7 +999,7 @@ export class BillingService {
       `SELECT p.id, p.tenant_id, t.name AS company_name, t.slug,
               p.base_amount_npr, p.discount_type, p.discount_value,
               p.discount_amount_npr, p.payable_amount_npr, p.transaction_reference,
-              p.receipt_content_type, p.receipt_file_name, p.status, p.submitted_at,
+              p.receipt_content_type, p.receipt_file_name, p.status, p.submitted_at, p.discount_code,
               p.verified_at, p.verified_by, p.admin_note,
               bp.code AS plan_code
        FROM subscription_payments p
@@ -1012,10 +1050,10 @@ export class BillingService {
       await client.query('BEGIN');
       const result = await client.query<{
         id: string; tenant_id: string; subscription_id: string; status: string;
-        payable_amount_npr: string; owner_email: string; owner_name: string;
+        payable_amount_npr: string; discount_code: string | null; owner_email: string; owner_name: string;
         company_name: string; tenant_slug: string; period_ends_at: Date | null;
       }>(
-        `SELECT p.id, p.tenant_id, p.subscription_id, p.status, p.payable_amount_npr,
+        `SELECT p.id, p.tenant_id, p.subscription_id, p.status, p.payable_amount_npr, p.discount_code,
                 u.email AS owner_email, u.display_name AS owner_name,
                 t.name AS company_name, t.slug AS tenant_slug, s.period_ends_at
          FROM subscription_payments p
@@ -1036,6 +1074,12 @@ export class BillingService {
            WHERE id = $1`,
           [paymentId, adminId, note?.trim() || null],
         );
+        if (payment.discount_code) {
+          await client.query(
+            'UPDATE discount_codes SET used_count = used_count + 1, updated_at = now() WHERE code = $1',
+            [payment.discount_code],
+          );
+        }
         await client.query(
           `UPDATE tenant_subscriptions
            SET status = 'active',
@@ -1063,7 +1107,7 @@ export class BillingService {
       });
       await client.query('COMMIT');
       if (decision !== 'verify') return { deliveryStatus: 'not_sent' };
-      const delivery = await this.email.send({
+      const delivery = await this.sendEmail({
         to: payment.owner_email,
         subject: `Payment verified for ${payment.company_name}`,
         heading: 'Payment verified',
@@ -1079,6 +1123,496 @@ export class BillingService {
     } finally {
       client.release();
     }
+  }
+
+
+  private async sendEmail(message: {
+    to: string; subject: string; heading: string; paragraphs: string[];
+    actionLabel?: string; actionUrl?: string;
+  }): Promise<EmailDelivery> {
+    const delivery = await this.email.send(message);
+    try {
+      await this.database.pool.query(
+        `INSERT INTO email_delivery_log (recipient, subject, status, provider_id, error)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [message.to, message.subject.slice(0, 300), delivery.status, delivery.providerId ?? null, delivery.error ?? null],
+      );
+    } catch (error) {
+      console.error('Could not record email delivery log:', error);
+    }
+    return delivery;
+  }
+
+  async getPlatformSettings(): Promise<unknown> {
+    const result = await this.database.pool.query(
+      `SELECT platform_name, support_email, trial_days, activation_expiry_hours, updated_at
+       FROM platform_settings WHERE id = 1`,
+    );
+    return result.rows[0] ?? { platform_name: 'Softvisory', support_email: '', trial_days: TRIAL_LENGTH_DAYS, activation_expiry_hours: 48 };
+  }
+
+  async updatePlatformSettings(
+    input: { platformName: string; supportEmail: string; trialDays: number; activationExpiryHours: number },
+    adminId: string,
+  ): Promise<unknown> {
+    if (!input.platformName.trim() || input.platformName.trim().length > 80) {
+      throw new BadRequestException('Enter a platform name up to 80 characters.');
+    }
+    if (input.supportEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.supportEmail.trim())) {
+      throw new BadRequestException('Enter a valid support email or leave it blank.');
+    }
+    if (!Number.isInteger(input.trialDays) || input.trialDays < 1 || input.trialDays > 90) {
+      throw new BadRequestException('Trial length must be between 1 and 90 days.');
+    }
+    if (!Number.isInteger(input.activationExpiryHours) || input.activationExpiryHours < 1 || input.activationExpiryHours > 336) {
+      throw new BadRequestException('Activation expiry must be between 1 and 336 hours.');
+    }
+    const client = await this.database.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query(
+        `INSERT INTO platform_settings (id, platform_name, support_email, trial_days, activation_expiry_hours, updated_at)
+         VALUES (1, $1, $2, $3, $4, now())
+         ON CONFLICT (id) DO UPDATE SET platform_name = EXCLUDED.platform_name,
+           support_email = EXCLUDED.support_email, trial_days = EXCLUDED.trial_days,
+           activation_expiry_hours = EXCLUDED.activation_expiry_hours, updated_at = now()
+         RETURNING platform_name, support_email, trial_days, activation_expiry_hours, updated_at`,
+        [input.platformName.trim(), input.supportEmail.trim(), input.trialDays, input.activationExpiryHours],
+      );
+      await writeAudit(client, adminId, 'platform_settings_updated', 'platform_settings', null, { ...input });
+      await client.query('COMMIT');
+      return result.rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async getAdminOverview(days: number): Promise<unknown> {
+    const period = [7, 30, 90].includes(days) ? days : 30;
+    const kpi = await this.database.pool.query(
+      `SELECT
+         (SELECT count(*) FROM tenants) AS total_clients,
+         (SELECT count(*) FROM tenants WHERE created_at >= now() - ($1 * interval '1 day')) AS clients_period,
+         (SELECT count(*) FROM tenants WHERE created_at >= now() - (2 * $1 * interval '1 day')
+            AND created_at < now() - ($1 * interval '1 day')) AS clients_prev,
+         (SELECT count(*) FROM trial_requests WHERE status = 'pending') AS pending_trials,
+         (SELECT count(*) FROM trial_requests WHERE submitted_at >= now() - ($1 * interval '1 day')) AS trials_period,
+         (SELECT count(*) FROM trial_requests WHERE submitted_at >= now() - (2 * $1 * interval '1 day')
+            AND submitted_at < now() - ($1 * interval '1 day')) AS trials_prev,
+         (SELECT count(*) FROM tenant_subscriptions WHERE status = 'trialing' AND trial_ends_at > now()) AS active_trials,
+         (SELECT count(*) FROM tenant_subscriptions WHERE trial_started_at >= now() - ($1 * interval '1 day')) AS trial_starts_period,
+         (SELECT count(*) FROM tenant_subscriptions WHERE trial_started_at >= now() - (2 * $1 * interval '1 day')
+            AND trial_started_at < now() - ($1 * interval '1 day')) AS trial_starts_prev,
+         (SELECT count(*) FROM tenant_subscriptions
+           WHERE status = 'expired' OR (status = 'trialing' AND trial_ends_at <= now())) AS expired_trials,
+         (SELECT count(*) FROM tenant_subscriptions WHERE status = 'active' AND period_ends_at > now()) AS paid_subscriptions,
+         (SELECT count(*) FROM subscription_payments WHERE status = 'verified'
+            AND verified_at >= now() - ($1 * interval '1 day')) AS payments_period,
+         (SELECT count(*) FROM subscription_payments WHERE status = 'verified'
+            AND verified_at >= now() - (2 * $1 * interval '1 day')
+            AND verified_at < now() - ($1 * interval '1 day')) AS payments_prev,
+         (SELECT count(*) FROM subscription_payments WHERE status = 'pending') AS pending_payments,
+         (SELECT COALESCE(sum(payable_amount_npr), 0)::text FROM subscription_payments
+           WHERE status = 'verified' AND verified_at >= now() - ($1 * interval '1 day')) AS revenue_period,
+         (SELECT COALESCE(sum(payable_amount_npr), 0)::text FROM subscription_payments
+           WHERE status = 'verified') AS revenue_total,
+         (SELECT COALESCE(sum(payable_amount_npr), 0)::text FROM subscription_payments
+           WHERE status = 'pending') AS pending_amount,
+         (SELECT COALESCE(avg(EXTRACT(EPOCH FROM (trial_ends_at - now())) / 86400), 0)
+           FROM tenant_subscriptions WHERE status = 'trialing' AND trial_ends_at > now()) AS avg_trial_days_left`,
+      [period],
+    );
+    const series = await this.database.pool.query(
+      `WITH days AS (
+         SELECT generate_series(
+           (now() - (($1 - 1) * interval '1 day'))::date, now()::date, interval '1 day'
+         )::date AS day
+       )
+       SELECT d.day::text AS day,
+         (SELECT count(*) FROM tenants t WHERE t.created_at::date <= d.day) AS clients,
+         (SELECT count(*) FROM tenant_subscriptions s
+           WHERE s.trial_started_at IS NOT NULL AND s.trial_started_at::date <= d.day) AS trials,
+         (SELECT count(*) FROM tenant_subscriptions s
+           WHERE s.period_started_at IS NOT NULL AND s.period_started_at::date <= d.day) AS subscriptions
+       FROM days d ORDER BY d.day`,
+      [period],
+    );
+    const distribution = await this.database.pool.query(
+      `SELECT p.code, p.name, count(s.id)::int AS clients
+       FROM billing_plans p
+       LEFT JOIN tenant_subscriptions s ON s.plan_id = p.id
+       GROUP BY p.id ORDER BY p.monthly_price_npr`,
+    );
+    const activity = await this.database.pool.query(
+      `SELECT * FROM (
+         SELECT a.action AS kind, a.entity_type, a.details, a.created_at
+         FROM platform_admin_audit a
+         UNION ALL
+         SELECT 'trial_request_received', 'trial_request',
+                jsonb_build_object('companyName', r.company_name), r.submitted_at
+         FROM trial_requests r
+         UNION ALL
+         SELECT 'payment_submitted', 'subscription_payment',
+                jsonb_build_object('companyName', t.name, 'amountNpr', p.payable_amount_npr::text), p.submitted_at
+         FROM subscription_payments p JOIN tenants t ON t.id = p.tenant_id
+       ) feed ORDER BY created_at DESC LIMIT 12`,
+    );
+    const row = kpi.rows[0] as Record<string, string>;
+    const change = (current: string, previous: string) => {
+      const c = Number(current); const prev = Number(previous);
+      return { period: c, previous: prev, percent: prev > 0 ? Math.round(((c - prev) / prev) * 100) : null };
+    };
+    return {
+      days: period,
+      kpis: {
+        clients: { value: Number(row.total_clients), ...change(row.clients_period, row.clients_prev) },
+        trialRequests: { value: Number(row.pending_trials), ...change(row.trials_period, row.trials_prev) },
+        activeTrials: { value: Number(row.active_trials), ...change(row.trial_starts_period, row.trial_starts_prev) },
+        expiredTrials: { value: Number(row.expired_trials), period: 0, previous: 0, percent: null },
+        paidSubscriptions: { value: Number(row.paid_subscriptions), ...change(row.payments_period, row.payments_prev) },
+      },
+      pendingPayments: Number(row.pending_payments),
+      revenue: { periodNpr: row.revenue_period, totalNpr: row.revenue_total, pendingNpr: row.pending_amount },
+      trialStatus: { activeTrials: Number(row.active_trials), avgDaysLeft: Math.round(Number(row.avg_trial_days_left) * 10) / 10 },
+      series: series.rows.map((r: Record<string, unknown>) => ({
+        day: r.day, clients: Number(r.clients), trials: Number(r.trials), subscriptions: Number(r.subscriptions),
+      })),
+      planDistribution: distribution.rows,
+      activity: activity.rows,
+    };
+  }
+
+  async createClient(
+    input: { companyName: string; businessType: string; location?: string; ownerName: string; ownerEmail: string; planCode: string },
+    adminId: string,
+  ): Promise<{ tenantId: string; tenantSlug: string; activationPath: string; deliveryStatus: string }> {
+    if (!['furniture', 'tiles_marble', 'hardware'].includes(input.businessType)) {
+      throw new BadRequestException('Choose a business type: furniture, tiles_marble or hardware.');
+    }
+    const client = await this.database.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const plan = await client.query<{ id: string; monthly_price_npr: string }>(
+        'SELECT id, monthly_price_npr FROM billing_plans WHERE code = $1 AND active = true', [input.planCode],
+      );
+      if (!plan.rows[0]) throw new BadRequestException('Choose an active plan.');
+      const settings = await client.query<{ trial_days: number; activation_expiry_hours: number }>(
+        'SELECT trial_days, activation_expiry_hours FROM platform_settings WHERE id = 1',
+      );
+      const trialDays = settings.rows[0]?.trial_days ?? TRIAL_LENGTH_DAYS;
+      const expiryHours = settings.rows[0]?.activation_expiry_hours ?? 48;
+      const tenantId = randomUUID(); const userId = randomUUID();
+      const slug = await createUniqueTenantSlug(client, input.companyName);
+      const unusablePasswordHash = await argon2.hash(randomBytes(48).toString('base64url'), {
+        type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1,
+      });
+      await client.query('INSERT INTO tenants (id, name, slug, business_type) VALUES ($1, $2, $3, $4)',
+        [tenantId, input.companyName.trim(), slug, input.businessType]);
+      await client.query(
+        `INSERT INTO users (id, tenant_id, email, display_name, password_hash, role)
+         VALUES ($1, $2, $3, $4, $5, 'owner')`,
+        [userId, tenantId, input.ownerEmail.trim().toLowerCase(), input.ownerName.trim(), unusablePasswordHash],
+      );
+      await client.query(
+        `INSERT INTO tenant_subscriptions (id, tenant_id, plan_id, status, trial_started_at, trial_ends_at, monthly_price_snapshot_npr)
+         VALUES ($1, $2, $3, 'trialing', now(), now() + ($4 * interval '1 day'), $5)`,
+        [randomUUID(), tenantId, plan.rows[0].id, trialDays, plan.rows[0].monthly_price_npr],
+      );
+      const inviteToken = randomBytes(32).toString('base64url');
+      await client.query(
+        `INSERT INTO owner_invites (id, tenant_id, user_id, token_hash, created_by, expires_at)
+         VALUES ($1, $2, $3, $4, $5, now() + ($6 * interval '1 hour'))`,
+        [randomUUID(), tenantId, userId, hashToken(inviteToken), adminId, expiryHours],
+      );
+      await writeAudit(client, adminId, 'client_created', 'tenant', tenantId, { tenantSlug: slug, planCode: input.planCode });
+      await client.query('COMMIT');
+      const activationPath = `/activate#token=${encodeURIComponent(inviteToken)}`;
+      const delivery = await this.sendEmail({
+        to: input.ownerEmail.trim().toLowerCase(),
+        subject: `Activate your Softvisory workspace for ${input.companyName.trim()}`,
+        heading: 'Activate your workspace',
+        paragraphs: [`Namaste ${input.ownerName.trim()},`, `Your ${trialDays}-day Softvisory trial workspace ${slug} is ready. Activate your owner account within ${expiryHours} hours using the secure link below.`],
+        actionLabel: 'Activate your workspace', actionUrl: `${this.email.appUrl()}${activationPath}`,
+      });
+      return { tenantId, tenantSlug: slug, activationPath, deliveryStatus: delivery.status };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async getClientDetail(tenantId: string): Promise<unknown> {
+    const tenant = await this.database.pool.query(
+      `SELECT t.id, t.name, t.slug, t.business_type, t.status AS tenant_status, t.created_at,
+              s.id AS subscription_id, s.status AS subscription_status, s.trial_started_at,
+              s.trial_ends_at, s.period_started_at, s.period_ends_at,
+              s.monthly_price_snapshot_npr, s.discount_type, s.discount_value,
+              p.code AS plan_code, p.name AS plan_name, p.max_users
+       FROM tenants t
+       LEFT JOIN tenant_subscriptions s ON s.tenant_id = t.id
+       LEFT JOIN billing_plans p ON p.id = s.plan_id
+       WHERE t.id = $1`,
+      [tenantId],
+    );
+    if (!tenant.rows[0]) throw new NotFoundException('Client workspace not found.');
+    const users = await this.database.pool.query(
+      `SELECT id, email, display_name, role, status, email_verified_at, last_login_at, created_at
+       FROM users WHERE tenant_id = $1 ORDER BY created_at`,
+      [tenantId],
+    );
+    const payments = await this.database.pool.query(
+      `SELECT id, payable_amount_npr, discount_code, transaction_reference, status, submitted_at, verified_at
+       FROM subscription_payments WHERE tenant_id = $1 ORDER BY submitted_at DESC LIMIT 20`,
+      [tenantId],
+    );
+    return { client: tenant.rows[0], users: users.rows, payments: payments.rows };
+  }
+
+  async setClientSuspended(tenantId: string, suspended: boolean, adminId: string): Promise<void> {
+    const client = await this.database.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query(
+        'UPDATE tenants SET status = $2 WHERE id = $1 RETURNING id',
+        [tenantId, suspended ? 'suspended' : 'active'],
+      );
+      if (!result.rows[0]) throw new NotFoundException('Client workspace not found.');
+      if (suspended) {
+        await client.query(
+          `UPDATE tenant_subscriptions SET status = 'suspended', updated_at = now()
+           WHERE tenant_id = $1 AND status IN ('trialing', 'active')`, [tenantId],
+        );
+        await client.query(
+          `UPDATE refresh_sessions SET revoked_at = now()
+           WHERE tenant_id = $1 AND revoked_at IS NULL`, [tenantId],
+        ).catch(() => undefined);
+      } else {
+        await client.query(
+          `UPDATE tenant_subscriptions
+           SET status = CASE WHEN period_ends_at > now() THEN 'active'
+                             WHEN trial_ends_at > now() THEN 'trialing' ELSE 'expired' END,
+               updated_at = now()
+           WHERE tenant_id = $1 AND status = 'suspended'`, [tenantId],
+        );
+      }
+      await writeAudit(client, adminId, suspended ? 'client_suspended' : 'client_reactivated', 'tenant', tenantId, {});
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async changeClientPlan(tenantId: string, planCode: string, adminId: string): Promise<void> {
+    const client = await this.database.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const plan = await client.query<{ id: string; monthly_price_npr: string }>(
+        'SELECT id, monthly_price_npr FROM billing_plans WHERE code = $1 AND active = true', [planCode],
+      );
+      if (!plan.rows[0]) throw new BadRequestException('Choose an active plan.');
+      const result = await client.query(
+        `UPDATE tenant_subscriptions SET plan_id = $2, monthly_price_snapshot_npr = $3, updated_at = now()
+         WHERE tenant_id = $1 RETURNING id`,
+        [tenantId, plan.rows[0].id, plan.rows[0].monthly_price_npr],
+      );
+      if (!result.rows[0]) throw new NotFoundException('Workspace subscription not found.');
+      await writeAudit(client, adminId, 'client_plan_changed', 'tenant', tenantId, { planCode });
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async extendTrial(tenantId: string, days: number, adminId: string): Promise<void> {
+    if (!Number.isInteger(days) || days < 1 || days > 90) {
+      throw new BadRequestException('Extend the trial by 1 to 90 days.');
+    }
+    const client = await this.database.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query(
+        `UPDATE tenant_subscriptions
+         SET status = 'trialing',
+             trial_started_at = COALESCE(trial_started_at, now()),
+             trial_ends_at = GREATEST(COALESCE(trial_ends_at, now()), now()) + ($2 * interval '1 day'),
+             updated_at = now()
+         WHERE tenant_id = $1 AND status IN ('trialing', 'expired') RETURNING id`,
+        [tenantId, days],
+      );
+      if (!result.rows[0]) throw new NotFoundException('No trial subscription to extend for this workspace.');
+      await writeAudit(client, adminId, 'trial_extended', 'tenant', tenantId, { days });
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async convertToPaid(tenantId: string, months: number, adminId: string): Promise<void> {
+    if (!Number.isInteger(months) || months < 1 || months > 24) {
+      throw new BadRequestException('Convert to paid for 1 to 24 months.');
+    }
+    const client = await this.database.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query(
+        `UPDATE tenant_subscriptions
+         SET status = 'active',
+             period_started_at = CASE WHEN period_ends_at > now() THEN period_started_at ELSE now() END,
+             period_ends_at = GREATEST(COALESCE(period_ends_at, now()), now()) + ($2 * interval '1 month'),
+             updated_at = now()
+         WHERE tenant_id = $1 RETURNING id`,
+        [tenantId, months],
+      );
+      if (!result.rows[0]) throw new NotFoundException('Workspace subscription not found.');
+      await writeAudit(client, adminId, 'converted_to_paid', 'tenant', tenantId, { months });
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async listActivations(): Promise<unknown[]> {
+    const result = await this.database.pool.query(
+      `SELECT i.id, i.created_at, i.expires_at, i.used_at, i.revoked_at,
+              t.id AS tenant_id, t.name AS company_name, t.slug,
+              u.email AS owner_email, u.display_name AS owner_name,
+              CASE WHEN i.used_at IS NOT NULL THEN 'used'
+                   WHEN i.revoked_at IS NOT NULL THEN 'revoked'
+                   WHEN i.expires_at <= now() THEN 'expired'
+                   ELSE 'pending' END AS status
+       FROM owner_invites i
+       JOIN tenants t ON t.id = i.tenant_id
+       JOIN users u ON u.id = i.user_id AND u.tenant_id = i.tenant_id
+       ORDER BY i.created_at DESC LIMIT 200`,
+    );
+    return result.rows;
+  }
+
+  async revokeActivation(inviteId: string, adminId: string): Promise<void> {
+    const client = await this.database.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query(
+        `UPDATE owner_invites SET revoked_at = now()
+         WHERE id = $1 AND used_at IS NULL AND revoked_at IS NULL RETURNING tenant_id`,
+        [inviteId],
+      );
+      if (!result.rows[0]) throw new NotFoundException('Pending activation link not found.');
+      await writeAudit(client, adminId, 'activation_revoked', 'owner_invite', inviteId, { tenantId: result.rows[0].tenant_id });
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async listDiscountCodes(): Promise<unknown[]> {
+    const result = await this.database.pool.query(
+      `SELECT id, code, discount_type, discount_value, plan_code, starts_at, ends_at,
+              max_uses, used_count, active, created_at, updated_at
+       FROM discount_codes ORDER BY created_at DESC`,
+    );
+    return result.rows;
+  }
+
+  async saveDiscountCode(
+    input: { code: string; discountType: 'fixed' | 'percentage'; discountValue: string;
+      planCode?: string | null; startsAt?: string | null; endsAt?: string | null;
+      maxUses?: number | null; active?: boolean },
+    adminId: string,
+    existingId?: string,
+  ): Promise<unknown> {
+    const code = input.code.trim().toUpperCase();
+    if (!/^[A-Z0-9][A-Z0-9-]{2,31}$/.test(code)) {
+      throw new BadRequestException('Discount code must be 3–32 characters: letters, numbers and hyphens, e.g. NEWYEAR50.');
+    }
+    if (!isDecimalAmount(input.discountValue) || compareDecimalAmounts(input.discountValue, '0.00') <= 0) {
+      throw new BadRequestException('Enter a discount value above zero.');
+    }
+    if (input.discountType === 'percentage' && compareDecimalAmounts(input.discountValue, '100.00') > 0) {
+      throw new BadRequestException('Percentage discounts cannot exceed 100%.');
+    }
+    if (input.maxUses != null && (!Number.isInteger(input.maxUses) || input.maxUses < 1)) {
+      throw new BadRequestException('Maximum uses must be a positive whole number or blank for unlimited.');
+    }
+    if (input.startsAt && input.endsAt && new Date(input.endsAt) <= new Date(input.startsAt)) {
+      throw new BadRequestException('End date must be after the start date.');
+    }
+    const client = await this.database.pool.connect();
+    try {
+      await client.query('BEGIN');
+      let result;
+      if (existingId) {
+        result = await client.query(
+          `UPDATE discount_codes SET code = $2, discount_type = $3, discount_value = $4, plan_code = $5,
+             starts_at = $6, ends_at = $7, max_uses = $8, active = $9, updated_at = now()
+           WHERE id = $1 RETURNING *`,
+          [existingId, code, input.discountType, input.discountValue, input.planCode || null,
+            input.startsAt || null, input.endsAt || null, input.maxUses ?? null, input.active !== false],
+        );
+        if (!result.rows[0]) throw new NotFoundException('Discount code not found.');
+      } else {
+        result = await client.query(
+          `INSERT INTO discount_codes (id, code, discount_type, discount_value, plan_code, starts_at, ends_at, max_uses, active, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+          [randomUUID(), code, input.discountType, input.discountValue, input.planCode || null,
+            input.startsAt || null, input.endsAt || null, input.maxUses ?? null, input.active !== false, adminId],
+        );
+      }
+      await writeAudit(client, adminId, existingId ? 'discount_code_updated' : 'discount_code_created',
+        'discount_code', result.rows[0].id, { code });
+      await client.query('COMMIT');
+      return result.rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      if (isUniqueViolation(error)) throw new ConflictException('That discount code already exists.');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async deleteDiscountCode(id: string, adminId: string): Promise<void> {
+    const client = await this.database.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query('DELETE FROM discount_codes WHERE id = $1 RETURNING code', [id]);
+      if (!result.rows[0]) throw new NotFoundException('Discount code not found.');
+      await writeAudit(client, adminId, 'discount_code_deleted', 'discount_code', id, { code: result.rows[0].code });
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async listEmailLog(): Promise<unknown[]> {
+    const result = await this.database.pool.query(
+      `SELECT id, recipient, subject, status, provider_id, error, created_at
+       FROM email_delivery_log ORDER BY created_at DESC LIMIT 100`,
+    );
+    return result.rows;
   }
 
   async applyDiscount(
@@ -1150,7 +1684,7 @@ async function writeAudit(
   adminId: string,
   action: string,
   entityType: string,
-  entityId: string,
+  entityId: string | null,
   details: Record<string, unknown>,
 ): Promise<void> {
   await client.query(

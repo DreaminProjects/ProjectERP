@@ -134,6 +134,11 @@ export class SubmitPaymentDto {
   @MaxLength(160)
   transactionReference!: string;
 
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  discountCode?: string;
+
   @IsIn(receiptTypes)
   receiptContentType!: typeof receiptTypes[number];
 
@@ -175,3 +180,42 @@ export class OwnerForgotPasswordDto {
   @IsEmail({}, { message: 'Enter a valid email address, e.g. owner@business.com.' }) @MaxLength(254) email!: string;
 }
 export class OwnerResetPasswordDto extends AdminResetPasswordDto {}
+
+export class CreateClientDto {
+  @IsString() @MinLength(2) @MaxLength(160) companyName!: string;
+  @IsIn(businessTypes) businessType!: typeof businessTypes[number];
+  @IsOptional() @IsString() @MaxLength(160) location?: string;
+  @IsString() @MinLength(1) @MaxLength(160) ownerName!: string;
+  @IsEmail({}, { message: 'Enter a valid owner email, e.g. owner@business.com.' }) @MaxLength(254) ownerEmail!: string;
+  @IsString() @Matches(/^[a-z][a-z0-9_]{1,31}$/) planCode!: string;
+}
+
+export class ChangePlanDto {
+  @IsString() @Matches(/^[a-z][a-z0-9_]{1,31}$/) planCode!: string;
+}
+
+export class ExtendTrialDto {
+  @IsInt() @Min(1) @Max(90) days!: number;
+}
+
+export class ConvertPaidDto {
+  @IsInt() @Min(1) @Max(24) months!: number;
+}
+
+export class DiscountCodeDto {
+  @IsString() @Matches(/^[A-Za-z0-9][A-Za-z0-9-]{2,31}$/, { message: 'Code must be 3–32 letters, numbers or hyphens, e.g. NEWYEAR50.' }) code!: string;
+  @IsIn(['fixed', 'percentage']) discountType!: 'fixed' | 'percentage';
+  @Matches(decimalPattern, { message: 'Enter the discount value as numbers only, e.g. 50.' }) discountValue!: string;
+  @IsOptional() @IsString() @Matches(/^[a-z][a-z0-9_]{1,31}$/) planCode?: string | null;
+  @IsOptional() @IsString() @MaxLength(40) startsAt?: string | null;
+  @IsOptional() @IsString() @MaxLength(40) endsAt?: string | null;
+  @IsOptional() @IsInt() @Min(1) @Max(100000) maxUses?: number | null;
+  @IsOptional() active?: boolean;
+}
+
+export class PlatformSettingsDto {
+  @IsString() @MinLength(1) @MaxLength(80) platformName!: string;
+  @IsOptional() @IsString() @MaxLength(254) supportEmail!: string;
+  @IsInt() @Min(1) @Max(90) trialDays!: number;
+  @IsInt() @Min(1) @Max(336) activationExpiryHours!: number;
+}
