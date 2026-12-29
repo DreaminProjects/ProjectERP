@@ -1,5 +1,5 @@
 import {
-  BadRequestException, Body, Controller, Get, Headers, Param, Post, Req, Res,
+  BadRequestException, Body, Controller, Get, Headers, Optional, Param, Post, Req, Res,
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
@@ -15,7 +15,10 @@ import { createPool } from './database';
 @Controller('inventory/notifications')
 export class NotificationsController {
   private readonly pool: Pool;
-  constructor(pool?: Pool) {
+  // @Optional: Nest cannot resolve the pg Pool class as a provider; without
+  // it the inventory service crashes on boot (2026-12-29 outage). Tests pass
+  // a fake pool directly.
+  constructor(@Optional() pool?: Pool) {
     this.pool = pool ?? createPool('smart-business-notifications');
   }
 

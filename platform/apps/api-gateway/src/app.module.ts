@@ -19,7 +19,7 @@ class HealthController {
     const checks = await Promise.all(
       Object.entries(this.services).map(async ([name, url]) => {
         try {
-          const response = await fetch(new URL('/health/ready', url), { signal: AbortSignal.timeout(2000) });
+          const response = await fetch(new URL('/health/ready', url), { signal: AbortSignal.timeout(5000) });
           return [name, response.ok] as const;
         } catch {
           return [name, false] as const;

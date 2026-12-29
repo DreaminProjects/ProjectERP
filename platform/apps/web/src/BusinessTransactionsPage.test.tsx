@@ -463,4 +463,19 @@ describe('customers modal and udharo rules', () => {
     const call = fetchMock.mock.calls.find(([input, init]) => String(input).endsWith('/inventory/transactions/sale') && init?.method === 'POST');
     expect(JSON.parse(String(call?.[1]?.body)).partyId).toBeUndefined();
   });
+
+  it('API failure shows unavailable/retry, never false empty stock or contacts', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/catalog/products')) return response({ products: [] });
+      if (url.endsWith('/inventory/business-identity')) return response({ identity: {} });
+      return response({ error: 'Upstream service unavailable' }, 503);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<><ToastHost /><BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales" /></>);
+    expect(await screen.findByText(/temporarily unavailable/)).toBeInTheDocument();
+    expect(screen.queryByText(/No products are in stock/)).toBeNull();
+    expect(screen.queryByText(/No customer contacts saved yet/)).toBeNull();
+    expect(screen.getByText(/Customer contacts could not be loaded/)).toBeInTheDocument();
+  });
 });
