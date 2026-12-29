@@ -33,8 +33,6 @@ import {
 } from 'lucide-react';
 import { apiFetchRaw } from './api-client';
 import { ActivationPage, AdminPortal, OwnerBillingPage, TrialRequestPage } from './BillingPortal';
-import { BusinessTransactionsPage } from './BusinessTransactionsPage';
-import { PeoplePage } from './PeoplePage';
 import {
   dashboards,
   getReviewFeatures,
@@ -42,15 +40,20 @@ import {
   type ReviewChoice,
   type ReviewFeature,
 } from './dashboard-data';
-import { PagePreview, type PreviewPageId } from './PagePreview';
-import { OverviewDashboard } from './OverviewDashboard';
-import { ErpDocumentsPage } from './ErpDocumentsPage';
-import { FloatingAssistant } from './FloatingAssistant';
+import type { PreviewPageId } from './PagePreview';
 import { TurnstileWidget, turnstileSiteKey } from './Turnstile';
 import { FieldError } from './ui-states';
 import { canSeeFeatureReview, hashForPage, resolvePage, type AppPage } from './routing';
 
 const MarketingSite = lazy(() => import('./MarketingSite').then((module) => ({ default: module.MarketingSite })));
+// Signed-in pages load on demand: the login/landing shell stays small and
+// fast on mobile data instead of shipping every module up front.
+const BusinessTransactionsPage = lazy(() => import('./BusinessTransactionsPage').then((m) => ({ default: m.BusinessTransactionsPage })));
+const PeoplePage = lazy(() => import('./PeoplePage').then((m) => ({ default: m.PeoplePage })));
+const PagePreview = lazy(() => import('./PagePreview').then((m) => ({ default: m.PagePreview })));
+const OverviewDashboard = lazy(() => import('./OverviewDashboard').then((m) => ({ default: m.OverviewDashboard })));
+const ErpDocumentsPage = lazy(() => import('./ErpDocumentsPage').then((m) => ({ default: m.ErpDocumentsPage })));
+const FloatingAssistant = lazy(() => import('./FloatingAssistant').then((m) => ({ default: m.FloatingAssistant })));
 
 interface AuthUser {
   id: string;
@@ -328,10 +331,9 @@ export function App() {
   if (route === '/activate') return <ActivationPage />;
   if (route === '/admin') return <AdminPortal />;
 
-  if (loading) {
-    return <LoadingScreen />;
-  }
-
+  // Show the sign-in form immediately: on the free tier the session-restore
+  // request can wait for the sleeping API to wake, and a spinner-only screen
+  // for that long reads as broken. If a session exists it swaps in.
   if (!user || !accessToken) {
     return (
       <LoginScreen
@@ -341,6 +343,7 @@ export function App() {
         onCaptchaToken={setCaptchaToken}
         onSubmit={handleLogin}
         onClearError={() => setAuthError('')}
+        checkingSession={loading}
       />
     );
   }
@@ -502,6 +505,7 @@ export function App() {
         </header>
 
         <div className="page-wrap">
+          <Suspense fallback={<p className="page-loading" role="status">Loading…</p>}>
           {activePage === 'overview' && (
             <OverviewDashboard
               accessToken={accessToken}
@@ -567,6 +571,7 @@ export function App() {
             />
           )}
 
+          </Suspense>
           <footer className="page-footer">
             <span>Smart Business Nepal <span className="footer-dot">·</span> {isLiveBusinessPage(activePage) ? 'Live ERP workspace' : 'ERP workspace'}</span>
             <span>Built for Nepal's growing businesses</span>
@@ -574,11 +579,13 @@ export function App() {
         </div>
       </main>
 
-      <FloatingAssistant
-        accessToken={accessToken}
-        businessName={user.tenantName || user.displayName}
-        onOpenTool={(page) => navigateTo(page)}
-      />
+      <Suspense fallback={null}>
+        <FloatingAssistant
+          accessToken={accessToken}
+          businessName={user.tenantName || user.displayName}
+          onOpenTool={(page) => navigateTo(page)}
+        />
+      </Suspense>
 
       {commandOpen && (
         <div
@@ -651,7 +658,9 @@ function LoginScreen({
   onCaptchaToken,
   onSubmit,
   onClearError,
+  checkingSession,
 }: {
+  checkingSession?: boolean;
   error: string;
   captchaRequired: boolean;
   captchaReset: number;
@@ -660,6 +669,12 @@ function LoginScreen({
   onClearError: () => void;
 }) {
   const [submitting, setSubmitting] = useState(false);
+  const [slowSignIn, setSlowSignIn] = useState(false);
+  useEffect(() => {
+    if (!submitting) { setSlowSignIn(false); return; }
+    const timer = setTimeout(() => setSlowSignIn(true), 3000);
+    return () => clearTimeout(timer);
+  }, [submitting]);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   // Inline validation (Postel): say what is wrong beside the field, in plain
@@ -718,9 +733,15 @@ function LoginScreen({
           {captchaRequired && turnstileSiteKey && (
             <TurnstileWidget onToken={onCaptchaToken} resetSignal={captchaReset} />
           )}
-          <button className="sign-in-button" type="submit" disabled={submitting}>
-            {submitting ? 'Signing in…' : 'Sign in'} {!submitting && <ArrowRight size={17} />}
+          <button className="sign-in-button" type="submit" disabled={submitting} aria-live="polite">
+            {submitting ? (slowSignIn ? 'Waking the server, please wait…' : 'Signing in…') : 'Sign in'} {!submitting && <ArrowRight size={17} />}
           </button>
+          {submitting && slowSignIn && (
+            <p className="field-hint" role="status">First sign-in after a quiet period can take up to a minute while the server wakes. Your details are safe — no need to tap again.</p>
+          )}
+          {!submitting && checkingSession && (
+            <p className="field-hint" role="status">Checking for an existing sign-in…</p>
+          )}
         </form>
         <div className="login-security"><ShieldCheck size={16} /><span>Encrypted sign-in</span></div>
         <div className="login-links"><a href="/request-trial">Request a 15-day trial</a><a href="/">Softvisory website</a><a href="/admin">Platform administrator</a></div>
