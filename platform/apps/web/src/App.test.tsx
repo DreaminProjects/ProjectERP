@@ -13,6 +13,7 @@ function response(body: unknown, status = 200): Response {
     ok: status >= 200 && status < 300,
     status,
     json: async () => body,
+    headers: new Headers(),
   } as Response;
 }
 
@@ -56,6 +57,7 @@ describe('industry dashboard review', () => {
     fireEvent.change(screen.getByLabelText('Business workspace'), { target: { value: 'sample-store' } });
     fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'owner@example.test' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'not-a-real-password' } });
+    vi.mocked(fetch).mockResolvedValueOnce(response({ status: 'ready' })); // health preflight
     vi.mocked(fetch).mockResolvedValueOnce(response({
       accessToken: 'test-access-token',
       user: {
@@ -105,6 +107,7 @@ describe('industry dashboard review', () => {
   it('opens live pages and clearly marks unfinished modules without sample data', async () => {
     render(<App />);
     await screen.findByRole('heading', { name: 'Welcome back' });
+    vi.mocked(fetch).mockResolvedValueOnce(response({ status: 'ready' })); // health preflight
     vi.mocked(fetch).mockResolvedValueOnce(response({
       accessToken: 'test-access-token',
       user: {
@@ -227,6 +230,7 @@ describe('industry dashboard review', () => {
     fireEvent.change(screen.getByLabelText('Business workspace'), { target: { value: 'sample-store' } });
     fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'owner@example.test' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'not-a-real-password' } });
+    vi.mocked(fetch).mockResolvedValueOnce(response({ status: 'ready' })); // health preflight
     vi.mocked(fetch).mockResolvedValueOnce(response({
       statusCode: 401, message: 'Invalid credentials', code: 'invalid_credentials',
       captchaRequired: true, retryAfterSeconds: 4,
@@ -243,6 +247,7 @@ describe('industry dashboard review', () => {
     fireEvent.change(screen.getByLabelText('Business workspace'), { target: { value: 'sample-store' } });
     fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'owner@example.test' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'not-a-real-password' } });
+    vi.mocked(fetch).mockResolvedValueOnce(response({ status: 'ready' })); // health preflight
     vi.mocked(fetch).mockResolvedValueOnce(response({
       statusCode: 429, message: 'Too many sign-in attempts. Please wait before trying again.',
       code: 'too_many_attempts', captchaRequired: false, retryAfterSeconds: 42,
@@ -257,6 +262,7 @@ describe('industry dashboard review', () => {
     fireEvent.change(screen.getByLabelText('Business workspace'), { target: { value: 'sample-store' } });
     fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'staff@example.test' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'not-a-real-password' } });
+    vi.mocked(fetch).mockResolvedValueOnce(response({ status: 'ready' })); // health preflight
     vi.mocked(fetch).mockResolvedValueOnce(response({
       accessToken: 'test-access-token',
       user: {
