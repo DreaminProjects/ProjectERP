@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Download, Eye, Printer, Wallet, X } from 'lucide-react';
+import { Banknote, CalendarDays, Check, ChevronRight, Coins, CreditCard, Download, Eye, FileText, Landmark, LayoutGrid, MoreHorizontal, Plus, Printer, Truck, User, Users, Wallet, X, Zap } from 'lucide-react';
 import { apiFetch, errorMessage } from './api-client';
 import { CustomSelect, DateField, todayIso } from './controls';
 import { ReceiptDocument, type BusinessIdentity } from './ReceiptDocument';
@@ -12,9 +12,9 @@ interface Due { id: string; segment: Segment; name: string; phone?: string; pan?
 interface History { id: string; segment: Segment; name: string; phone?: string; pan?: string; source: string; receipt_no?: string; amount_npr: string; payment_date: string; payment_method: string; reference?: string; status: string; }
 interface ChartDay { day: string; cash_in_npr: string; cash_out_npr: string; }
 interface Data { dues: Due[]; history: History[]; chart: ChartDay[]; employees: { id: string; name: string }[]; identity: BusinessIdentity; }
-const tabs: { id: Tab; label: string }[] = [
-  { id: 'overview', label: 'Overview' }, { id: 'customer', label: 'Customers' },
-  { id: 'supplier', label: 'Suppliers' }, { id: 'employee', label: 'Employees' },
+const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
+  { id: 'overview', label: 'Overview', icon: <LayoutGrid size={18} /> }, { id: 'customer', label: 'Customers', icon: <Users size={18} /> },
+  { id: 'supplier', label: 'Suppliers', icon: <Truck size={18} /> }, { id: 'employee', label: 'Employees', icon: <User size={18} /> },
 ];
 const npr = (v: number | string) => `NPR ${Number(v || 0).toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const sum = (rows: { balance_npr?: string; amount_npr?: string }[], key: 'balance_npr' | 'amount_npr') =>
@@ -31,6 +31,7 @@ export function PaymentsPage({ accessToken, businessName }: { accessToken: strin
   const [settling, setSettling] = useState<Due | null>(null);
   const [receipt, setReceipt] = useState<History | null>(null);
   const [thermal, setThermal] = useState(false);
+  const [showAllHistory, setShowAllHistory] = useState(false);
 
   async function load() {
     setError('');
@@ -44,6 +45,12 @@ export function PaymentsPage({ accessToken, businessName }: { accessToken: strin
   function chooseTab(next: Tab) {
     setTab(next);
     window.history.replaceState(null, '', next === 'overview' ? '/payments' : `/payments?tab=${next}`);
+  }
+  function quickAction(segment: Segment) {
+    chooseTab(segment);
+    const firstDue = dues.filter((d) => d.segment === segment).sort((a, b) => b.age_days - a.age_days)[0];
+    if (firstDue) setSettling(firstDue);
+    else showToast('info', `No open ${segment} dues to settle.`);
   }
   async function post(path: string, body: unknown, message: string) {
     setBusy(true);
@@ -75,35 +82,42 @@ export function PaymentsPage({ accessToken, businessName }: { accessToken: strin
   const segmentDues = (segment: Segment) => dues.filter((d) => d.segment === segment);
   const segmentHistory = (segment: Segment) => history.filter((h) => h.segment === segment);
 
+  const chartIn = data ? data.chart.reduce((t, d) => t + Number(d.cash_in_npr || 0), 0) : 0;
+  const chartOut = data ? data.chart.reduce((t, d) => t + Number(d.cash_out_npr || 0), 0) : 0;
   return <section className="live-inventory-page payments-page" aria-label="Payments">
-    <header className="page-title-row"><div><h1>Payments</h1><p>Customer collections, supplier payments and employee settlements in one place.</p></div>
+    <header className="payments-header"><div className="payments-heading"><span className="payments-title-icon"><Wallet size={28} /></span>
+      <div><h1>Payments</h1><p>Track and manage customer collections, supplier payments and employee settlements.</p></div></div>
       <div className="payments-range" role="group" aria-label="Chart range">{[14, 30].map((d) =>
-        <button key={d} type="button" className={days === d ? 'primary-action' : 'secondary-action'} onClick={() => setDays(d)}>{d} days</button>)}</div>
+        <button key={d} type="button" aria-pressed={days === d} className={days === d ? 'active' : ''} onClick={() => setDays(d)}><CalendarDays size={17} /> Last {d} days</button>)}</div>
     </header>
     <nav className="payments-tabs" aria-label="Payment segments">{tabs.map((item) =>
-      <button key={item.id} type="button" aria-pressed={tab === item.id} className={tab === item.id ? 'active' : ''} onClick={() => chooseTab(item.id)}>{item.label}</button>)}</nav>
+      <button key={item.id} type="button" aria-pressed={tab === item.id} className={tab === item.id ? 'active' : ''} onClick={() => chooseTab(item.id)}>{item.icon}{item.label}</button>)}</nav>
     {error && <ErrorState title="Payments need attention" description={error} onRetry={() => void load()} />}
     {!data && !error && <p role="status">Loading payments…</p>}
     {data && tab === 'overview' && <>
-      <div className="payments-kpis">
-        <Kpi label="Receivable (customers)" value={npr(sum(segmentDues('customer'), 'balance_npr'))} />
-        <Kpi label="Payable (suppliers)" value={npr(sum(segmentDues('supplier'), 'balance_npr'))} />
-        <Kpi label="Employee dues" value={npr(sum(segmentDues('employee'), 'balance_npr'))} />
-        <Kpi label="Collected this month" value={npr(collectedMonth)} />
-        <Kpi label="Paid this month" value={npr(paidMonth)} />
-        <Kpi label="Overdue (30+ days)" value={`${overdue.length} · ${npr(sum(overdue, 'balance_npr'))}`} />
+      <div className="payments-kpis payments-kpis-overview">
+        <Kpi icon={<Users size={20} />} label="Receivable (Customers)" value={npr(sum(segmentDues('customer'), 'balance_npr'))} />
+        <Kpi icon={<Truck size={20} />} label="Payable (Suppliers)" value={npr(sum(segmentDues('supplier'), 'balance_npr'))} />
+        <Kpi icon={<User size={20} />} label="Employee Dues" value={npr(sum(segmentDues('employee'), 'balance_npr'))} />
+        <Kpi icon={<Coins size={20} />} label="Collected This Month" value={npr(collectedMonth)} />
+        <Kpi icon={<CreditCard size={20} />} label="Paid This Month" value={npr(paidMonth)} />
       </div>
-      <CashChart chart={data.chart} />
-      <div className="payments-segments">{(['customer', 'supplier', 'employee'] as Segment[]).map((segment) =>
-        <button key={segment} type="button" className="panel payments-segment-card" onClick={() => chooseTab(segment)}>
-          <Wallet size={20} /><strong>{segment === 'customer' ? 'Customers' : segment === 'supplier' ? 'Suppliers' : 'Employees'}</strong>
-          <span>{segmentDues(segment).length} open dues</span><b>{npr(sum(segmentDues(segment), 'balance_npr'))}</b>
-          <small>Settled: {npr(sum(segmentHistory(segment), 'amount_npr'))}</small>
-        </button>)}</div>
-      <HistoryTable rows={history.slice(0, 20)} title="Recent payment history" onReceipt={setReceipt} />
+      <div className="payments-overview-grid">
+        <CashChart chart={data.chart} days={days} />
+        <PaymentDistribution cashIn={chartIn} cashOut={chartOut} />
+        <section className="panel payments-quick" aria-label="Quick actions">
+          <h2><span className="payments-panel-icon"><Zap size={19} /></span>Quick Actions</h2>
+          <button type="button" onClick={() => quickAction('customer')}><Plus size={18} />Record Customer Receipt</button>
+          <button type="button" onClick={() => quickAction('supplier')}><Plus size={18} />Record Supplier Payment</button>
+          <button type="button" onClick={() => quickAction('employee')}><Users size={18} />Settle Employee Due</button>
+          <button type="button" onClick={() => { setShowAllHistory(true); document.getElementById('payments-history')?.scrollIntoView({ behavior: 'smooth' }); }}><FileText size={18} />View All Payments<ChevronRight size={17} /></button>
+        </section>
+      </div>
+      <HistoryTable rows={showAllHistory ? history : history.slice(0, 10)} title="Recent Payment History" onReceipt={setReceipt}
+        onViewAll={() => setShowAllHistory(true)} showViewAll={!showAllHistory && history.length > 10} />
     </>}
     {data && tab !== 'overview' && <SegmentDashboard segment={tab} dues={segmentDues(tab)} history={segmentHistory(tab)}
-      chart={data.chart} employees={data.employees} busy={busy} onSettle={setSettling} onReceipt={setReceipt} post={post} />}
+      employees={data.employees} busy={busy} onSettle={setSettling} onReceipt={setReceipt} post={post} />}
     {settling && <ModalShell size="md" busy={busy} ariaLabel="Settle payment" icon={<Wallet size={18} />}
       title={settling.segment === 'customer' ? 'Record collection' : 'Settle payment'}
       subtitle={`${settling.name} · ${settling.source} · Balance ${npr(settling.balance_npr)}`}
@@ -139,23 +153,37 @@ export function PaymentsPage({ accessToken, businessName }: { accessToken: strin
   </section>;
 }
 
-function Kpi({ label, value }: { label: string; value: string }) {
-  return <div className="reports-stat"><small>{label}</small><strong>{value}</strong></div>;
+function Kpi({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
+  return <div className="payments-kpi"><span className="payments-kpi-icon">{icon}</span><small>{label}</small><strong>{value}</strong></div>;
 }
-function CashChart({ chart, segment }: { chart: ChartDay[]; segment?: Segment }) {
+function CashChart({ chart, days }: { chart: ChartDay[]; days: number }) {
   const max = Math.max(1, ...chart.flatMap((d) => [Number(d.cash_in_npr), Number(d.cash_out_npr)]));
+  const ticks = [1, .8, .6, .4, .2, 0].map((f) => Math.round(max * f));
+  const labelEvery = Math.max(1, Math.ceil(chart.length / 6));
   return <section className="panel payments-chart" aria-label="Cash in and out chart">
-    <div className="preview-table-toolbar"><div className="preview-table-title"><h2>Cash in / out</h2>
-      <p>{segment ? 'Overall business cash flow' : 'Real recorded payments'} · last {chart.length} days</p></div>
-      <span className="payments-legend"><i className="in" /> In <i className="out" /> Out</span></div>
-    <div className="payments-bars">{chart.map((day) => <div key={day.day} className="payments-bar-day" title={`${day.day}: in ${npr(day.cash_in_npr)}, out ${npr(day.cash_out_npr)}`}>
-      <span className="bar in" style={{ height: `${Math.max(2, Number(day.cash_in_npr) / max * 100)}%` }} />
-      <span className="bar out" style={{ height: `${Math.max(2, Number(day.cash_out_npr) / max * 100)}%` }} />
-      <small>{day.day.slice(8)}</small></div>)}</div>
+    <div className="payments-panel-head"><div><h2><span className="payments-panel-icon">▥</span>Cash In / Out</h2>
+      <p>Real recorded payments for the last {days} days.</p></div>
+      <span className="payments-legend"><i className="in" /> Cash In (Receipts) <i className="out" /> Cash Out (Payments)</span></div>
+    <div className="payments-chart-body"><div className="payments-y-axis">{ticks.map((t) => <span key={t}>{t >= 1000 ? `${Math.round(t / 1000)}K` : t}</span>)}</div>
+    <div className="payments-bars">{chart.map((day, i) => <div key={day.day} className="payments-bar-day" title={`${day.day}: in ${npr(day.cash_in_npr)}, out ${npr(day.cash_out_npr)}`}>
+      <span className="bar in" style={{ height: `${Math.max(1, Number(day.cash_in_npr) / max * 100)}%` }} />
+      <span className="bar out" style={{ height: `${Math.max(1, Number(day.cash_out_npr) / max * 100)}%` }} />
+      {(i % labelEvery === 0 || i === chart.length - 1) && <small>{new Date(`${day.day}T00:00:00`).toLocaleDateString('en-GB', { month: 'short', day: 'numeric' })}</small>}</div>)}</div></div>
   </section>;
 }
-function SegmentDashboard({ segment, dues, history, chart, employees, busy, onSettle, onReceipt, post }: {
-  segment: Segment; dues: Due[]; history: History[]; chart: ChartDay[]; employees: { id: string; name: string }[];
+function PaymentDistribution({ cashIn, cashOut }: { cashIn: number; cashOut: number }) {
+  const total = cashIn + cashOut; const inPct = total ? cashIn / total * 100 : 0; const outPct = total ? 100 - inPct : 0;
+  return <section className="panel payments-distribution" aria-label="Payment distribution">
+    <h2><span className="payments-panel-icon"><Users size={19} /></span>Payment Distribution</h2>
+    <div className="payments-donut" style={{ background: total ? `conic-gradient(#2f9e44 0 ${inPct}%, #f5a623 ${inPct}% 100%)` : '#e2e8f0' }}>
+      <div><small>NPR</small><strong>{total.toLocaleString('en-NP', { minimumFractionDigits: 2 })}</strong><span>Total</span></div></div>
+    <div className="payments-distribution-legend">
+      <p><i className="in" />Cash In (Receipts)<b>{npr(cashIn)}</b><span>{inPct.toFixed(0)}%</span></p>
+      <p><i className="out" />Cash Out (Payments)<b>{npr(cashOut)}</b><span>{outPct.toFixed(0)}%</span></p>
+    </div></section>;
+}
+function SegmentDashboard({ segment, dues, history, employees, busy, onSettle, onReceipt, post }: {
+  segment: Segment; dues: Due[]; history: History[]; employees: { id: string; name: string }[];
   busy: boolean; onSettle: (due: Due) => void; onReceipt: (row: History) => void;
   post: (path: string, body: unknown, message: string) => Promise<boolean>;
 }) {
@@ -163,12 +191,11 @@ function SegmentDashboard({ segment, dues, history, chart, employees, busy, onSe
   const overdue = dues.filter((d) => d.age_days > 30);
   return <>
     <div className="payments-kpis">
-      <Kpi label={`${title} dues`} value={npr(sum(dues, 'balance_npr'))} />
-      <Kpi label="Open dues" value={String(dues.length)} />
-      <Kpi label="Overdue (30+ days)" value={`${overdue.length} · ${npr(sum(overdue, 'balance_npr'))}`} />
-      <Kpi label="Settled total" value={npr(sum(history, 'amount_npr'))} />
+      <Kpi icon={<Wallet size={20} />} label={`${title} dues`} value={npr(sum(dues, 'balance_npr'))} />
+      <Kpi icon={<FileText size={20} />} label="Open dues" value={String(dues.length)} />
+      <Kpi icon={<CalendarDays size={20} />} label="Overdue (30+ days)" value={`${overdue.length} · ${npr(sum(overdue, 'balance_npr'))}`} />
+      <Kpi icon={<Check size={20} />} label="Settled total" value={npr(sum(history, 'amount_npr'))} />
     </div>
-    <CashChart chart={chart} segment={segment} />
     {segment === 'employee' && <div className="payments-employee-forms">
       <form className="live-form-card panel" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget);
         void post('/api/v1/inventory/people/payroll', { personId: f.get('personId'), periodStart: f.get('periodStart'), periodEnd: f.get('periodEnd'), amountDueNpr: f.get('amountDueNpr') }, 'Salary due saved.'); }}>
@@ -202,14 +229,24 @@ function SegmentDashboard({ segment, dues, history, chart, employees, busy, onSe
     <HistoryTable rows={history} title={`${title} payment history`} onReceipt={onReceipt} />
   </>;
 }
-function HistoryTable({ rows, title, onReceipt }: { rows: History[]; title: string; onReceipt: (row: History) => void }) {
-  return <section className="preview-table-panel panel"><div className="preview-table-toolbar"><div className="preview-table-title"><h2>{title}</h2></div></div>
-    <div className="preview-table-scroll"><table className="preview-table"><thead><tr>
-      <th>Date</th><th>Name</th><th>Source</th><th>Method</th><th>Reference</th><th>Amount</th><th>Status</th><th>Receipt</th>
+function HistoryTable({ rows, title, onReceipt, onViewAll, showViewAll }: { rows: History[]; title: string; onReceipt: (row: History) => void; onViewAll?: () => void; showViewAll?: boolean }) {
+  const statusLabel = (status: string) => ['settled', 'paid', 'completed'].includes(status.toLowerCase()) ? 'Completed' : status.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+  const partyIcon = (segment: Segment) => segment === 'supplier' ? <Truck size={17} /> : segment === 'employee' ? <User size={17} /> : <Users size={17} />;
+  return <section id="payments-history" className="preview-table-panel panel payments-history"><div className="preview-table-toolbar">
+    <div className="preview-table-title"><h2><span className="payments-panel-icon"><FileText size={18} /></span>{title}</h2></div>
+    {showViewAll && <button type="button" className="payments-view-all" onClick={onViewAll}>View All Payments →</button>}</div>
+    <div className="preview-table-scroll"><table className="preview-table payments-history-table"><thead><tr>
+      <th>Date</th><th>Party</th><th>Type</th><th>Method</th><th>Amount (NPR)</th><th>Reference</th><th>Status</th><th>Actions</th>
     </tr></thead><tbody>
-      {rows.map((row) => <tr key={`${row.source}-${row.id}`}><td>{row.payment_date}</td><td>{row.name}</td><td>{row.source}</td>
-        <td>{methodLabel(row.payment_method)}</td><td>{row.reference || '—'}</td><td>{npr(row.amount_npr)}</td><td>{row.status}</td>
-        <td><button type="button" className="row-action" aria-label={`View receipt for ${row.name}`} onClick={() => onReceipt(row)}><Eye size={14} /></button></td></tr>)}
+      {rows.map((row) => <tr key={`${row.source}-${row.id}`}>
+        <td>{new Date(`${row.payment_date}T00:00:00`).toLocaleDateString('en-GB', { month: 'short', day: 'numeric', year: 'numeric' })}</td>
+        <td><span className="payments-party">{partyIcon(row.segment)}<strong>{row.name}</strong></span></td>
+        <td><span className={`payments-type ${row.segment === 'customer' ? 'in' : 'out'}`}>{row.segment === 'customer' ? 'Receipt (In)' : 'Payment (Out)'}</span></td>
+        <td><span className="payments-method">{row.payment_method === 'bank' ? <Landmark size={16} /> : <Banknote size={16} />}{methodLabel(row.payment_method)}</span></td>
+        <td className="payments-amount">{Number(row.amount_npr).toLocaleString('en-NP', { minimumFractionDigits: 2 })}</td>
+        <td>{row.reference || row.receipt_no || '—'}</td>
+        <td><span className="payments-status"><Check size={14} />{statusLabel(row.status)}</span></td>
+        <td><button type="button" className="row-action" aria-label={`View receipt for ${row.name}`} onClick={() => onReceipt(row)}><MoreHorizontal size={18} /></button></td></tr>)}
       {!rows.length && <tr><td colSpan={8}><EmptyState title="No payment history yet" description="Recorded payments will appear here with printable receipts." /></td></tr>}
     </tbody></table></div></section>;
 }
