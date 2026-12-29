@@ -7,9 +7,15 @@
  * single container instead of five services. Databases stay separate
  * (auth/catalog/inventory/sales) on Neon; only compute is merged.
  *
- * Boot order: migrations (idempotent) -> services -> wait /health/ready ->
- * gateway on $PORT. Gateway /health/live therefore only answers once every
- * service is ready. Children restart with exponential backoff; SIGTERM is
+ * Boot order: gateway on $PORT FIRST -> migrations (idempotent) -> services
+ * -> wait /health/ready. This order is load-bearing: Render scans for an
+ * open port and health-checks /health/live; when children started first,
+ * an internal service (catalog, then sales) claimed the public port and
+ * every /api/v1/* request 404'd on the wrong process while health stayed
+ * green (2026-12-29 login outage). Gateway /health/live answers at once;
+ * /health/ready stays 503 until every downstream service is ready, and the
+ * proxy returns 503 until upstreams accept connections. Children also bind
+ * loopback only. Children restart with exponential backoff; SIGTERM is
  * forwarded so Render deploys/restarts shut down cleanly.
  */
 'use strict';
@@ -176,6 +182,10 @@ async function main() {
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
 
+  const gatewayPort = process.env.PORT || 10000;
+  supervise('gateway', path.join(APP_ROOT, 'apps', 'api-gateway', 'dist', 'main.js'), gatewayEnv(process.env));
+  await waitReady('gateway', `http://127.0.0.1:${gatewayPort}/health/live`);
+  console.info(`[supervisor] gateway live on port ${gatewayPort}; starting services`);
   await runMigrations(process.env);
   for (const service of SERVICES) {
     supervise(service.name, serviceEntry(service), childEnv(service, process.env));
@@ -184,10 +194,7 @@ async function main() {
     await waitReady(service.name, `http://127.0.0.1:${service.port}/health/ready`);
     console.info(`[supervisor] ${service.name} ready`);
   }
-  const gatewayPort = process.env.PORT || 10000;
-  supervise('gateway', path.join(APP_ROOT, 'apps', 'api-gateway', 'dist', 'main.js'), gatewayEnv(process.env));
-  await waitReady('gateway', `http://127.0.0.1:${gatewayPort}/health/live`);
-  console.info(`[supervisor] gateway live on port ${gatewayPort}; all services ready`);
+  console.info('[supervisor] all services ready');
 }
 
 if (require.main === module) {
