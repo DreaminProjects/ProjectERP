@@ -33,3 +33,6 @@
   .receipt-print-area{position:absolute;inset:0;max-width:none;border:none;border-radius:0;margin:0;padding:0}
   .receipt-actions{display:none}
 }
+
+.receipt-logo-fallback{width:48px;height:48px;border-radius:10px;background:#166534;color:#fff;display:grid;place-items:center;font-size:24px;font-weight:800;flex:none}
+.receipt-document.thermal{max-width:320px;padding:14px;font-size:12px}.receipt-document.thermal .receipt-head,.receipt-document.thermal .receipt-meta,.receipt-document.thermal .receipt-totals,.receipt-document.thermal .receipt-foot{flex-direction:column}.receipt-document.thermal .receipt-title,.receipt-document.thermal .receipt-meta dl{text-align:left}

@@ -21,6 +21,18 @@ describe('standard receipt', () => {
     rerender(<ReceiptDocument data={{ ...base, kind: 'sale', vatNpr: '8450', totalNpr: '73450' }} />);
     expect(screen.getByRole('heading', { name: 'Tax Invoice' })).toBeTruthy();
   });
+  it('shows real business identity and never Softvisory or a fake regd number', () => {
+    const { rerender } = render(<ReceiptDocument data={{ ...base, kind: 'sale', identity: {
+      legalName: 'Daunne Furniture Pvt. Ltd.', registrationNumber: '601234567', address: 'Kawasoti-3',
+      city: 'Nawalpur', phone: '9861544600', ownerName: 'Ram Gaihre',
+    } }} />);
+    expect(screen.getByText('Daunne Furniture Pvt. Ltd.')).toBeTruthy();
+    expect(screen.getByText('Regd/PAN: 601234567')).toBeTruthy();
+    expect(screen.getByText(/Founder\/Owner: Ram Gaihre/)).toBeTruthy();
+    expect(screen.queryByText(/Softvisory/)).toBeNull();
+    rerender(<ReceiptDocument data={{ ...base, kind: 'sale', draft: true }} />);
+    expect(screen.getByText('Regd/PAN: add in Settings')).toBeTruthy();
+  });
   it('amount words lakh grouping', () => {
     expect(amountInWords(125000)).toBe('One Lakh Twenty Five Thousand Rupees Only');
   });

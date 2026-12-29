@@ -39,8 +39,9 @@ function settlementDatabase({ duplicate = false, transactionOpen = true, transac
       if (sql.includes('UPDATE account_parties')) {
         return { rowCount: 1, rows: [] };
       }
+      if (sql.includes('receipt_sequences')) return { rowCount: 1, rows: [{ receipt_no: '1' }] };
       if (sql.includes('INSERT INTO account_settlements')) {
-        return { rowCount: 1, rows: [{ id: transactionId }] };
+        return { rowCount: 1, rows: [{ id: transactionId, receipt_no: '1' }] };
       }
       return { rowCount: 0, rows: [] };
     },

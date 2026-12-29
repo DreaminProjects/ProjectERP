@@ -32,7 +32,7 @@ export const PAGE_PATHS: Record<AppPage, string> = {
   workflow: '/custom-orders',
   orders: '/orders',
   adjustments: '/returns',
-  payroll: '/payments-due',
+  payroll: '/payments',
   accounting: '/accounting',
   reports: '/reports',
   employees: '/employees',
@@ -62,6 +62,7 @@ const PATH_PAGES = new Map<string, AppPage>([
   ['/workflow', 'workflow'],
   ['/adjustments', 'adjustments'],
   ['/hr-payroll', 'hr-payroll'],
+  ['/payments-due', 'payroll'],
   ['/salary', 'salary'],
   ['/hr-settings', 'hr-settings'],
 ]);

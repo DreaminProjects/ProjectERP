@@ -9,11 +9,12 @@ describe('clean pathname routing', () => {
     expect(pathForPage('overview')).toBe('/dashboard');
     expect(pathForPage('workflow')).toBe('/custom-orders');
     expect(pathForPage('adjustments')).toBe('/returns');
-    expect(pathForPage('payroll')).toBe('/payments-due');
+    expect(pathForPage('payroll')).toBe('/payments');
+    expect(pageFromPath('/payments-due')).toBe('payroll');
     expect(pathForPage('hr-payroll')).toBe('/payroll');
     expect(pathForPage('salary')).toBe('/salary-structure');
     expect(pathForPage('hr-settings')).toBe('/settings');
-    for (const path of ['/dashboard','/sales','/customers','/inventory','/purchases','/suppliers','/custom-orders','/orders','/returns','/payments-due','/accounting','/reports','/employees','/designations','/attendance','/leave','/holidays','/shifts','/payroll','/salary-structure','/reimbursements','/messages','/whatsapp','/sms','/announcements','/settings','/crm']) {
+    for (const path of ['/dashboard','/sales','/customers','/inventory','/purchases','/suppliers','/custom-orders','/orders','/returns','/payments','/accounting','/reports','/employees','/designations','/attendance','/leave','/holidays','/shifts','/payroll','/salary-structure','/reimbursements','/messages','/whatsapp','/sms','/announcements','/settings','/crm']) {
       expect(isProtectedPath(path), path).toBe(true);
       expect(pageFromPath(path), path).not.toBeNull();
     }

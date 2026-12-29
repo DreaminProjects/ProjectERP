@@ -154,11 +154,26 @@ export class HrController {
     };
     const spec = map[resource];
     if (!spec || !spec[1].includes(act)) throw new BadRequestException('Unsupported HR action.');
+    if (resource === 'reimbursements' && act === 'paid') {
+      const method = typeof b.paymentMethod === 'string' ? b.paymentMethod : 'cash';
+      if (!['cash','bank','esewa','khalti','cheque','other'].includes(method)) throw new BadRequestException('Choose a valid payment method.');
+      const reference = text(b.reference ?? '', 'Reference', 120, true);
+      const receipt = await this.database.query(
+        `INSERT INTO receipt_sequences (tenant_id, kind, next_no) VALUES ($1,'employee-payment',2)
+         ON CONFLICT (tenant_id, kind) DO UPDATE SET next_no = receipt_sequences.next_no + 1
+         RETURNING next_no - 1 AS receipt_no`, [c.tenantId]);
+      const paidResult = await this.database.query(
+        `UPDATE hr_reimbursements SET status='paid', decided_by=$3, paid_at=now(), payment_method=$4,
+           payment_reference=$5, receipt_no=$6
+         WHERE tenant_id=$1 AND id=$2 AND status='approved' RETURNING *`,
+        [c.tenantId, id, c.userId, method, reference, receipt.rows[0].receipt_no]);
+      if (!paidResult.rowCount) throw new ConflictException('Reimbursement is not approved or was already paid.');
+      return { record: paidResult.rows[0] };
+    }
     const extra = resource === 'shifts' ? 'published=true' : `status='${act}'`;
     const decided = resource === 'leave-requests' || resource === 'reimbursements' ? ', decided_by=$3' : '';
-    const paid = resource === 'reimbursements' && act === 'paid' ? ', paid_at=now()' : '';
     const params: unknown[] = [c.tenantId, id]; if (decided) params.push(c.userId);
-    const result = await this.database.query(`UPDATE ${spec[0]} SET ${extra}${decided}${paid} WHERE tenant_id=$1 AND id=$2 RETURNING *`, params);
+    const result = await this.database.query(`UPDATE ${spec[0]} SET ${extra}${decided} WHERE tenant_id=$1 AND id=$2 RETURNING *`, params);
     if (!result.rowCount) throw new ConflictException('Record not found in this workspace.');
     if (resource === 'leave-requests' && act === 'approved') {
       const r = result.rows[0];
@@ -281,12 +296,13 @@ export class HrController {
   private async saveSettings(b: Record<string, unknown>, t?: string, u?: string, p?: string) {
     const c = context(t, u, p, 'people:write');
     const settings = { ...defaultSettings(), ...b };
-    await this.database.query(
+    const result = await this.database.query(
       `INSERT INTO hr_settings (tenant_id,settings,updated_by) VALUES ($1,$2::jsonb,$3)
-       ON CONFLICT (tenant_id) DO UPDATE SET settings=EXCLUDED.settings,updated_by=$3,updated_at=now()`,
+       ON CONFLICT (tenant_id) DO UPDATE SET settings=hr_settings.settings || EXCLUDED.settings,updated_by=$3,updated_at=now()
+       RETURNING settings`,
       [c.tenantId, JSON.stringify(settings), c.userId],
     );
-    return { settings };
+    return { settings: result.rows[0].settings };
   }
   private async createLeave(b: Record<string, unknown>, t?: string, u?: string, p?: string) {
     const c = context(t, u, p, 'people:write');
