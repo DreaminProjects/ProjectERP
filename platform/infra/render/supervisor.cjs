@@ -218,15 +218,13 @@ async function main() {
   await runMigrations(process.env);
   for (const service of SERVICES) {
     supervise(service.name, serviceEntry(service), childEnv(service, process.env));
-    // Stagger: wait until this child answers /health/live before starting the
-    // next, instead of five Nest boots competing for one small CPU.
-    try {
-      await waitReady(service.name, `http://127.0.0.1:${service.port}/health/live`, 30000);
-    } catch (error) {
-      console.error(`[supervisor] ${service.name} not live yet, continuing: ${error instanceof Error ? error.message : error}`);
-    }
+    // Short fixed stagger only: waiting for each Nest boot to finish before
+    // starting the next made catalog/sales (last) unavailable for over a
+    // minute on every redeploy (2026-12-30 01:34). Heap caps bound memory;
+    // boots overlap and readiness is awaited in parallel below.
+    await new Promise((resolve) => setTimeout(resolve, 1500));
   }
-  for (const service of SERVICES) {
+  await Promise.all(SERVICES.map(async (service) => {
     try {
       await waitReady(service.name, `http://127.0.0.1:${service.port}/health/ready`);
       console.info(`[supervisor] ${service.name} ready`);
@@ -237,7 +235,7 @@ async function main() {
       // login down with it (2026-12-29).
       console.error(`[supervisor] ${service.name} not ready yet, continuing: ${error instanceof Error ? error.message : error}`);
     }
-  }
+  }));
   console.info('[supervisor] all services ready');
 }
 

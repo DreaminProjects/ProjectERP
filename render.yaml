@@ -11,6 +11,17 @@ services:
     dockerContext: ./platform
     dockerfilePath: ./platform/Dockerfile.render
     healthCheckPath: /health/live
+    # Frontend-only merges must not redeploy/restart the API container:
+    # every restart flaps catalog/sales for a minute on the free instance.
+    buildFilter:
+      paths:
+        - platform/apps/api-gateway/**
+        - platform/services/**
+        - platform/infra/**
+        - platform/Dockerfile.render
+        - platform/package.json
+        - platform/package-lock.json
+        - render.yaml
     envVars:
       - key: NODE_ENV
         value: production
