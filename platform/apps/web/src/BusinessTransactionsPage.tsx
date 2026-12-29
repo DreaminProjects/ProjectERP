@@ -514,7 +514,9 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
       <header className="page-title-row">
         <div>
           <h1>{title}</h1>
+          {!isDocument && <p>For udharo, advance or VAT invoice.</p>}
         </div>
+        {!isDocument && <button type="button" className="primary-action" onClick={() => { setPartyFieldErrors({}); setPartyModalOpen(true); }}><Plus size={16} /> Add {partyType}</button>}
       </header>
 
       {error && <ErrorState title="This needs attention" description={error} onRetry={() => void load()} retrying={loading} />}
@@ -624,12 +626,6 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
         </>
       ) : (
         <div className="party-page">
-          <div className="party-page-actions">
-            <p className="field-hint">For udharo, advance or VAT invoice.</p>
-            <button type="button" className="primary-action" onClick={() => { setPartyFieldErrors({}); setPartyModalOpen(true); }}>
-              <Plus size={16} /> Add {partyType}
-            </button>
-          </div>
           <section className="preview-table-panel panel">
             <div className="preview-table-toolbar"><div className="preview-table-title"><h2>{partyType === 'supplier' ? 'Supplier balances' : 'Customer balances'}</h2></div><span className="live-record-pill">{loading ? 'Loading…' : `${parties.length} accounts`}</span></div>
             <div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>PAN</th><th>History</th><th>Outstanding (NPR)</th></tr></thead><tbody>

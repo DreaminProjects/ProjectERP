@@ -25,6 +25,7 @@ import './receipt.css';
 import './mobile.css';
 import './minimal.css';
 import './hrms.css';
+import './professional-layout.css';
 import { prewarmApi } from './prewarm';
 
 // Wake the sleeping free-tier API while the owner reads the landing/login page.
