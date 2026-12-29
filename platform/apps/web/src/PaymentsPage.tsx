@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Banknote, CalendarDays, Check, ChevronRight, Coins, CreditCard, Download, Eye, FileText, Landmark, LayoutGrid, MoreHorizontal, Plus, Printer, Truck, User, Users, Wallet, X, Zap } from 'lucide-react';
-import { apiFetch, errorMessage } from './api-client';
+import { apiFetch, ApiClientError, errorMessage } from './api-client';
 import { CustomSelect, DateField, todayIso } from './controls';
 import { ReceiptDocument, type BusinessIdentity } from './ReceiptDocument';
 import { EmptyState, ErrorState, showToast } from './ui-states';
@@ -32,15 +32,44 @@ export function PaymentsPage({ accessToken, businessName }: { accessToken: strin
   const [receipt, setReceipt] = useState<History | null>(null);
   const [thermal, setThermal] = useState(false);
   const [showAllHistory, setShowAllHistory] = useState(false);
+  const [retryIn, setRetryIn] = useState(0);
+  const loadGeneration = useRef(0);
 
-  async function load() {
-    setError('');
-    try {
-      const response = await apiFetch(`/api/v1/inventory/payments/overview?days=${days}`, { accessToken });
-      setData(await response.json() as Data);
-    } catch (cause) { setError(errorMessage(cause, 'Payments could not be loaded.')); }
+  async function load(autoRetry = false) {
+    const generation = ++loadGeneration.current;
+    setError(''); setRetryIn(0);
+    // A waking/restarting backend used to dead-end here (2026-12-29).
+    // Retry retryable failures with a visible countdown for ~1 minute.
+    const delays = autoRetry ? [2, 3, 5, 8, 13, 21] : [];
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        const response = await apiFetch(`/api/v1/inventory/payments/overview?days=${days}`, { accessToken });
+        if (generation !== loadGeneration.current) return;
+        setData(await response.json() as Data); setError(''); setRetryIn(0);
+        return;
+      } catch (cause) {
+        if (generation !== loadGeneration.current) return;
+        const retryable = cause instanceof ApiClientError && cause.retryable;
+        if (!retryable || attempt >= delays.length) {
+          setRetryIn(0);
+          setError(errorMessage(cause, 'Payments could not be loaded.'));
+          return;
+        }
+        setError(errorMessage(cause, 'Payments could not be loaded.'));
+        for (let remaining = delays[attempt]; remaining > 0; remaining -= 1) {
+          setRetryIn(remaining);
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          if (generation !== loadGeneration.current) return;
+        }
+        setRetryIn(0);
+      }
+    }
   }
-  useEffect(() => { void load(); }, [accessToken, days]);
+  useEffect(() => {
+    void load(true);
+    return () => { loadGeneration.current += 1; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accessToken, days]);
 
   function chooseTab(next: Tab) {
     setTab(next);
@@ -92,7 +121,9 @@ export function PaymentsPage({ accessToken, businessName }: { accessToken: strin
     </header>
     <nav className="payments-tabs" aria-label="Payment segments">{tabs.map((item) =>
       <button key={item.id} type="button" aria-pressed={tab === item.id} className={tab === item.id ? 'active' : ''} onClick={() => chooseTab(item.id)}>{item.icon}{item.label}</button>)}</nav>
-    {error && <ErrorState title="Payments need attention" description={error} onRetry={() => void load()} />}
+    {error && <ErrorState title="Payments need attention"
+      description={retryIn > 0 ? `${error} Retrying automatically in ${retryIn}s…` : error}
+      retrying={retryIn > 0} onRetry={() => void load(true)} />}
     {!data && !error && <p role="status">Loading payments…</p>}
     {data && tab === 'overview' && <>
       <div className="payments-kpis payments-kpis-overview">

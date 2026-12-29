@@ -5,6 +5,9 @@ import { DatabaseService } from './database.service';
 export class HealthController {
   private readonly logger = new Logger(HealthController.name);
 
+  private readyUntil = 0;
+  private inFlight: Promise<void> | null = null;
+
   constructor(private readonly database: DatabaseService) {}
 
   @Get('live')
@@ -14,8 +17,19 @@ export class HealthController {
 
   @Get('ready')
   async ready(): Promise<{ status: string }> {
+    if (Date.now() < this.readyUntil) return { status: 'ready' };
+    if (!this.inFlight) {
+      this.inFlight = (async () => {
+        try {
+          await this.database.pool.query({ text: 'SELECT 1', query_timeout: 3500 } as never);
+          this.readyUntil = Date.now() + 5000;
+        } finally {
+          this.inFlight = null;
+        }
+      })();
+    }
     try {
-      await this.database.pool.query('SELECT 1');
+      await this.inFlight;
       return { status: 'ready' };
     } catch (error) {
       this.logger.error(

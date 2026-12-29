@@ -46,9 +46,7 @@ export class ProductsControllerDatabase {
     return this.pool.connect();
   }
 
-  async onApplicationShutdown(): Promise<void> {
-    await this.pool.end();
-  }
+  // Shared pool is ended by DatabaseHealthService on shutdown.
 }
 
 @Controller('catalog/products')
