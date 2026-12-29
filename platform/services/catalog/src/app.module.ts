@@ -10,7 +10,7 @@ class DatabaseHealthService {
   private readonly logger = new Logger(DatabaseHealthService.name);
 
   constructor() {
-    this.pool = createPool('smart-business-catalog');
+    this.pool = createPool('smart-business-catalog', process.env.CATALOG_PGDATABASE || 'catalog');
   }
 
   private readyUntil = 0;

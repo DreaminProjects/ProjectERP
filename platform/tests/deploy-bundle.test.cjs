@@ -92,15 +92,16 @@ test('Dockerfile.render: builds all backends, non-root, supervisor entry', () =>
   assert.match(dockerfile, /supervisor\.cjs/);
 });
 
-test('supervisor: gateway binds $PORT before migrations/services (Render port scan)', () => {
+test('supervisor: modular monolith default, gateway first, services rollback', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const source = fs.readFileSync(path.join(__dirname, '..', 'infra', 'render', 'supervisor.cjs'), 'utf8');
-  const gatewayStart = source.indexOf("supervise('gateway'");
-  const migrations = source.indexOf('await runMigrations');
-  const services = source.indexOf('supervise(service.name');
-  assert.ok(gatewayStart > -1 && migrations > gatewayStart, 'gateway must start before migrations');
-  assert.ok(services > migrations, 'services start after migrations');
+  assert.match(source, /BACKEND_MODE \|\| 'monolith'/);
+  assert.match(source, /startMonolith/);
+  const gatewayStart = source.indexOf('gateway.bootstrap');
+  const migrations = source.indexOf('await runMigrations(env)');
+  assert.ok(gatewayStart > -1 && migrations > gatewayStart, 'gateway binds $PORT before migrations');
+  assert.match(source, /mod\.bootstrap\(service\.port, '127\.0\.0\.1'\)/);
 });
 
 test('supervisor: downstream not-ready is non-fatal; notifications pool is @Optional', () => {

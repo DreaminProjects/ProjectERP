@@ -21,7 +21,7 @@ class DatabaseHealthService {
   private readonly logger = new Logger(DatabaseHealthService.name);
 
   constructor() {
-    this.pool = createPool('smart-business-inventory');
+    this.pool = createPool('smart-business-inventory', process.env.INVENTORY_PGDATABASE || 'inventory');
   }
 
   private readyUntil = 0;

@@ -20,9 +20,10 @@ let sharedPool: Pool | undefined;
  * pool (max 3 each), multiplying Neon connections and queueing readiness
  * SELECT 1 behind business queries until the gateway timed out at 5s.
  */
-export function createPool(applicationName: string): Pool {
+export function createPool(applicationName: string, database?: string): Pool {
   if (sharedPool) return sharedPool;
   const pool = new Pool({
+    database: database ?? process.env.PGDATABASE,
     ssl: pgSslConfig(),
     max: Math.max(1, Math.min(Number(process.env.PGPOOL_MAX ?? 2), 5)),
     // Neon compute scales to zero: first connect after idle can take >10s.

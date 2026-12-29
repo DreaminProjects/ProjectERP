@@ -106,3 +106,13 @@ always-on host with at least 2 GB RAM; splitting services comes after that.
    from catalog/sales; keep gateway contract and tenant checks unchanged.
    Consolidating into a monolith is not recommended now—the boundaries are
    useful; the deployment packaging is what changes.
+
+
+## Modular monolith (2026-12-30)
+
+Render runs gateway + auth/catalog/inventory/sales Nest modules in ONE
+Node process (`BACKEND_MODE=monolith`, default). Same routes, schemas,
+env and loopback module ports; only gateway binds public $PORT. Local
+boot measured RSS ~126 MB vs ~523 MB summed for five processes.
+Rollback: set Render env `BACKEND_MODE=services` and redeploy (previous
+five-process supervisor), or revert the monolith merge commit.

@@ -19,7 +19,7 @@ export class NotificationsController {
   // it the inventory service crashes on boot (2026-12-29 outage). Tests pass
   // a fake pool directly.
   constructor(@Optional() pool?: Pool) {
-    this.pool = pool ?? createPool('smart-business-notifications');
+    this.pool = pool ?? createPool('smart-business-notifications', process.env.INVENTORY_PGDATABASE || 'inventory');
   }
 
   private tenant(headers: Record<string, string | undefined>) {

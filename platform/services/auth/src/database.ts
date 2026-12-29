@@ -13,9 +13,10 @@ const logger = new Logger('AuthDatabase');
 
 let sharedPool: Pool | undefined;
 
-export function createDatabasePool(): Pool {
+export function createDatabasePool(database?: string): Pool {
   if (sharedPool) return sharedPool;
-  const required = ['PGHOST', 'PGDATABASE', 'PGUSER', 'PGPASSWORD'];
+  const required = ['PGHOST', 'PGUSER', 'PGPASSWORD'];
+  if (!database && !process.env.PGDATABASE) required.push('PGDATABASE');
   const missing = required.filter((name) => !process.env[name]);
   if (missing.length > 0) {
     throw new Error(`Missing database configuration: ${missing.join(', ')}`);
@@ -24,7 +25,7 @@ export function createDatabasePool(): Pool {
   const pool = new Pool({
     host: process.env.PGHOST,
     port: Number(process.env.PGPORT ?? 5432),
-    database: process.env.PGDATABASE,
+    database: database ?? process.env.PGDATABASE,
     user: process.env.PGUSER,
     password: process.env.PGPASSWORD,
     ssl: pgSslConfig(),

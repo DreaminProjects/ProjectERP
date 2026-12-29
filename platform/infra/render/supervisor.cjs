@@ -116,7 +116,7 @@ function runOnce(name, entry, env) {
 }
 
 async function runMigrations(env) {
-  for (const service of SERVICES.filter((s) => s.migrate)) {
+  await Promise.all(SERVICES.filter((s) => s.migrate).map(async (service) => {
     const entry = path.join(APP_ROOT, 'services', service.name, 'dist', 'migrate.js');
     const migrateEnv = {
       ...childEnv(service, env),
@@ -135,7 +135,7 @@ async function runMigrations(env) {
       // and the failure is loud in logs for follow-up.
       console.error(`[supervisor] ${service.name} migrations FAILED (exit ${code}); starting services anyway`);
     }
-  }
+  }));
 }
 
 async function waitReady(name, url, timeoutMs = 90000) {
@@ -190,6 +190,34 @@ function shutdown(signal) {
   check.unref?.();
 }
 
+/**
+ * Modular monolith (default since 2026-12-30): gateway + auth/catalog/
+ * inventory/sales Nest modules in ONE Node process. Five processes idled
+ * at ~523 MB summed RSS on Render's 512 MB free instance and flapped on
+ * every redeploy; one process shares V8/modules and boots in seconds.
+ * Boundaries stay: same modules, routes, DB schemas, loopback ports and
+ * gateway proxy contracts, so splitting back out is BACKEND_MODE=services
+ * (rollback) or separate deploys later. Only gateway binds public $PORT.
+ */
+async function startMonolith(env) {
+  Object.assign(process.env, gatewayEnv(env), { PGPOOL_MAX: env.PGPOOL_MAX || '2' });
+  const gateway = require(path.join(APP_ROOT, 'apps', 'api-gateway', 'dist', 'main.js'));
+  await gateway.bootstrap(Number(process.env.PORT || 10000));
+  console.info(`[monolith] gateway live on port ${process.env.PORT || 10000}; starting modules`);
+  await runMigrations(env);
+  await Promise.all(SERVICES.map(async (service) => {
+    try {
+      const mod = require(serviceEntry(service));
+      await mod.bootstrap(service.port, '127.0.0.1');
+      console.info(`[monolith] ${service.name} module live on 127.0.0.1:${service.port}`);
+    } catch (error) {
+      console.error(`[monolith] ${service.name} module failed to start:`, error instanceof Error ? error.stack : error);
+    }
+  }));
+  const mem = process.memoryUsage();
+  console.info(`[monolith] all modules started; rss=${Math.round(mem.rss / 1048576)}MB heapUsed=${Math.round(mem.heapUsed / 1048576)}MB`);
+}
+
 async function main() {
   const missing = missingEnv(process.env);
   if (missing.length > 0) {
@@ -205,6 +233,10 @@ async function main() {
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
 
+  if ((process.env.BACKEND_MODE || 'monolith') !== 'services') {
+    await startMonolith(process.env);
+    return;
+  }
   const gatewayPort = process.env.PORT || 10000;
   supervise('gateway', path.join(APP_ROOT, 'apps', 'api-gateway', 'dist', 'main.js'), gatewayEnv(process.env));
   try {
@@ -248,4 +280,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { SERVICES, HEAP_MB, nodeArgsFor, childEnv, gatewayEnv, missingEnv, backoffDelay, databaseFor };
+module.exports = { SERVICES, HEAP_MB, nodeArgsFor, childEnv, gatewayEnv, missingEnv, backoffDelay, databaseFor, startMonolith };

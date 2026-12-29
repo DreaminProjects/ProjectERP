@@ -36,7 +36,7 @@ interface ProductInput {
 
 @Injectable()
 export class ProductsControllerDatabase {
-  private readonly pool = createPool('smart-business-catalog');
+  private readonly pool = createPool('smart-business-catalog', process.env.CATALOG_PGDATABASE || 'catalog');
 
   query(text: string, values: unknown[] = []) {
     return this.pool.query(text, values);

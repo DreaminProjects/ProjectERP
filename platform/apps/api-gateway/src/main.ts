@@ -10,7 +10,7 @@ import { rewriteServicePath } from './proxy-path';
 import { readJwtKey } from './jwt-key';
 import { emitNotification, notificationFor } from './notifications';
 
-async function bootstrap(): Promise<void> {
+export async function bootstrap(port = Number(process.env.PORT ?? 3000)): Promise<void> {
   const verificationKey = await importSPKI(readJwtKey('GATEWAY_JWT_PUBLIC_KEY', 'GATEWAY_JWT_PUBLIC_KEY_PATH'), 'RS256');
   const app = await NestFactory.create(AppModule, { bodyParser: false });
   const server = app.getHttpAdapter().getInstance();
@@ -205,7 +205,6 @@ async function bootstrap(): Promise<void> {
     );
   }
 
-  const port = Number(process.env.PORT ?? 3000);
   await app.listen(port, '0.0.0.0');
 }
 
@@ -221,7 +220,7 @@ function isSubscriptionStatus(value: unknown): value is SubscriptionStatus {
     value === 'unconfigured';
 }
 
-void bootstrap().catch((error: unknown) => {
+if (require.main === module) void bootstrap().catch((error: unknown) => {
   console.error('API gateway failed to start:', error);
   process.exitCode = 1;
 });
