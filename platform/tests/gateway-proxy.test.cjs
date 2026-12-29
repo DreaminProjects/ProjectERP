@@ -20,7 +20,7 @@ test('frontend API paths are composed exactly once', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const webSrc = path.join(__dirname, '..', 'apps', 'web', 'src');
-  const sources = fs.readdirSync(webSrc)
+  const sources = fs.readdirSync(webSrc, { recursive: true })
     .filter((name) => /\.(ts|tsx)$/.test(name) && !name.includes('.test.'))
     .map((name) => fs.readFileSync(path.join(webSrc, name), 'utf8'))
     .join('\n');
