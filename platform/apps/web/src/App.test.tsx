@@ -79,7 +79,9 @@ describe('industry dashboard review', () => {
     expect(screen.queryByText('Rs 8.42L')).not.toBeInTheDocument();
     const kpiRegion = screen.getByRole('region', { name: 'Key business metrics' });
     expect(within(kpiRegion).getByText('Sales this month')).toBeInTheDocument();
-    expect(within(kpiRegion).getByText('Purchases this month')).toBeInTheDocument();
+    expect(within(kpiRegion).getAllByRole('article')).toHaveLength(5);
+    expect(screen.getByRole('heading', { name: 'Sales overview' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'CRM pipeline' })).toBeInTheDocument();
     expect(within(kpiRegion).getByText('Stocked products')).toBeInTheDocument();
     expect(screen.queryByText('Choose a business dashboard')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Switch dashboard preview/ })).not.toBeInTheDocument();
@@ -285,6 +287,6 @@ describe('industry dashboard review', () => {
     // Unknown hash falls back to overview.
     window.location.hash = '#/no-such-page';
     fireEvent(window, new HashChangeEvent('hashchange'));
-    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
   });
 });

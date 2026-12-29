@@ -83,30 +83,34 @@ const reviewChoices: { value: ReviewChoice; label: string }[] = [
 
 type PageId = AppPage;
 
+// HRMS-style grouped sidebar (2026-12-29 trial). Krishna-approved item
+// ranking/order is preserved exactly; only group headings were added.
 const navigationGroups: {
   label: string;
   items: { id: PageId; label: string; icon: typeof LayoutDashboard; tone: string }[];
 }[] = [
-  {
-    // Krishna-approved ranking 2026-12-27: most-used first, exact order.
-    // Short single-line labels; full page titles stay on each page.
-    // Tones: distinct warm/green family per item, no purple/blue dominance.
-    label: 'WORKSPACE',
-    items: [
-      { id: 'overview', label: 'Overview', icon: Gauge, tone: 'green' },
-      { id: 'sales', label: 'Sales', icon: ReceiptText, tone: 'emerald' },
-      { id: 'customers', label: 'Customers', icon: HandCoins, tone: 'amber' },
-      { id: 'inventory', label: 'Inventory', icon: PackageSearch, tone: 'teal' },
-      { id: 'purchases', label: 'Purchases', icon: Truck, tone: 'orange' },
-      { id: 'suppliers', label: 'Suppliers', icon: Building2, tone: 'coral' },
-      { id: 'payroll', label: 'Payments due', icon: Wallet, tone: 'rose' },
-      { id: 'accounting', label: 'Accounting', icon: NotebookText, tone: 'olive' },
-      { id: 'employees', label: 'Employees', icon: CalendarCheck2, tone: 'lime' },
-      { id: 'workflow', label: 'Custom orders', icon: Hammer, tone: 'brown' },
-      { id: 'orders', label: 'Orders & quotes', icon: FileSpreadsheet, tone: 'gold' },
-      { id: 'adjustments', label: 'Returns', icon: Undo2, tone: 'sage' },
-    ],
-  },
+  { label: 'MAIN', items: [
+    { id: 'overview', label: 'Overview', icon: Gauge, tone: 'green' },
+    { id: 'sales', label: 'Sales', icon: ReceiptText, tone: 'emerald' },
+    { id: 'customers', label: 'Customers', icon: HandCoins, tone: 'amber' },
+  ] },
+  { label: 'OPERATIONS', items: [
+    { id: 'inventory', label: 'Inventory', icon: PackageSearch, tone: 'teal' },
+    { id: 'purchases', label: 'Purchases', icon: Truck, tone: 'orange' },
+    { id: 'suppliers', label: 'Suppliers', icon: Building2, tone: 'coral' },
+  ] },
+  { label: 'FINANCE', items: [
+    { id: 'payroll', label: 'Payments due', icon: Wallet, tone: 'rose' },
+    { id: 'accounting', label: 'Accounting', icon: NotebookText, tone: 'olive' },
+  ] },
+  { label: 'PEOPLE', items: [
+    { id: 'employees', label: 'Employees', icon: CalendarCheck2, tone: 'lime' },
+  ] },
+  { label: 'WORKSHOP', items: [
+    { id: 'workflow', label: 'Custom orders', icon: Hammer, tone: 'brown' },
+    { id: 'orders', label: 'Orders & quotes', icon: FileSpreadsheet, tone: 'gold' },
+    { id: 'adjustments', label: 'Returns', icon: Undo2, tone: 'sage' },
+  ] },
 ];
 
 export function App() {
@@ -408,7 +412,7 @@ export function App() {
           <BrandLogo className="brand-logo-sidebar" />
         </a>
 
-        <div className="workspace-label">WORKSPACE</div>
+        
         <div className="workspace-switcher">
           <span className="workspace-icon"><Store size={17} /></span>
           <span className="workspace-copy">
@@ -420,6 +424,7 @@ export function App() {
         <nav className="primary-nav" aria-label="Main navigation">
           {visibleNavGroups.map((group) => (
             <div className="nav-group" key={group.label}>
+              <div className="nav-group-label" aria-hidden="true">{group.label}</div>
               {group.items.map((item) => {
                 const Icon = item.icon;
                 const label = item.label;
@@ -455,6 +460,10 @@ export function App() {
             </button>
           </div>
           <div className="topbar-actions">
+            <div className="topbar-workspace" title={user.tenantName || user.displayName}>
+              <Store size={15} aria-hidden="true" />
+              <span>{user.tenantName || user.displayName}</span>
+            </div>
             <button
               type="button"
               className="command-trigger"
@@ -465,9 +474,12 @@ export function App() {
               aria-label="Quick search"
             >
               <Search size={14} />
-              <span>Quick jump…</span>
+              <span>Search customers, products, pages…</span>
               <kbd>⌘K</kbd>
             </button>
+            <div className="topbar-date" aria-label="Today">
+              {new Intl.DateTimeFormat('en-NP', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kathmandu' }).format(new Date())}
+            </div>
             <div className="profile-menu-wrap" ref={profileMenuRef}>
               <button
                 className="top-profile"

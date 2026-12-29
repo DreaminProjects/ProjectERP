@@ -1,0 +1,64 @@
+/* HRMS-style dashboard trial (2026-12-29), recreated from Krishna's
+   screenshot patterns only — no HRMS code/assets copied. Softvisory deep
+   green replaces HRMS blue; no blue/purple. Loaded after minimal.css,
+   screen only so printed receipts are untouched. Revert: see
+   docs/HRMS-UI-TRIAL-REVERT.md. */
+@media screen {
+  :root { --bg:#f5f7f5; --line:#e3e8e3; --accent:#166534; --accent-dark:#14532d; }
+  body { background:var(--bg); }
+  .app-shell { background:var(--bg); }
+  .sidebar { width:264px; padding:18px 14px; background:#fff !important; border-right:1px solid var(--line); overflow-y:auto; }
+  .main-content { margin-left:264px; min-width:0; }
+  .brand-logo-sidebar { width:196px; max-width:100%; }
+  .workspace-switcher { border-radius:10px; background:#f7faf7; }
+  .primary-nav { margin-top:8px; display:block !important; }
+  .nav-group { display:block !important; margin-bottom:6px; } .sidebar .nav-item { width:100%; display:flex; align-items:center; gap:10px; }
+  .nav-group-label { padding:14px 10px 6px; font-size:10.5px; font-weight:800; letter-spacing:.14em; color:#8a948a; }
+  .sidebar .nav-item { min-height:42px; border-radius:9px; font-size:14.5px; font-weight:600; padding:0 12px; }
+  .sidebar .nav-item.active { background:var(--accent) !important; color:#fff !important; box-shadow:0 6px 16px rgba(22,101,52,.22); }
+  .sidebar .nav-item.active .nav-icon { color:#fff; }
+  .topbar { height:68px; padding:0 22px; gap:14px; background:#fff !important; border-bottom:1px solid var(--line); }
+  .topbar-actions { flex:1; display:flex; align-items:center; gap:10px; min-width:0; }
+  .topbar-workspace,.topbar-date { display:flex; align-items:center; gap:7px; border:1px solid var(--line); border-radius:9px; padding:10px 12px; font-size:13px; font-weight:650; background:#fff; white-space:nowrap; max-width:220px; overflow:hidden; text-overflow:ellipsis; }
+  .command-trigger { flex:1; max-width:520px; min-height:42px; border-radius:9px; justify-content:flex-start; padding:0 14px; }
+  .command-trigger kbd { margin-left:auto; }
+  .top-profile { border-radius:10px; min-height:46px; padding:5px 10px 5px 6px; }
+  .page-wrap { max-width:1460px; padding:24px 26px 44px; }
+  .welcome-row h1 { font-size:26px; }
+  .overview-business-bar,.panel,.metric-card,.live-form-card,.preview-table-panel { border-radius:14px !important; border-color:var(--line) !important; box-shadow:0 1px 2px rgba(20,40,25,.04) !important; }
+  .overview-kpi-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:14px; }
+  .metric-card { padding:18px; min-width:0; }
+  .metric-icon { width:38px !important; height:38px !important; border-radius:10px !important; background:#eaf4ee !important; color:var(--accent-dark) !important; display:grid; place-items:center; }
+  .metric-value { font-size:clamp(18px,1.55vw,24px); overflow-wrap:anywhere; white-space:normal !important; text-overflow:clip !important; }
+  .hrms-panels { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(240px,.8fr) minmax(240px,.8fr); gap:14px; }
+  .hrms-bottom { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(240px,.85fr) minmax(280px,1fr); gap:14px; }
+  .hrms-chart { width:100%; height:190px; display:block; }
+  .hrms-legend { display:flex; gap:18px; font-size:12px; color:#687368; margin-bottom:6px; }
+  .hrms-legend i { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; }
+  .dot-sales { background:#166534; } .dot-purchases { background:#d97706; }
+  .attention-list { display:grid; }
+  .attention-list button { display:flex; justify-content:space-between; gap:12px; width:100%; padding:13px 2px; border:0; border-bottom:1px solid #edf0ed; background:none; font:inherit; font-size:13.5px; text-align:left; cursor:pointer; }
+  .attention-list button:last-child { border-bottom:0; }
+  .coming-soon-pill { background:#eaf4ee; color:var(--accent-dark); border-radius:999px; padding:3px 9px; font-size:11px; font-weight:750; white-space:nowrap; }
+  .quick-action-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+  .quick-action-grid button { min-height:82px; border:1px solid var(--line); border-radius:12px; background:#fff; font:inherit; font-size:12.5px; font-weight:700; display:grid; place-items:center; align-content:center; gap:7px; cursor:pointer; padding:10px 4px; }
+  .quick-action-grid button svg { color:var(--accent); }
+  .quick-action-grid button:hover,.attention-list button:hover { background:#f7faf7; }
+  .primary-action,.portal-primary,.sign-in-button { border-radius:9px !important; }
+  .secondary-action { border-radius:9px !important; }
+  input,textarea,.custom-select-trigger,.date-field-trigger,.custom-select-button { border-radius:9px; }
+  .floating-assistant-panel,.assistant-panel { border-radius:16px; }
+  @media (max-width:1280px){ .overview-kpi-grid{grid-template-columns:repeat(3,minmax(0,1fr));} .hrms-panels,.hrms-bottom{grid-template-columns:1fr 1fr;} .hrms-chart-panel{grid-column:1/-1;} }
+  @media (max-width:1100px){ .main-content{margin-left:0;} .topbar-workspace{display:none;} }
+  @media (max-width:820px){
+    .sidebar{width:min(300px,88vw);} .page-wrap{padding:16px 12px 96px;}
+    .topbar{height:60px;padding:0 10px;} .topbar-date{display:none;}
+    .command-trigger{max-width:none;min-height:44px;} .command-trigger kbd{display:none;}
+    .overview-kpi-grid{grid-template-columns:1fr 1fr;gap:10px;}
+    .hrms-panels,.hrms-bottom{grid-template-columns:minmax(0,1fr);gap:10px;}
+    .quick-action-grid{grid-template-columns:repeat(3,minmax(0,1fr));}
+    .sidebar .nav-item{min-height:48px;}
+  }
+  @media (max-width:430px){ .overview-kpi-grid{grid-template-columns:1fr 1fr;} .metric-card{padding:14px;} .metric-value{font-size:17px;} .command-trigger span{display:none;} .quick-action-grid{grid-template-columns:1fr 1fr;} .top-profile-copy{display:none;} }
+}
+
