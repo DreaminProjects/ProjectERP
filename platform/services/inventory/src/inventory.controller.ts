@@ -9,6 +9,7 @@ import {
   Injectable,
   NotFoundException,
   Param,
+  Patch,
   Post,
   Body,
   ServiceUnavailableException,
@@ -338,7 +339,8 @@ export class InventoryController {
     const result = await this.database.query(
       `SELECT p.id, p.party_type, p.name, p.phone, p.email, p.pan, p.address, p.balance_npr::text,
               p.created_at, p.updated_at,
-              count(t.id)::int AS transaction_count, max(t.created_at) AS last_transaction_at
+              count(t.id)::int AS transaction_count, max(t.created_at) AS last_transaction_at,
+              COALESCE(sum(t.total_npr), 0)::text AS total_npr
        FROM account_parties p
        LEFT JOIN inventory_transactions t ON t.tenant_id = p.tenant_id AND t.party_id = p.id
        WHERE p.tenant_id = $1 AND p.active = true
@@ -387,6 +389,31 @@ export class InventoryController {
       if (isUniqueViolation(error)) throw new ConflictException('Could not create this account; check its details and try again.');
       throw error;
     }
+  }
+
+  @Patch('parties/:partyId')
+  async updateParty(
+    @Param('partyId') partyId: string,
+    @Body() body: unknown,
+    @Headers('x-tenant-id') tenantIdHeader: string | undefined,
+    @Headers('x-user-id') userIdHeader: string | undefined,
+    @Headers('x-user-permissions') permissionsHeader: string | undefined,
+  ) {
+    const context = getContext(tenantIdHeader, userIdHeader, permissionsHeader);
+    const input = parseParty(body);
+    requirePermission(
+      context.permissions,
+      input.type === 'supplier' ? 'purchases:write' : 'customers:write',
+    );
+    const result = await this.database.query(
+      `UPDATE account_parties
+       SET name = $4, phone = $5, email = $6, pan = $7, address = $8, updated_at = now()
+       WHERE tenant_id = $1 AND id = $2 AND party_type = $3 AND active = true
+       RETURNING id, party_type, name, phone, email, pan, address, balance_npr::text, created_at, updated_at`,
+      [context.tenantId, partyId, input.type, input.name, input.phone, input.email, input.pan, input.address],
+    );
+    if (result.rowCount !== 1) throw new NotFoundException('That account was not found.');
+    return { party: result.rows[0] };
   }
 
   @Get('transactions/:type')
