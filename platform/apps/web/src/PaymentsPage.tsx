@@ -19,7 +19,7 @@ const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
 const npr = (v: number | string) => `NPR ${Number(v || 0).toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const sum = (rows: { balance_npr?: string; amount_npr?: string }[], key: 'balance_npr' | 'amount_npr') =>
   rows.reduce((total, row) => total + Number(row[key] || 0), 0);
-const methodLabel = (m: string) => ({ cash: 'Cash', bank: 'Bank transfer', esewa: 'eSewa', khalti: 'Khalti', cheque: 'Cheque', other: 'Other' }[m] ?? m);
+const methodLabel = (m: string) => ({ cash: 'Cash', bank: 'Bank', esewa: 'eSewa', khalti: 'Khalti', cheque: 'Cheque', other: 'Other' }[m] ?? m);
 
 export function PaymentsPage({ accessToken, businessName }: { accessToken: string; businessName: string }) {
   const initial = new URLSearchParams(window.location.search).get('tab');
@@ -145,7 +145,7 @@ export function PaymentsPage({ accessToken, businessName }: { accessToken: strin
         </section>
       </div>
       <HistoryTable rows={showAllHistory ? history : history.slice(0, 10)} title="Recent Payment History" onReceipt={setReceipt}
-        onViewAll={() => setShowAllHistory(true)} showViewAll={!showAllHistory && history.length > 10} />
+        onViewAll={() => setShowAllHistory(true)} showViewAll />
     </>}
     {data && tab !== 'overview' && <SegmentDashboard segment={tab} dues={segmentDues(tab)} history={segmentHistory(tab)}
       employees={data.employees} busy={busy} onSettle={setSettling} onReceipt={setReceipt} post={post} />}
@@ -270,7 +270,7 @@ function HistoryTable({ rows, title, onReceipt, onViewAll, showViewAll }: { rows
       <th>Date</th><th>Party</th><th>Type</th><th>Method</th><th>Amount (NPR)</th><th>Reference</th><th>Status</th><th>Actions</th>
     </tr></thead><tbody>
       {rows.map((row) => <tr key={`${row.source}-${row.id}`}>
-        <td>{new Date(`${row.payment_date}T00:00:00`).toLocaleDateString('en-GB', { month: 'short', day: 'numeric', year: 'numeric' })}</td>
+        <td>{new Date(`${row.payment_date}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</td>
         <td><span className="payments-party">{partyIcon(row.segment)}<strong>{row.name}</strong></span></td>
         <td><span className={`payments-type ${row.segment === 'customer' ? 'in' : 'out'}`}>{row.segment === 'customer' ? 'Receipt (In)' : 'Payment (Out)'}</span></td>
         <td><span className="payments-method">{row.payment_method === 'bank' ? <Landmark size={16} /> : <Banknote size={16} />}{methodLabel(row.payment_method)}</span></td>
