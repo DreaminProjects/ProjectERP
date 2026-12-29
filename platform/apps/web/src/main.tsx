@@ -29,6 +29,7 @@ import './professional-layout.css';
 import './form-matrix.css';
 import './hrms-palette.css';
 import './receipt-preview.css';
+import './crm.css';
 import { prewarmApi } from './prewarm';
 
 // Wake the sleeping free-tier API while the owner reads the landing/login page.

@@ -173,7 +173,18 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
       setProducts(nextProducts);
       setStockBalances(readBalances(balanceResult));
       setParties(selectedParties);
-      setPartyId((current) => selectedParties.some((party) => party.id === current) ? current : selectedParties[0]?.id ?? '');
+      const crmPrefill = mode === 'sale' ? sessionStorage.getItem('crm-sale-prefill') : null;
+      if (crmPrefill) {
+        try {
+          const prefill = JSON.parse(crmPrefill) as { customerId?: string; productInterest?: string; expectedAmountNpr?: string };
+          if (prefill.customerId && selectedParties.some((party) => party.id === prefill.customerId)) setPartyId(prefill.customerId);
+          if (prefill.productInterest) setReference(`CRM: ${prefill.productInterest}`);
+          if (prefill.expectedAmountNpr) setNotes(`CRM expected amount NPR ${prefill.expectedAmountNpr}. Select the product and confirm price before saving.`);
+        } catch { /* ignore stale prefill */ }
+        sessionStorage.removeItem('crm-sale-prefill');
+      } else {
+        setPartyId((current) => selectedParties.some((party) => party.id === current) ? current : selectedParties[0]?.id ?? '');
+      }
       if (isDocument) {
         const transactionResult: unknown = await responses[3].json();
         if (!responses[3].ok) throw toError(transactionResult, 'Could not load transactions.');

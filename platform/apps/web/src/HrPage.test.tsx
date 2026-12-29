@@ -25,8 +25,8 @@ describe('HRMS pages', () => {
     expect(await screen.findByText('Provider status: not configured')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Outbox / delivery log' })).toBeInTheDocument();
   });
-  it('crm is labelled coming soon', async () => {
-    render(<HrPage accessToken="t" section="crm" />);
-    expect(await screen.findByRole('heading', { name: 'Coming soon' })).toBeInTheDocument();
+  it('crm is handled by CrmPage, not HR coming soon', () => {
+    const { container } = render(<HrPage accessToken="t" section="crm" />);
+    expect(container.textContent).not.toContain('Coming soon');
   });
 });

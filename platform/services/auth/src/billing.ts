@@ -6,6 +6,7 @@ export const BILLING_FEATURES = [
   'staff_payments',
   'accounting',
   'customer_credit',
+  'crm_pipeline',
   'supplier_credit',
   'furniture_workshop',
   'tile_calculator',

@@ -119,6 +119,7 @@ export function OverviewDashboard({
   const [summaryUnavailable, setSummaryUnavailable] = useState(false);
   const [setupCounts, setSetupCounts] = useState<SetupCounts | null>(null);
   const [setupDismissed, setSetupDismissed] = useState(() => isSetupDismissed(tenantId));
+  const [crm, setCrm] = useState<{ kpis: any; leads: any[] } | null>(null);
 
   const profile = dashboards[businessType];
   const workflow = workflowStages[businessType];
@@ -134,7 +135,14 @@ export function OverviewDashboard({
       apiFetchRaw('/api/v1/inventory/transactions/purchase', { headers }),
       apiFetchRaw('/api/v1/inventory/custom-orders', { headers }),
       apiFetchRaw('/api/v1/catalog/products', { headers }),
+      apiFetchRaw('/api/v1/inventory/crm/overview', { headers }),
     ]);
+
+    const crmResult = results[5];
+    if (crmResult.status === 'fulfilled' && crmResult.value.ok) {
+      const payload: unknown = await crmResult.value.json().catch(() => null);
+      if (isRecord(payload)) setCrm({ kpis: payload.kpis ?? {}, leads: Array.isArray(payload.leads) ? payload.leads : [] });
+    }
 
     // 1. Summary KPIs
     let stockedCount: number | null = null;
@@ -458,13 +466,26 @@ export function OverviewDashboard({
             <button type="button" onClick={() => onNavigate('customers')}><span>Customer udharo due</span><strong>{formatNpr(summary.customer_credit_npr)}</strong></button>
             <button type="button" onClick={() => onNavigate('suppliers')}><span>Supplier payable due</span><strong>{formatNpr(summary.supplier_credit_npr)}</strong></button>
             <button type="button" onClick={() => onNavigate('workflow')}><span>Active custom orders</span><strong>{openOrdersCount === null ? '—' : openOrdersCount}</strong></button>
+            <button type="button" onClick={() => onNavigate('crm' as PreviewPageId)}><span>CRM follow-ups due</span><strong>{crm ? Number(crm.kpis.followUpsToday ?? 0) + Number(crm.kpis.overdue ?? 0) : '—'}</strong></button>
             <button type="button" onClick={() => onNavigate('inventory')}><span>Stocked products</span><strong>{summary.stocked_products}</strong></button>
           </div>
         </article>
 
         <article className="panel overview-panel">
-          <div className="panel-heading"><div><h3>CRM pipeline</h3><p>Leads and follow-ups</p></div><span className="coming-soon-pill">Coming soon</span></div>
-          <EmptyState title="CRM is not active yet" description="No sample leads are shown. When CRM launches, new enquiries, follow-ups and won deals will appear here and convert into sales." />
+          <div className="panel-heading"><div><h3>CRM pipeline</h3><p>Open leads and follow-ups</p></div>
+            <button type="button" className="inline-link-btn" onClick={() => onNavigate('crm' as PreviewPageId)}>Open CRM <ArrowRight size={13} /></button></div>
+          {crm && crm.leads.filter((l: any) => !['won','lost'].includes(l.stage)).length ? (
+            <div className="attention-list">
+              <button type="button" onClick={() => onNavigate('crm' as PreviewPageId)}><span>Open leads</span><strong>{crm.kpis.openLeads ?? 0}</strong></button>
+              <button type="button" onClick={() => onNavigate('crm' as PreviewPageId)}><span>Pipeline value</span><strong>{formatNpr(crm.kpis.pipelineValueNpr ?? 0)}</strong></button>
+              {crm.leads.filter((l: any) => !['won','lost'].includes(l.stage) && l.next_follow_up_at)
+                .sort((a: any, b: any) => String(a.next_follow_up_at).localeCompare(String(b.next_follow_up_at)))
+                .slice(0, 3).map((lead: any) => (
+                  <button type="button" key={lead.id} onClick={() => onNavigate('crm' as PreviewPageId)}>
+                    <span>{lead.name}{lead.product_interest ? ` · ${lead.product_interest}` : ''}</span>
+                    <strong>{formatCompactDate(lead.next_follow_up_at)}</strong></button>))}
+            </div>
+          ) : <EmptyState title="No open leads yet" description="Add an enquiry in CRM Pipeline and follow-ups will appear here." />}
         </article>
       </section>
 

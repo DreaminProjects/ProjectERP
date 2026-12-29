@@ -11,6 +11,7 @@ import { VerticalsController } from './verticals.controller';
 import { AccountingController } from './accounting.controller';
 import { DraftActionsController } from './draft-actions.controller';
 import { HrController } from './hr.controller';
+import { CrmController } from './crm.controller';
 
 @Injectable()
 class DatabaseHealthService {
@@ -71,6 +72,7 @@ class HealthController {
     AccountingController,
     DraftActionsController,
     HrController,
+    CrmController,
   ],
   providers: [DatabaseHealthService, InventoryDatabase, InventoryController, FinanceController],
 })

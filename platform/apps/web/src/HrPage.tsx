@@ -14,7 +14,7 @@ type Row = Record<string, any>;
 type Data = Record<string, any>;
 
 const TITLES: Record<HrSection, [string, string]> = {
-  crm: ['CRM Pipeline', 'Lead pipeline is coming soon — customers and sales stay live today.'],
+  crm: ['CRM Pipeline', 'Enquiries, follow-ups and quote conversion before the sale.'],
   designations: ['Designations & Departments', 'Structure teams and roles.'],
   attendance: ['Attendance', 'Manual entry and rotating QR kiosk check-in.'],
   leave: ['Leave Management', 'Policies, requests, approvals and balances.'],
@@ -81,8 +81,7 @@ export function HrPage({ accessToken, section }: { accessToken: string; section:
   const employeeOptions = employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>);
   const [title, subtitle] = TITLES[section];
 
-  if (section === 'crm') return <section className="live-inventory-page"><header className="page-title-row"><div><h1>{title}</h1><p>{subtitle}</p></div></header>
-    <div className="panel live-form-card"><h2>Coming soon</h2><p>Leads, follow-ups and pipeline stages are not active yet, so no fake pipeline is shown. Use Customers for real customer records and Sales for quotes/orders today.</p></div></section>;
+  if (section === 'crm') return null;
 
   return <section className="live-inventory-page" aria-label={title}>
     {section !== 'holidays' && <header className="page-title-row"><div><h1>{title}</h1><p>{subtitle}</p></div></header>}

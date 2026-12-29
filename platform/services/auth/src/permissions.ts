@@ -11,6 +11,8 @@ export const ROLE_PERMISSIONS = {
     'purchases:write',
     'customers:read',
     'customers:write',
+    'crm:read',
+    'crm:write',
     'attendance:write',
     'people:read',
     'people:write',
@@ -21,10 +23,10 @@ export const ROLE_PERMISSIONS = {
     'reports:read',
     'users:read',
   ],
-  sales: ['catalog:read', 'inventory:read', 'sales:read', 'sales:write', 'customers:read', 'customers:write'],
+  sales: ['catalog:read', 'inventory:read', 'sales:read', 'sales:write', 'customers:read', 'customers:write', 'crm:read', 'crm:write'],
   inventory: ['catalog:read', 'catalog:write', 'inventory:read', 'inventory:write', 'purchases:read'],
   accountant: ['sales:read', 'purchases:read', 'people:read', 'accounting:read', 'accounting:write', 'payroll:read', 'payroll:write', 'reports:read'],
-  auditor: ['catalog:read', 'inventory:read', 'sales:read', 'purchases:read', 'accounting:read', 'payroll:read', 'reports:read'],
+  auditor: ['catalog:read', 'inventory:read', 'sales:read', 'purchases:read', 'accounting:read', 'payroll:read', 'reports:read', 'crm:read'],
 } as const;
 
 export type TenantRole = keyof typeof ROLE_PERMISSIONS;
