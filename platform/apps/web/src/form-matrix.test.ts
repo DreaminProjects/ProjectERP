@@ -17,11 +17,13 @@ describe('form matrix layout', () => {
     expect(css).toContain('@media (max-width: 720px)');
     expect(css).toContain('.transaction-top-matrix { grid-template-columns: minmax(0, 1fr); }');
   });
-  it('pairs sales party with reference/warehouse and receipts with collection', () => {
+  it('pairs sales party with reference/warehouse and keeps receipt history full width', () => {
     expect(txn).toContain('transaction-top-matrix');
     expect(txn).toContain('transaction-meta-grid');
     expect(txn).toContain('transaction-bottom-matrix');
     expect(css).toContain('@media (min-width: 1500px)');
+    expect(css).not.toContain('transaction-collection');
+    expect(txn).not.toContain('Open Payments');
     expect(css).toContain('margin: 14px 76px 0 0');
   });
 });
@@ -37,8 +39,8 @@ describe('HRMS palette', () => {
 });
 
 describe('sales receipt preview pattern', () => {
-  it('banner, 62/38 workspace, live draft preview without fake number', () => {
-    expect(txn).toContain('txn-banner');
+  it('plain header, 62/38 workspace, live draft preview without fake number', () => {
+    expect(txn).not.toContain('txn-banner');
     expect(txn).toContain('Draft preview');
     expect(txn).toContain('receipt number is assigned when you save');
     expect(previewCss).toContain('62fr');

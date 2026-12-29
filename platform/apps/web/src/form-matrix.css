@@ -69,17 +69,12 @@
   }
   .transaction-sticky-summary .primary-action { min-height: 44px; white-space: nowrap; }
 
-  /* Receipts beside collection on wide screens; compact stack below. */
+  /* Receipt history spans the full width; collections live only in Payments. */
   .transaction-bottom-matrix { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
   .transaction-history { order: 1; min-width: 0; }
-  .transaction-collection { order: 2; min-width: 0; padding: 18px; }
-  .transaction-bottom-matrix .detail-drawer { order: 3; grid-column: 1 / -1; }
-  .transaction-collection .live-form-grid { margin-bottom: 12px; }
-  .transaction-collection form .primary-action { min-height: 44px; }
+  .transaction-bottom-matrix .detail-drawer { order: 2; grid-column: 1 / -1; }
   @media (min-width: 1500px) {
-    .transaction-bottom-matrix { grid-template-columns: minmax(0, 1.35fr) minmax(420px, .85fr); }
     .transaction-history .preview-table { min-width: 620px; }
-    .transaction-collection .preview-table { min-width: 520px; }
   }
 
   @media (max-width: 1180px) {
