@@ -49,7 +49,7 @@ describe('persisted business transactions', () => {
       if (url.endsWith('/catalog/products')) return response({ products: [product, outOfStockProduct] });
       if (url.endsWith('/inventory/parties')) return response({ parties: [supplier] });
       if (url.endsWith('/inventory/balances')) return response({ balances: [] });
-      if (url.endsWith('/inventory/settlements/supplier')) return response({ settlements: [] });
+      if (url.endsWith('/inventory/business-identity')) return response({ identity: { legalName: 'Daunne Furniture', registrationNumber: '601234567', ownerName: 'Ram Gaihre' } });
       if (url.endsWith('/inventory/transactions/purchase') && init?.method === 'POST') {
         return response({ transaction: { id: 'purchase-id' }, duplicate: false }, 201);
       }
@@ -123,7 +123,7 @@ describe('persisted business transactions', () => {
       if (url.endsWith('/catalog/products')) return response({ products: productCreated ? [createdProduct] : [] });
       if (url.endsWith('/inventory/parties')) return response({ parties: [supplier] });
       if (url.endsWith('/inventory/balances')) return response({ balances: [] });
-      if (url.endsWith('/inventory/settlements/supplier')) return response({ settlements: [] });
+      if (url.endsWith('/inventory/business-identity')) return response({ identity: { legalName: 'Daunne Furniture', registrationNumber: '601234567', ownerName: 'Ram Gaihre' } });
       if (url.endsWith('/inventory/transactions/purchase') && init?.method === 'POST') {
         return response({ transaction: { id: 'purchase-new-product-id' }, duplicate: false }, 201);
       }
@@ -201,7 +201,7 @@ describe('persisted business transactions', () => {
       if (url.endsWith('/inventory/balances')) {
         return response({ balances: [{ product_id: product.id, warehouse_code: 'MAIN', quantity: '5.0000' }, { product_id: '550e8400-e29b-41d4-a716-446655440099', warehouse_code: 'MAIN', quantity: '9.0000' }] });
       }
-      if (url.endsWith('/inventory/settlements/customer')) return response({ settlements: [] });
+      if (url.endsWith('/inventory/business-identity')) return response({ identity: { legalName: 'Daunne Furniture', registrationNumber: '601234567', ownerName: 'Ram Gaihre' } });
       if (url.endsWith('/inventory/transactions/sale') && init?.method === 'POST') {
         return response({ transaction: { id: 'sale-id' }, duplicate: false }, 201);
       }
@@ -250,7 +250,7 @@ describe('persisted business transactions', () => {
         warehouse_code: 'MAIN',
         quantity: '5.0000',
       }] });
-      if (url.endsWith('/inventory/settlements/customer')) return response({ settlements: [] });
+      if (url.endsWith('/inventory/business-identity')) return response({ identity: { legalName: 'Daunne Furniture', registrationNumber: '601234567', ownerName: 'Ram Gaihre' } });
       if (url.endsWith('/inventory/transactions/sale')) return response({ transactions: [] });
       return response({}, 404);
     });
@@ -281,7 +281,7 @@ describe('persisted business transactions', () => {
       }
       if (url.endsWith('/inventory/parties')) return response({ parties: supplierCreated ? [supplier] : [] });
       if (url.endsWith('/inventory/balances')) return response({ balances: [] });
-      if (url.endsWith('/inventory/settlements/supplier')) return response({ settlements: [] });
+      if (url.endsWith('/inventory/business-identity')) return response({ identity: { legalName: 'Daunne Furniture', registrationNumber: '601234567', ownerName: 'Ram Gaihre' } });
       if (url.endsWith('/inventory/transactions/purchase')) return response({ transactions: [] });
       return response({ message: 'Unexpected request.' }, 404);
     });
@@ -332,7 +332,7 @@ describe('persisted business transactions', () => {
         warehouse_code: 'MAIN',
         quantity: '3.0000',
       }] });
-      if (url.endsWith('/inventory/settlements/customer')) return response({ settlements: [] });
+      if (url.endsWith('/inventory/business-identity')) return response({ identity: { legalName: 'Daunne Furniture', registrationNumber: '601234567', ownerName: 'Ram Gaihre' } });
       if (url.endsWith('/inventory/transactions/sale')) return response({ transactions: [] });
       return response({ message: 'Unexpected request.' }, 404);
     });
@@ -360,63 +360,23 @@ describe('persisted business transactions', () => {
     });
   });
 
-  it('records a customer settlement against an open sale and reloads payment history', async () => {
-    let settlementSaved = false;
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+  it('links customer collections to Payments instead of duplicating the form', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.endsWith('/catalog/products')) return response({ products: [] });
-      if (url.endsWith('/inventory/parties')) return response({ parties: [{
-        id: '550e8400-e29b-41d4-a716-446655440006',
-        party_type: 'customer',
-        name: 'Walk-in Customer',
-        phone: '',
-        email: '',
-        balance_npr: '50.00',
-      }] });
+      if (url.endsWith('/inventory/parties')) return response({ parties: [] });
       if (url.endsWith('/inventory/balances')) return response({ balances: [] });
-      if (url.endsWith('/inventory/transactions/sale')) return response({ transactions: [{
-        id: '550e8400-e29b-41d4-a716-446655440007',
-        reference: 'SALE-1',
-        total_npr: '100.00',
-        paid_npr: settlementSaved ? '100.00' : '50.00',
-        balance_npr: settlementSaved ? '0.00' : '50.00',
-        created_at: '2026-03-01T00:00:00.000Z',
-        party_name: 'Walk-in Customer',
-        line_count: 1,
-      }] });
-      if (url.endsWith('/inventory/settlements/customer') && init?.method === 'POST') {
-        settlementSaved = true;
-        return response({ settlement: { id: '550e8400-e29b-41d4-a716-446655440008' }, duplicate: false }, 201);
-      }
-      if (url.endsWith('/inventory/settlements/customer')) {
-        return response({ settlements: settlementSaved ? [{
-          id: '550e8400-e29b-41d4-a716-446655440008',
-          transaction_id: '550e8400-e29b-41d4-a716-446655440007',
-          party_name: 'Walk-in Customer',
-          amount_npr: '50.00',
-          payment_date: '2026-03-01',
-          reference: 'BANK-1',
-        }] : [] });
-      }
+      if (url.endsWith('/inventory/transactions/sale')) return response({ transactions: [] });
+      if (url.endsWith('/inventory/business-identity')) return response({ identity: { legalName: 'Daunne Furniture', registrationNumber: '601234567', ownerName: 'Ram Gaihre' } });
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales receipts" />);
-
-    await screen.findByRole('heading', { name: 'Record customer collection' });
-    fireEvent.click(screen.getByLabelText('Open transaction'));
-    await screen.findByRole('option', { name: /SALE-1.*Walk-in Customer.*Due NPR 50\.00/ });
-    fireEvent.click(screen.getByLabelText('Open transaction'));
-    fireEvent.change(screen.getByLabelText('Open transaction'), { target: { value: '550e8400-e29b-41d4-a716-446655440007' } });
-    fireEvent.change(screen.getByLabelText('Amount (NPR)'), { target: { value: '50' } });
-    fireEvent.change(screen.getAllByLabelText('Reference')[1], { target: { value: 'BANK-1' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Record payment' }));
-
-    expect(await screen.findByText('Customer payment recorded.')).toBeInTheDocument();
-    expect((await screen.findAllByText('NPR 50.00')).length).toBeGreaterThan(0);
-    expect(fetchMock.mock.calls.some(([input, init]) =>
-      String(input).endsWith('/inventory/settlements/customer') && init?.method === 'POST',
-    )).toBe(true);
+    render(<BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales" businessName="Daunne Furniture" />);
+    const link = await screen.findByRole('link', { name: /Open Payments/ });
+    expect(link).toHaveAttribute('href', '/payments?tab=customer');
+    expect(screen.queryByRole('heading', { name: 'Record customer collection' })).toBeNull();
+    expect(await screen.findByText(/Regd\/PAN: 601234567/)).toBeInTheDocument();
+    expect(screen.queryByText(/Softvisory/)).toBeNull();
   });
 });
 
@@ -449,7 +409,7 @@ describe('customers modal and udharo rules', () => {
       if (url.endsWith('/catalog/products')) return response({ products: [product] });
       if (url.endsWith('/inventory/parties')) return response({ parties: [] });
       if (url.endsWith('/inventory/balances')) return response({ balances: [{ product_id: product.id, warehouse_code: 'MAIN', quantity: '10' }] });
-      if (url.endsWith('/inventory/settlements/customer')) return response({ settlements: [] });
+      if (url.endsWith('/inventory/business-identity')) return response({ identity: { legalName: 'Daunne Furniture', registrationNumber: '601234567', ownerName: 'Ram Gaihre' } });
       if (url.endsWith('/inventory/transactions/sale') && init?.method === 'POST') return response({ transaction: { id: 'sale-id' } }, 201);
       if (url.endsWith('/inventory/transactions/sale')) return response({ transactions: [] });
       return response({ message: 'Unexpected request.' }, 404);

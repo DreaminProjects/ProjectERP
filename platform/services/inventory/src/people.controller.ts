@@ -275,11 +275,15 @@ export class PeopleController {
         [context.tenantId, input.obligationId, input.amount],
       );
       if (!updated.rowCount) throw new ConflictException('Payment exceeds the remaining amount due.');
+      const receipt = await client.query(
+        `INSERT INTO receipt_sequences (tenant_id, kind, next_no) VALUES ($1,'employee-payment',2)
+         ON CONFLICT (tenant_id, kind) DO UPDATE SET next_no = receipt_sequences.next_no + 1
+         RETURNING next_no - 1 AS receipt_no`, [context.tenantId]);
       const inserted = await client.query(
         `INSERT INTO payroll_payments
-           (id, tenant_id, obligation_id, amount_npr, payment_date, reference, idempotency_key, created_by)
-         VALUES ($1, $2, $3, $4, $5::date, $6, $7, $8) RETURNING id`,
-        [randomUUID(), context.tenantId, input.obligationId, input.amount, input.date, input.reference, input.key, context.userId],
+           (id, tenant_id, obligation_id, receipt_no, payment_method, amount_npr, payment_date, reference, idempotency_key, created_by)
+         VALUES ($1, $2, $3, $9, $10, $4, $5::date, $6, $7, $8) RETURNING id`,
+        [randomUUID(), context.tenantId, input.obligationId, input.amount, input.date, input.reference, input.key, context.userId, receipt.rows[0].receipt_no, input.method],
       );
       await client.query('COMMIT');
       return { payment: await this.paymentById(inserted.rows[0].id, context.tenantId), duplicate: false };
@@ -306,7 +310,7 @@ export class PeopleController {
 
   private async paymentById(id: string, tenantId: string) {
     const result = await this.database.query(
-      `SELECT id, obligation_id, amount_npr::text, payment_date, reference, created_at
+      `SELECT id, obligation_id, receipt_no::text, payment_method, amount_npr::text, payment_date, reference, created_at
        FROM payroll_payments WHERE tenant_id = $1 AND id = $2`,
       [tenantId, id],
     );
@@ -387,6 +391,7 @@ function parsePayment(value: unknown) {
     amount: readMoney(body.amountNpr, 'Payment amount', false),
     date: readDate(body.paymentDate, 'Payment date'),
     reference: readText(body.reference ?? '', 'Reference', 120, true),
+    method: readMethod(body.paymentMethod),
     key: body.idempotencyKey,
   };
 }
@@ -436,3 +441,5 @@ function isUuid(value: unknown): value is string {
   return typeof value === 'string' &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
+
+function readMethod(value: unknown): string { const m = typeof value === 'string' ? value : 'cash'; if (!['cash','bank','esewa','khalti','cheque','other'].includes(m)) throw new BadRequestException('Choose a valid payment method.'); return m; }

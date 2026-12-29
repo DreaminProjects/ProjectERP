@@ -51,6 +51,7 @@ const MarketingSite = lazy(() => import('./MarketingSite').then((module) => ({ d
 // fast on mobile data instead of shipping every module up front.
 const BusinessTransactionsPage = lazy(() => import('./BusinessTransactionsPage').then((m) => ({ default: m.BusinessTransactionsPage })));
 const PeoplePage = lazy(() => import('./PeoplePage').then((m) => ({ default: m.PeoplePage })));
+const PaymentsPage = lazy(() => import('./PaymentsPage').then((m) => ({ default: m.PaymentsPage })));
 const PagePreview = lazy(() => import('./PagePreview').then((m) => ({ default: m.PagePreview })));
 const OverviewDashboard = lazy(() => import('./OverviewDashboard').then((m) => ({ default: m.OverviewDashboard })));
 const ErpDocumentsPage = lazy(() => import('./ErpDocumentsPage').then((m) => ({ default: m.ErpDocumentsPage })));
@@ -106,7 +107,7 @@ const navigationGroups: {
     { id: 'adjustments', label: 'Returns', icon: Undo2, tone: 'sage' },
   ] },
   { label: 'FINANCE', items: [
-    { id: 'payroll', label: 'Payments Due', icon: Wallet, tone: 'rose' },
+    { id: 'payroll', label: 'Payments', icon: Wallet, tone: 'rose' },
     { id: 'accounting', label: 'Accounting', icon: NotebookText, tone: 'olive' },
     { id: 'reports', label: 'Reports', icon: ClipboardList, tone: 'green' },
   ] },
@@ -680,7 +681,7 @@ export function App() {
           {activePage === 'suppliers' && <BusinessTransactionsPage key="suppliers" accessToken={accessToken} mode="supplier" title="Suppliers" />}
           {activePage === 'customers' && <BusinessTransactionsPage key="customers" accessToken={accessToken} mode="customer" title="Customers" />}
           {activePage === 'employees' && <PeoplePage key="employees" accessToken={accessToken} mode="employees" />}
-          {activePage === 'payroll' && <PeoplePage key="payroll" accessToken={accessToken} mode="payroll" />}
+          {activePage === 'payroll' && <PaymentsPage key="payments" accessToken={accessToken} businessName={user.tenantName || user.displayName} />}
           {isHrPage(activePage) && <HrPage key={activePage} accessToken={accessToken} section={activePage as never} />}
 
           {activePage !== 'overview' && activePage !== 'orders' && activePage !== 'review' && !isTransactionPage(activePage) && !isPeoplePage(activePage) && !isHrPage(activePage) && (

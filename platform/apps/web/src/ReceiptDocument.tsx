@@ -1,8 +1,13 @@
-import { BrandLogo } from './brand';
 
 export interface ReceiptLine { sku: string; name: string; quantity: string; unitCode: string; unitPriceNpr: string; lineTotalNpr: string; }
+export interface BusinessIdentity {
+  legalName?: string; displayName?: string; registrationNumber?: string;
+  address?: string; city?: string; phone?: string; email?: string;
+  ownerName?: string; logoDataUrl?: string;
+}
 export interface ReceiptData {
-  kind: 'sale' | 'purchase'; businessName: string; invoiceNo: string; dateIso: string;
+  kind: 'sale' | 'purchase' | 'payment'; businessName: string; invoiceNo: string; dateIso: string;
+  identity?: BusinessIdentity; paymentMethod?: string; draft?: boolean;
   partyName: string; partyPhone?: string; partyEmail?: string;
   partyPan?: string;
   partyAddress?: string; warehouseCode?: string;
@@ -34,20 +39,32 @@ export function ReceiptDocument({ data }: { data: ReceiptData }) {
   const vat = Number(data.vatNpr || 0);
   const discount = Number(data.discountNpr || 0);
   const subtotal = Number(data.totalNpr || 0) - vat + discount;
-  const title = data.kind === 'purchase' ? 'Purchase Receipt' : vat > 0 ? 'Tax Invoice' : 'Sales Invoice';
+  const title = data.kind === 'payment' ? 'Payment Receipt' : data.kind === 'purchase' ? 'Purchase Receipt' : vat > 0 ? 'Tax Invoice' : 'Sales Invoice';
+  const identity = data.identity ?? {};
+  const legalName = identity.legalName || identity.displayName || data.businessName;
+  const location = [identity.address, identity.city].filter(Boolean).join(', ');
   return (
     <article className="receipt-document receipt-print-area" aria-label={`${title} ${data.invoiceNo}`}>
       <header className="receipt-head">
-        <BrandLogo className="receipt-logo" />
-        <div className="receipt-business"><strong>{data.businessName}</strong><span>Softvisory Smart Business ERP</span></div>
+{identity.logoDataUrl
+          ? <img className="receipt-logo" src={identity.logoDataUrl} alt={`${legalName} logo`} />
+          : <div className="receipt-logo-fallback" aria-hidden>{legalName.trim().charAt(0).toUpperCase() || 'B'}</div>}
+        <div className="receipt-business"><strong>{legalName}</strong>
+          {identity.displayName && identity.displayName !== legalName && <span>{identity.displayName}</span>}
+          {location && <span>{location}</span>}
+          {(identity.phone || identity.email) && <span>{[identity.phone, identity.email].filter(Boolean).join(' · ')}</span>}
+          <span>{identity.registrationNumber ? `Regd/PAN: ${identity.registrationNumber}` : data.draft ? 'Regd/PAN: add in Settings' : ''}</span>
+          {identity.ownerName && <span>Founder/Owner: {identity.ownerName}</span>}
+        </div>
         <div className="receipt-title"><h2>{title}</h2><span>{vat > 0 ? 'VAT 13% included as shown' : 'VAT not charged on this document'}</span></div>
       </header>
       <section className="receipt-meta">
-        <div><span>{data.kind === 'purchase' ? 'Supplier' : 'Customer'}</span><strong>{data.partyName}</strong>{data.partyPhone && <small>{data.partyPhone}</small>}{data.partyEmail && <small>{data.partyEmail}</small>}{data.partyPan && <small>PAN: {data.partyPan}</small>}{data.partyAddress && <small>{data.partyAddress}</small>}</div>
+        <div><span>{data.kind === 'purchase' ? 'Supplier' : data.kind === 'payment' ? 'Received from / Paid to' : 'Customer'}</span><strong>{data.partyName}</strong>{data.partyPhone && <small>{data.partyPhone}</small>}{data.partyEmail && <small>{data.partyEmail}</small>}{data.partyPan && <small>PAN: {data.partyPan}</small>}{data.partyAddress && <small>{data.partyAddress}</small>}</div>
         <dl>
           <div><dt>{data.kind === 'purchase' ? 'Receipt No.' : 'Invoice No.'}</dt><dd>{data.invoiceNo}</dd></div>
           <div><dt>Date</dt><dd>{new Date(data.dateIso).toLocaleDateString('en-GB')}</dd></div>
           {data.warehouseCode && <div><dt>Warehouse</dt><dd>{data.warehouseCode}</dd></div>}
+          {data.paymentMethod && <div><dt>Payment method</dt><dd>{data.paymentMethod}</dd></div>}
         </dl>
       </section>
       <table className="receipt-table">
@@ -69,7 +86,7 @@ export function ReceiptDocument({ data }: { data: ReceiptData }) {
       </section>
       <footer className="receipt-foot">
         <div><span>Received by</span><i /></div>
-        <div><span>Authorised signature</span><i /></div>
+        <div><span>{identity.ownerName ? `${identity.ownerName}, Founder/Owner` : 'Authorised signature'}</span><i /></div>
         <p>Thank you for your business. This is a computer-generated document.</p>
       </footer>
     </article>

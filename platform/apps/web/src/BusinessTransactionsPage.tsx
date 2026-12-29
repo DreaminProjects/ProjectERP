@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BarChart3, BriefcaseBusiness, Download, Eye, Maximize2, Plus, Printer, ReceiptText, RotateCcw, ShoppingCart, Trash2, Truck, X } from 'lucide-react';
-import { BrandLogo } from './brand';
-import { ReceiptDocument } from './ReceiptDocument';
+import { ReceiptDocument, type BusinessIdentity } from './ReceiptDocument';
 import { PartySelectorWithCreate, type InlineNewParty, type PartyOption } from './PartySelectorWithCreate';
 import { CustomSelect, DateField, todayIso } from './controls';
 import { unitOptions } from './units';
@@ -45,6 +44,7 @@ interface StockBalance {
 
 interface Transaction {
   id: string;
+  receipt_no?: string;
   reference: string;
   warehouse_code?: string;
   total_npr: string;
@@ -57,6 +57,7 @@ interface Transaction {
 
 interface TransactionDetail {
   id: string;
+  receipt_no?: string;
   transaction_type: 'purchase' | 'sale';
   reference: string;
   warehouse_code: string;
@@ -85,14 +86,6 @@ interface TransactionDetail {
   }[];
 }
 
-interface Settlement {
-  id: string;
-  transaction_id: string;
-  party_name: string;
-  amount_npr: string;
-  payment_date: string;
-  reference: string;
-}
 
 interface Line {
   productId: string;
@@ -127,7 +120,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
   const [stockBalances, setStockBalances] = useState<StockBalance[]>([]);
   const [parties, setParties] = useState<Party[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [settlements, setSettlements] = useState<Settlement[]>([]);
+  const [identity, setIdentity] = useState<BusinessIdentity>({});
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -155,8 +148,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
   const [message, setMessage] = useState('');
   const [toast, setToast] = useState('');
   const [fieldErrors, setFieldErrors] = useState<MoneyFormErrors>({ lines: {} });
-  const settlementRequest = useRef<{ signature: string; key: string } | null>(null);
-
+  
   async function load(): Promise<void> {
     setError('');
     try {
@@ -166,7 +158,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
         apiRequest('/api/v1/inventory/balances', accessToken),
         ...(isDocument ? [
           apiRequest(`/api/v1/inventory/transactions/${mode}`, accessToken),
-          apiRequest(`/api/v1/inventory/settlements/${partyType}`, accessToken),
+          apiRequest('/api/v1/inventory/business-identity', accessToken).catch(() => null),
         ] : []),
       ]);
       const productResult: unknown = await responses[0].json();
@@ -186,9 +178,10 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
         const transactionResult: unknown = await responses[3].json();
         if (!responses[3].ok) throw toError(transactionResult, 'Could not load transactions.');
         setTransactions(readTransactions(transactionResult));
-        const settlementResult: unknown = await responses[4].json();
-        if (!responses[4].ok) throw toError(settlementResult, 'Could not load payment history.');
-        setSettlements(readSettlements(settlementResult));
+        const identityResult: unknown = responses[4] ? await responses[4].json().catch(() => ({})) : {};
+        if (responses[4]?.ok && identityResult && typeof identityResult === 'object' && 'identity' in identityResult) {
+          setIdentity((identityResult as { identity: BusinessIdentity }).identity ?? {});
+        }
       }
     } catch (loadError) {
       setError(errorMessage(loadError, 'Business records could not be loaded.'));
@@ -437,42 +430,6 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
     setMessage(`${partyType === 'supplier' ? 'Supplier' : 'Customer'} ${created.name} created and selected.`);
   }
 
-  async function createSettlement(event: React.FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
-    const formElement = event.currentTarget;
-    const form = new FormData(formElement);
-    setSubmitting(true);
-    setError('');
-    setMessage('');
-    try {
-      const payment = {
-        transactionId: form.get('transactionId'),
-        amountNpr: form.get('amountNpr'),
-        paymentDate: form.get('paymentDate'),
-        reference: form.get('reference'),
-      };
-      const signature = JSON.stringify(payment);
-      const key = settlementRequest.current?.signature === signature
-        ? settlementRequest.current.key
-        : crypto.randomUUID();
-      settlementRequest.current = { signature, key };
-      const response = await apiRequest(`/api/v1/inventory/settlements/${partyType}`, accessToken, {
-        method: 'POST',
-        body: JSON.stringify({ ...payment, idempotencyKey: key }),
-      });
-      const result: unknown = await response.json();
-      if (!response.ok) throw toError(result, 'Payment could not be recorded.');
-      settlementRequest.current = null;
-      setMessage(partyType === 'customer' ? 'Customer payment recorded.' : 'Supplier payment recorded.');
-      formElement.reset();
-      await load();
-    } catch (saveError) {
-      setError(errorMessage(saveError, 'Payment could not be recorded.'));
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
   function updateLine(index: number, patch: Partial<Line>): void {
     setFieldErrors((current) => {
       const next = { ...current, lines: { ...current.lines } };
@@ -681,8 +638,16 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
             <button type="button" className="row-action" aria-label={previewExpanded ? 'Close expanded preview' : 'Expand preview'} onClick={() => setPreviewExpanded((v) => !v)}>{previewExpanded ? <X size={15} /> : <Maximize2 size={15} />}</button>
           </div>
           <div className="txn-preview-body">
-            <BrandLogo className="txn-preview-logo" />
-            <strong className="txn-preview-business">{businessName}</strong>
+{identity.logoDataUrl
+              ? <img className="txn-preview-logo" src={identity.logoDataUrl} alt={`${identity.legalName || businessName} logo`} />
+              : <div className="receipt-logo-fallback" aria-hidden>{(identity.legalName || businessName).trim().charAt(0).toUpperCase()}</div>}
+            <strong className="txn-preview-business">{identity.legalName || identity.displayName || businessName}</strong>
+            <div className="txn-preview-meta">
+              {[identity.address, identity.city].filter(Boolean).length > 0 && <span>{[identity.address, identity.city].filter(Boolean).join(', ')}</span>}
+              {(identity.phone || identity.email) && <span>{[identity.phone, identity.email].filter(Boolean).join(' · ')}</span>}
+              <span>{identity.registrationNumber ? `Regd/PAN: ${identity.registrationNumber}` : 'Regd/PAN: add in Settings'}</span>
+              {identity.ownerName && <span>Founder/Owner: {identity.ownerName}</span>}
+            </div>
             <div className="txn-preview-meta">
               <span>Date: {new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
               <span>Warehouse: {warehouseCode || '—'}</span>
@@ -743,7 +708,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
       {isDocument && (<div className="transaction-bottom-matrix"><section id="txn-history" className="preview-table-panel panel transaction-history">
         <div className="preview-table-toolbar"><div className="preview-table-title"><h2>{mode === 'purchase' ? 'Purchase receipts' : 'Sales receipts'}</h2></div><span className="live-record-pill">{loading ? 'Loading…' : `${transactions.length} receipts`}</span></div>
         <div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Reference</th><th>{partyType}</th><th>Items</th><th>Total</th><th>Paid</th><th>Outstanding</th><th>Date</th><th>Details</th></tr></thead><tbody>
-          {transactions.map((transaction) => <tr key={transaction.id}><td><span className="record-id">{transaction.reference || transaction.id.slice(0, 8)}</span></td><td>{transaction.party_name}</td><td>{transaction.line_count}</td><td>{formatNpr(transaction.total_npr)}</td><td>{formatNpr(transaction.paid_npr)}</td><td>{formatNpr(transaction.balance_npr)}</td><td>{new Date(transaction.created_at).toLocaleDateString('en-NP')}</td><td><button type="button" className="row-action" aria-label={`Inspect ${transaction.reference || transaction.id.slice(0, 8)}`} title="View receipt items" disabled={loadingDetail} onClick={() => void inspectTransaction(transaction.id)}><Eye size={14} /></button></td></tr>)}
+          {transactions.map((transaction) => <tr key={transaction.id}><td><span className="record-id">{transaction.receipt_no ? `#${transaction.receipt_no}` : transaction.reference || transaction.id.slice(0, 8)}</span></td><td>{transaction.party_name}</td><td>{transaction.line_count}</td><td>{formatNpr(transaction.total_npr)}</td><td>{formatNpr(transaction.paid_npr)}</td><td>{formatNpr(transaction.balance_npr)}</td><td>{new Date(transaction.created_at).toLocaleDateString('en-NP')}</td><td><button type="button" className="row-action" aria-label={`Inspect ${transaction.receipt_no ? `#${transaction.receipt_no}` : transaction.reference || transaction.id.slice(0, 8)}`} title="View receipt items" disabled={loadingDetail} onClick={() => void inspectTransaction(transaction.id)}><Eye size={14} /></button></td></tr>)}
           {!loading && transactions.length === 0 && <tr><td colSpan={8}><EmptyState title="No receipts yet" /></td></tr>}
         </tbody></table></div>
       </section>
@@ -751,7 +716,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
         <section className="panel detail-drawer" aria-label="Receipt item breakdown">
           <div className="detail-drawer-head">
             <div>
-              <h2>{selectedDetail.reference || selectedDetail.id.slice(0, 8)} · {selectedDetail.party_name}</h2>
+              <h2>Receipt {selectedDetail.receipt_no ? `#${selectedDetail.receipt_no}` : selectedDetail.reference || selectedDetail.id.slice(0, 8)} · {selectedDetail.party_name}</h2>
               <p>Warehouse: {selectedDetail.warehouse_code} · Total {formatNpr(selectedDetail.total_npr)} · Paid {formatNpr(selectedDetail.paid_npr)} · Due {formatNpr(selectedDetail.balance_npr)}</p>
             </div>
             <button type="button" className="row-action" aria-label="Close receipt breakdown" onClick={() => setSelectedDetail(null)}><X size={15} /></button>
@@ -763,7 +728,8 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
           <ReceiptDocument data={{
             kind: selectedDetail.transaction_type,
             businessName,
-            invoiceNo: selectedDetail.reference || selectedDetail.id.slice(0, 8),
+            invoiceNo: selectedDetail.receipt_no ? `${selectedDetail.transaction_type === 'sale' ? 'INV' : 'PUR'}-${selectedDetail.receipt_no}` : selectedDetail.reference || selectedDetail.id.slice(0, 8),
+            identity,
             dateIso: selectedDetail.created_at,
             partyName: selectedDetail.party_name,
             partyPhone: selectedDetail.party_phone,
@@ -782,21 +748,9 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
         </section>
       )}
       <section className="live-form-card panel transaction-collection">
-        <form onSubmit={(event) => void createSettlement(event)}>
-          <h2>{partyType === 'customer' ? 'Record customer collection' : 'Record supplier payment'}</h2>
-                    <div className="live-form-grid">
-            <label>Open transaction<CustomSelect name="transactionId" required defaultValue=""><option value="" disabled>Select transaction</option>{transactions.filter((transaction) => Number(transaction.balance_npr) > 0).map((transaction) => <option key={transaction.id} value={transaction.id}>{transaction.reference || transaction.id.slice(0, 8)} · {transaction.party_name} · Due NPR {transaction.balance_npr}</option>)}</CustomSelect></label>
-            <label>Amount (NPR)<input placeholder="e.g. 10000" name="amountNpr" required inputMode="decimal" pattern="(?:0\.(?:0[1-9]|[1-9][0-9]?)|[1-9][0-9]{0,9}(?:\.[0-9]{1,2})?)" /></label>
-            <label>Payment date<DateField name="paymentDate" required defaultValue={todayIso()} /></label>
-            <label>Reference<input aria-label="Reference" placeholder="e.g. BILL-1024 or note" name="reference" maxLength={120} /></label>
-          </div>
-          <button className="primary-action" disabled={submitting || !transactions.some((transaction) => Number(transaction.balance_npr) > 0)}>{submitting ? 'Saving…' : 'Record payment'}</button>
-        </form>
-        <h3>Payment history</h3>
-        <div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Date</th><th>Contact</th><th>Amount</th><th>Reference</th></tr></thead><tbody>
-          {settlements.map((settlement) => <tr key={settlement.id}><td>{settlement.payment_date}</td><td>{settlement.party_name}</td><td>{formatNpr(settlement.amount_npr)}</td><td>{settlement.reference || '—'}</td></tr>)}
-          {!settlements.length && <tr><td colSpan={4}><EmptyState title="No payments recorded" description="Payments you record against open receipts will appear here." action={<button type="button" className="primary-action" onClick={() => document.getElementById('txn-form')?.scrollIntoView({ behavior: 'smooth' })}>Go to receipts</button>} /></td></tr>}
-        </tbody></table></div>
+        <h2>{partyType === 'customer' ? 'Customer collections' : 'Supplier payments'}</h2>
+        <p>Record {partyType === 'customer' ? 'collections against udharo' : 'payments against supplier dues'}, see dues and print payment receipts in Payments.</p>
+        <a className="primary-action" href={`/payments?tab=${partyType}`}>Open Payments · {partyType === 'customer' ? 'Customers' : 'Suppliers'}</a>
       </section></div>)}
     </section>
   );
@@ -967,24 +921,6 @@ function readTransactions(value: unknown): Transaction[] {
   });
 }
 
-function readSettlements(value: unknown): Settlement[] {
-  if (!isRecord(value) || !Array.isArray(value.settlements)) throw new Error('The inventory service returned invalid payments.');
-  return value.settlements.map((item): Settlement => {
-    if (!isRecord(item) || typeof item.id !== 'string' || typeof item.transaction_id !== 'string' ||
-        typeof item.party_name !== 'string' || typeof item.amount_npr !== 'string' ||
-        typeof item.payment_date !== 'string' || typeof item.reference !== 'string') {
-      throw new Error('The inventory service returned an invalid payment.');
-    }
-    return {
-      id: item.id,
-      transaction_id: item.transaction_id,
-      party_name: item.party_name,
-      amount_npr: item.amount_npr,
-      payment_date: item.payment_date,
-      reference: item.reference,
-    };
-  });
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;

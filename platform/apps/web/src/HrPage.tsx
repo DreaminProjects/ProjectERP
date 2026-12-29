@@ -324,13 +324,29 @@ function EmployeeProfiles({ data, busy, post }: { data: Data; busy: boolean; pos
 
 function SettingsForm({ data, busy, submit }: { data: Data; busy: boolean; submit: any }) {
   const s = data.settings as Row;
+  const [logoDataUrl, setLogoDataUrl] = useState(String(s.logoDataUrl ?? ''));
   const field = (name: string, labelText: string, placeholder = '') =>
     <label key={name}>{labelText}<input name={name} placeholder={placeholder} defaultValue={String(s[name] ?? '')} /></label>;
   return <form className="panel live-form-card" onSubmit={submit('/api/v1/inventory/hr/settings', 'HR settings saved.')}>
-    <h2>Business profile</h2><div className="live-form-grid">
-      {field('businessName', 'Business name', 'e.g. Daunne Furniture')}{field('email', 'Email', 'e.g. hello@business.com')}
-      {field('phone', 'Phone', 'e.g. 98XXXXXXXX')}{field('website', 'Website', 'e.g. business.com')}
-      {field('address', 'Address', 'e.g. Kawasoti')}{field('city', 'City', 'e.g. Kawasoti')}
+    <h2>Business profile & receipt identity</h2>
+    <p className="field-hint">Shown on sales, purchase and payment receipts. Registration/PAN is printed only when you enter your real number here.</p>
+    <div className="live-form-grid">
+      {field('legalName', 'Legal business name', 'e.g. Daunne Furniture Pvt. Ltd.')}
+      {field('displayName', 'Display name', 'e.g. Daunne Furniture')}
+      {field('registrationNumber', 'Registration / PAN number', 'e.g. 601234567')}
+      {field('ownerName', 'Founder / owner name', 'e.g. Ram Gaihre')}
+      {field('email', 'Email', 'e.g. hello@business.com')}
+      {field('phone', 'Phone', 'e.g. 98XXXXXXXX')}
+      {field('address', 'Address / location', 'e.g. Kawasoti-3, Nawalpur')}{field('city', 'City', 'e.g. Kawasoti')}
+      {field('website', 'Website', 'e.g. business.com')}
+      <label>Business logo (optional)<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => {
+        const file = event.target.files?.[0]; if (!file) return;
+        if (file.size > 500000) { window.alert('Logo must be under 500 KB.'); return; }
+        const reader = new FileReader(); reader.onload = () => setLogoDataUrl(String(reader.result ?? '')); reader.readAsDataURL(file);
+      }} /><small className="field-hint">PNG/JPG/WebP under 500 KB. Leave empty to show business initial.</small></label>
+      <input type="hidden" name="logoDataUrl" value={logoDataUrl} />
+      {logoDataUrl && <div><img src={logoDataUrl} alt="Business logo preview" style={{ maxHeight: 56, maxWidth: 180 }} />
+        <button type="button" className="secondary-action" onClick={() => setLogoDataUrl('')}>Remove logo</button></div>}
       {field('country', 'Country')}{field('timezone', 'Timezone')}{field('currency', 'Currency')}{field('fiscalYearStart', 'Fiscal year start')}
     </div>
     <h2>Weekend & work hours</h2><div className="live-form-grid">

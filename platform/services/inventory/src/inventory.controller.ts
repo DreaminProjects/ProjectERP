@@ -398,7 +398,7 @@ export class InventoryController {
     const requiredPermission = transactionType === 'purchase' ? 'purchases:read' : 'sales:read';
     const context = getContext(tenantIdHeader, undefined, permissionsHeader, requiredPermission);
     const result = await this.database.query(
-      `SELECT t.id, t.reference, t.warehouse_code, t.total_npr::text, t.paid_npr::text, t.balance_npr::text,
+      `SELECT t.id, t.receipt_no::text, t.reference, t.warehouse_code, t.total_npr::text, t.paid_npr::text, t.balance_npr::text,
               t.created_at, p.id AS party_id, p.name AS party_name, count(l.id)::int AS line_count
        FROM inventory_transactions t
        JOIN account_parties p ON p.tenant_id = t.tenant_id AND p.id = t.party_id
@@ -424,7 +424,7 @@ export class InventoryController {
     const context = getContext(tenantIdHeader, undefined, permissionsHeader, requiredPermission);
     if (!isUuid(transactionId)) throw new BadRequestException('Transaction ID must be a UUID.');
     const header = await this.database.query(
-      `SELECT t.id, t.transaction_type, t.reference, t.warehouse_code,
+      `SELECT t.id, t.transaction_type, t.receipt_no::text, t.reference, t.warehouse_code,
               t.total_npr::text, t.paid_npr::text, t.balance_npr::text, t.created_at,
               p.id AS party_id, p.name AS party_name, p.phone AS party_phone, p.email AS party_email, p.pan AS party_pan, p.address AS party_address
        FROM inventory_transactions t
@@ -443,7 +443,7 @@ export class InventoryController {
         [context.tenantId, transactionId],
       ),
       this.database.query(
-        `SELECT id, amount_npr::text, payment_date, reference, created_at
+        `SELECT id, receipt_no::text, payment_method, amount_npr::text, payment_date, reference, created_at
          FROM account_settlements
          WHERE tenant_id = $1 AND transaction_id = $2
          ORDER BY payment_date DESC, created_at DESC`,
@@ -605,12 +605,18 @@ export class InventoryController {
         [totalNpr, input.paidNpr],
       );
       const balanceNpr = balanceAmountResult.rows[0].balance as string;
+      const receipt = await client.query(
+        `INSERT INTO receipt_sequences (tenant_id, kind, next_no) VALUES ($1,$2,2)
+         ON CONFLICT (tenant_id, kind) DO UPDATE SET next_no = receipt_sequences.next_no + 1
+         RETURNING next_no - 1 AS receipt_no`,
+        [context.tenantId, transactionType],
+      );
       await client.query(
         `INSERT INTO inventory_transactions (
-           id, tenant_id, party_id, transaction_type, reference, warehouse_code,
+           id, tenant_id, party_id, transaction_type, receipt_no, reference, warehouse_code,
            total_npr, paid_npr, balance_npr, idempotency_key, created_by
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+         VALUES ($1, $2, $3, $4, $12, $5, $6, $7, $8, $9, $10, $11)`, 
         [
           transactionId,
           context.tenantId,
@@ -623,6 +629,7 @@ export class InventoryController {
           balanceNpr,
           input.idempotencyKey,
           context.userId,
+          receipt.rows[0].receipt_no,
         ],
       );
 

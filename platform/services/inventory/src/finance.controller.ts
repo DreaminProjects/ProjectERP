@@ -8,6 +8,8 @@ import {
   Headers,
   Param,
   Post,
+  Put,
+  Query,
   UnauthorizedException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -28,7 +30,7 @@ export class FinanceController {
     const type = readPartyType(partyType);
     const context = getContext(tenant, undefined, permissions, type === 'customer' ? 'sales:read' : 'purchases:read');
     const result = await this.database.query(
-      `SELECT s.id, s.transaction_id, s.transaction_type, p.name AS party_name,
+      `SELECT s.id, s.transaction_id, s.transaction_type, s.receipt_no::text, s.payment_method, p.name AS party_name,
               s.amount_npr::text, s.payment_date, s.reference, s.created_at
        FROM account_settlements s JOIN account_parties p
          ON p.tenant_id = s.tenant_id AND p.id = s.party_id
@@ -102,16 +104,20 @@ export class FinanceController {
         [context.tenantId, partyId, input.amount],
       );
       if (!partyUpdated.rowCount) throw new ConflictException('Payment exceeds the outstanding account balance.');
+      const receipt = await client.query(
+        `INSERT INTO receipt_sequences (tenant_id, kind, next_no) VALUES ($1,$2,2)
+         ON CONFLICT (tenant_id, kind) DO UPDATE SET next_no = receipt_sequences.next_no + 1
+         RETURNING next_no - 1 AS receipt_no`, [context.tenantId, `${transactionType}-payment`]);
       const inserted = await client.query(
         `INSERT INTO account_settlements
-           (id, tenant_id, party_id, transaction_id, transaction_type, amount_npr, payment_date,
+           (id, tenant_id, party_id, transaction_id, transaction_type, receipt_no, payment_method, amount_npr, payment_date,
             reference, idempotency_key, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7::date, $8, $9, $10) RETURNING id`,
+         VALUES ($1, $2, $3, $4, $5, $11, $12, $6, $7::date, $8, $9, $10) RETURNING id, receipt_no::text`,
         [randomUUID(), context.tenantId, partyId, input.transactionId, transactionType, input.amount,
-          input.date, input.reference, input.key, context.userId],
+          input.date, input.reference, input.key, context.userId, receipt.rows[0].receipt_no, input.method],
       );
       await client.query('COMMIT');
-      return { settlement: { id: inserted.rows[0].id }, duplicate: false };
+      return { settlement: { id: inserted.rows[0].id, receipt_no: inserted.rows[0].receipt_no }, duplicate: false };
     } catch (error) {
       await client.query('ROLLBACK').catch((rollbackError: unknown) => console.error('Settlement rollback failed:', rollbackError));
       throw error;
@@ -119,6 +125,112 @@ export class FinanceController {
       client.release();
     }
   }
+
+  @Get('payments/overview')
+  async paymentsOverview(
+    @Query('days') daysRaw: string | undefined,
+    @Headers('x-tenant-id') tenant: string | undefined,
+    @Headers('x-user-permissions') permissions: string | undefined,
+  ) {
+    const context = getContext(tenant, undefined, permissions, 'reports:read');
+    const days = daysRaw === '14' ? 14 : 30;
+    const t = context.tenantId;
+    const [dues, history, chart, identity, employees] = await Promise.all([
+      this.database.query(
+        `SELECT * FROM (
+           SELECT t.id, CASE WHEN t.transaction_type='sale' THEN 'customer' ELSE 'supplier' END AS segment,
+             p.name, p.phone, p.email, p.pan, p.address,
+             CASE WHEN t.transaction_type='sale' THEN 'Sales receipt' ELSE 'Purchase receipt' END AS source,
+             t.receipt_no::text, t.reference, t.total_npr::text, t.paid_npr::text, t.balance_npr::text,
+             t.created_at::date::text AS due_date,
+             GREATEST(0, (CURRENT_DATE - t.created_at::date))::int AS age_days
+           FROM inventory_transactions t JOIN account_parties p ON p.tenant_id=t.tenant_id AND p.id=t.party_id
+           WHERE t.tenant_id=$1 AND t.balance_npr > 0
+           UNION ALL
+           SELECT o.id, 'employee', p.name, p.phone, p.email, '', '', 'Salary', NULL, '',
+             o.amount_due_npr::text, o.amount_paid_npr::text, (o.amount_due_npr-o.amount_paid_npr)::text,
+             o.period_end::text, GREATEST(0, (CURRENT_DATE - o.period_end))::int
+           FROM payroll_obligations o JOIN people_records p ON p.tenant_id=o.tenant_id AND p.id=o.person_id
+           WHERE o.tenant_id=$1 AND o.amount_due_npr > o.amount_paid_npr
+           UNION ALL
+           SELECT r.id, 'employee', p.name, p.phone, p.email, '', '', 'Reimbursement: ' || r.category, NULL, r.receipt_reference,
+             r.amount_npr::text, '0', r.amount_npr::text, r.claim_date::text,
+             GREATEST(0, (CURRENT_DATE - r.claim_date))::int
+           FROM hr_reimbursements r JOIN people_records p ON p.tenant_id=r.tenant_id AND p.id=r.person_id
+           WHERE r.tenant_id=$1 AND r.status='approved'
+         ) d ORDER BY age_days DESC, balance_npr::numeric DESC LIMIT 500`, [t]),
+      this.database.query(
+        `SELECT * FROM (
+           SELECT s.id, CASE WHEN s.transaction_type='sale' THEN 'customer' ELSE 'supplier' END AS segment,
+             p.name, p.phone, p.pan, CASE WHEN s.transaction_type='sale' THEN 'Customer collection' ELSE 'Supplier payment' END AS source,
+             s.receipt_no::text, s.amount_npr::text, s.payment_date::text AS payment_date, s.payment_method, s.reference, 'settled' AS status, s.created_at
+           FROM account_settlements s JOIN account_parties p ON p.tenant_id=s.tenant_id AND p.id=s.party_id WHERE s.tenant_id=$1
+           UNION ALL
+           SELECT pp.id, 'employee', p.name, p.phone, '', 'Salary payment', pp.receipt_no::text, pp.amount_npr::text,
+             pp.payment_date::text, pp.payment_method, pp.reference, 'settled', pp.created_at
+           FROM payroll_payments pp JOIN payroll_obligations o ON o.tenant_id=pp.tenant_id AND o.id=pp.obligation_id
+             JOIN people_records p ON p.tenant_id=o.tenant_id AND p.id=o.person_id WHERE pp.tenant_id=$1
+           UNION ALL
+           SELECT r.id, 'employee', p.name, p.phone, '', 'Reimbursement: ' || r.category, r.receipt_no::text, r.amount_npr::text,
+             COALESCE(r.paid_at::date, r.claim_date)::text, r.payment_method, r.payment_reference, 'settled', COALESCE(r.paid_at, r.created_at)
+           FROM hr_reimbursements r JOIN people_records p ON p.tenant_id=r.tenant_id AND p.id=r.person_id
+           WHERE r.tenant_id=$1 AND r.status='paid'
+           UNION ALL
+           SELECT a.id, 'employee', p.name, p.phone, '', 'Advance', NULL, a.amount_npr::text, a.entry_date::text,
+             'cash', a.reference, a.status, a.created_at
+           FROM hr_advances a JOIN people_records p ON p.tenant_id=a.tenant_id AND p.id=a.person_id WHERE a.tenant_id=$1
+         ) h ORDER BY payment_date DESC, created_at DESC LIMIT 500`, [t]),
+      this.database.query(
+        `WITH events AS (
+           SELECT t.created_at::date AS day,
+             CASE WHEN t.transaction_type='sale' THEN GREATEST(0, t.paid_npr - COALESCE((SELECT sum(s.amount_npr) FROM account_settlements s WHERE s.tenant_id=t.tenant_id AND s.transaction_id=t.id),0)) ELSE 0 END AS cash_in,
+             CASE WHEN t.transaction_type='purchase' THEN GREATEST(0, t.paid_npr - COALESCE((SELECT sum(s.amount_npr) FROM account_settlements s WHERE s.tenant_id=t.tenant_id AND s.transaction_id=t.id),0)) ELSE 0 END AS cash_out
+           FROM inventory_transactions t WHERE t.tenant_id=$1
+           UNION ALL SELECT payment_date, CASE WHEN transaction_type='sale' THEN amount_npr ELSE 0 END,
+             CASE WHEN transaction_type='purchase' THEN amount_npr ELSE 0 END FROM account_settlements WHERE tenant_id=$1
+           UNION ALL SELECT payment_date, 0, amount_npr FROM payroll_payments WHERE tenant_id=$1
+           UNION ALL SELECT COALESCE(paid_at::date, claim_date), 0, amount_npr FROM hr_reimbursements WHERE tenant_id=$1 AND status='paid'
+           UNION ALL SELECT entry_date, 0, amount_npr FROM hr_advances WHERE tenant_id=$1 AND kind='advance'
+         ), days AS (SELECT generate_series(CURRENT_DATE - ($2::int - 1), CURRENT_DATE, '1 day')::date AS day)
+         SELECT d.day::text AS day, COALESCE(sum(e.cash_in),0)::text AS cash_in_npr, COALESCE(sum(e.cash_out),0)::text AS cash_out_npr
+         FROM days d LEFT JOIN events e ON e.day=d.day GROUP BY d.day ORDER BY d.day`, [t, days]),
+      this.database.query(`SELECT settings FROM hr_settings WHERE tenant_id=$1`, [t]),
+      this.database.query(`SELECT id, name, phone FROM people_records WHERE tenant_id=$1 AND record_type='employee' ORDER BY name`, [t]),
+    ]);
+    const settings = (identity.rows[0]?.settings ?? {}) as Record<string, unknown>;
+    return { days, dues: dues.rows, history: history.rows, chart: chart.rows, employees: employees.rows, identity: identityFrom(settings) };
+  }
+
+  @Get('business-identity')
+  async businessIdentity(
+    @Headers('x-tenant-id') tenant: string | undefined,
+    @Headers('x-user-permissions') permissions: string | undefined,
+  ) {
+    const context = getContext(tenant, undefined, permissions, 'sales:read');
+    const result = await this.database.query(`SELECT settings FROM hr_settings WHERE tenant_id=$1`, [context.tenantId]);
+    return { identity: identityFrom((result.rows[0]?.settings ?? {}) as Record<string, unknown>) };
+  }
+
+  @Put('business-identity')
+  async saveBusinessIdentity(
+    @Body() body: unknown,
+    @Headers('x-tenant-id') tenant: string | undefined,
+    @Headers('x-user-id') user: string | undefined,
+    @Headers('x-user-permissions') permissions: string | undefined,
+  ) {
+    const context = getContext(tenant, user, permissions, 'people:write');
+    const input = parseIdentity(body);
+    const result = await this.database.query(
+      `INSERT INTO hr_settings (tenant_id, settings, updated_by, updated_at)
+       VALUES ($1, $2::jsonb, $3, now())
+       ON CONFLICT (tenant_id) DO UPDATE SET settings = hr_settings.settings || EXCLUDED.settings,
+         updated_by=EXCLUDED.updated_by, updated_at=now()
+       RETURNING settings`,
+      [context.tenantId, JSON.stringify(input), context.userId],
+    );
+    return { identity: identityFrom(result.rows[0].settings as Record<string, unknown>) };
+  }
+
 
   @Get('reports/summary')
   async reportSummary(
@@ -228,6 +340,7 @@ function parseSettlement(value: unknown) {
     amount: readMoney(body.amountNpr, 'Amount'),
     date: readDate(body.paymentDate),
     reference: readText(body.reference ?? '', 'Reference', 120, true),
+    method: readMethod(body.paymentMethod),
   };
 }
 
@@ -274,4 +387,34 @@ function readDate(value: unknown): string {
 function isUuid(value: unknown): value is string {
   return typeof value === 'string' &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
+function readMethod(value: unknown): string {
+  const method = typeof value === 'string' ? value : 'cash';
+  if (!['cash','bank','esewa','khalti','cheque','other'].includes(method)) throw new BadRequestException('Choose a valid payment method.');
+  return method;
+}
+function identityFrom(s: Record<string, unknown>) {
+  const text = (k: string) => typeof s[k] === 'string' ? s[k] as string : '';
+  return {
+    legalName: text('legalName') || text('businessName'), displayName: text('displayName') || text('businessName'),
+    registrationNumber: text('registrationNumber'), address: text('address'), city: text('city'),
+    phone: text('phone'), email: text('email'), ownerName: text('ownerName'), logoDataUrl: text('logoDataUrl'),
+  };
+}
+function parseIdentity(value: unknown) {
+  const b = asObject(value);
+  const logo = readText(b.logoDataUrl ?? '', 'Logo', 700000, true);
+  if (logo && !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(logo)) throw new BadRequestException('Logo must be a PNG, JPG or WebP image.');
+  const email = readText(b.email ?? '', 'Email', 254, true);
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new BadRequestException('Enter a valid business email.');
+  return {
+    legalName: readText(b.legalName ?? '', 'Legal business name', 180, true),
+    displayName: readText(b.displayName ?? '', 'Display name', 180, true),
+    businessName: readText(b.displayName ?? b.legalName ?? '', 'Business name', 180, true),
+    registrationNumber: readText(b.registrationNumber ?? '', 'Registration / PAN number', 60, true),
+    address: readText(b.address ?? '', 'Address', 300, true), city: readText(b.city ?? '', 'City', 120, true),
+    phone: readText(b.phone ?? '', 'Phone', 40, true), email,
+    ownerName: readText(b.ownerName ?? '', 'Founder / owner name', 160, true), logoDataUrl: logo,
+  };
 }

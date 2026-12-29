@@ -136,13 +136,13 @@ describe('industry dashboard review', () => {
       ['Purchases', 'Purchases'],
       ['Suppliers', 'Suppliers'],
       ['Employees', 'Employees'],
-      ['Payments Due', 'Payments due'],
+      ['Payments', 'Payments'],
       ['Accounting', 'Accounting'],
     ];
     const navigation = screen.getByRole('navigation', { name: 'Main navigation' });
     // Krishna-approved ranking 2026-12-27, exact order.
     const navLabels = within(navigation).getAllByRole('button').map((b) => b.textContent?.trim()).filter(Boolean);
-    expect(navLabels).toEqual(['Dashboard','CRM Pipeline','Sales','Customers','Inventory','Purchases','Suppliers','Custom Orders','Orders & Quotes','Returns','Payments Due','Accounting','Reports','Employees','Designations & Departments','Attendance','Leave Management','Holidays','Shift & Schedule','Payroll','Salary Structure','Reimbursements','Messages','WhatsApp','SMS','Announcements','Business / HR Settings']);
+    expect(navLabels).toEqual(['Dashboard','CRM Pipeline','Sales','Customers','Inventory','Purchases','Suppliers','Custom Orders','Orders & Quotes','Returns','Payments','Accounting','Reports','Employees','Designations & Departments','Attendance','Leave Management','Holidays','Shift & Schedule','Payroll','Salary Structure','Reimbursements','Messages','WhatsApp','SMS','Announcements','Business / HR Settings']);
     expect(screen.queryByRole('button', { name: /IRD sync/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Secure workspace')).not.toBeInTheDocument();
     // Profile/logout live in the top-right avatar menu, not the sidebar.
