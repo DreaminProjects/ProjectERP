@@ -11,7 +11,8 @@
     "migrate": "node dist/migrate.js",
     "provision:owner": "node dist/provision-owner.js",
     "provision:platform-admin": "node dist/provision-platform-admin.js",
-    "seed:user": "node dist/seed-user.js"
+    "seed:user": "node dist/seed-user.js",
+    "reset:platform-admin": "node dist/reset-platform-admin.js"
   },
   "dependencies": {
     "@inquirer/prompts": "^7.8.0",

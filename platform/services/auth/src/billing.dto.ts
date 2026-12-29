@@ -147,3 +147,24 @@ export class SubmitPaymentDto {
   @MaxLength(6990508)
   receiptBase64!: string;
 }
+
+export class AdminForgotPasswordDto {
+  @IsEmail({}, { message: 'Enter a valid email address, e.g. admin@business.com.' })
+  @MaxLength(254, { message: 'Email address is too long.' })
+  email!: string;
+}
+
+export class AdminResetPasswordDto {
+  @IsString()
+  @MinLength(32)
+  @MaxLength(128)
+  token!: string;
+
+  @IsString()
+  @MinLength(12, { message: 'Use at least 12 characters with upper, lower, number, and symbol.' })
+  @MaxLength(256)
+  @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).+$/, {
+    message: 'Use at least 12 characters with upper, lower, number, and symbol.',
+  })
+  password!: string;
+}

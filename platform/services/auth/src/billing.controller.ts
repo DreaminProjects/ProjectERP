@@ -23,6 +23,8 @@ import { AuthRateLimitGuard } from './auth-rate-limit.guard';
 import { AuthRateLimitService } from './auth-rate-limit.service';
 import {
   ActivateOwnerDto,
+  AdminForgotPasswordDto,
+  AdminResetPasswordDto,
   ApplyDiscountDto,
   PaymentDecisionDto,
   PlatformAdminLoginDto,
@@ -139,6 +141,35 @@ export class BillingController {
       expiresIn: session.expiresIn,
       admin: session.admin,
     };
+  }
+
+  @Post('admin/forgot-password')
+  @HttpCode(202)
+  async forgotAdminPassword(
+    @Body() input: AdminForgotPasswordDto,
+    @Req() request: Request,
+  ): Promise<{ message: string }> {
+    const clientIp = request.headers['x-gateway-client-ip'];
+    const source = typeof clientIp === 'string' ? clientIp : request.socket.remoteAddress ?? 'unknown';
+    const limit = await this.rateLimits.consume('admin-forgot-ip', source, 3600, 5);
+    if (limit.allowed) {
+      const emailLimit = await this.rateLimits.consume(
+        'admin-forgot-email', input.email.trim().toLowerCase(), 3600, 3,
+      );
+      if (emailLimit.allowed) await this.billing.requestAdminPasswordReset(input.email);
+    }
+    // Always generic: never reveal whether this email is an administrator.
+    return { message: 'If that email is a platform administrator, a reset link is on its way.' };
+  }
+
+  @Post('admin/reset-password')
+  @HttpCode(200)
+  @UseGuards(AuthRateLimitGuard)
+  async resetAdminPassword(
+    @Body() input: AdminResetPasswordDto,
+  ): Promise<{ message: string }> {
+    await this.billing.resetAdminPassword(input.token, input.password);
+    return { message: 'Password updated. Sign in with your new password.' };
   }
 
   @Post('admin/refresh')

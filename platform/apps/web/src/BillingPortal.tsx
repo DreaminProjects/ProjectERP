@@ -348,6 +348,9 @@ export function AdminPortal() {
     payments: Payment[];
   }>();
   const [activationUrl, setActivationUrl] = useState('');
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [notice, setNotice] = useState('');
+  const resetToken = new URLSearchParams(window.location.search).get('reset') ?? '';
   const [activationSlug, setActivationSlug] = useState('');
 
   useEffect(() => {
@@ -436,6 +439,39 @@ export function AdminPortal() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function forgotPassword(event: React.FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    setError(''); setNotice(''); setBusy(true);
+    const form = new FormData(event.currentTarget);
+    try {
+      const response = await apiFetchRaw('/api/v1/auth/billing/admin/forgot-password', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: form.get('email') }),
+      });
+      const body: unknown = await response.json().catch(() => undefined);
+      if (!response.ok) throw new Error(apiErrorFromBody(response.status, body).message);
+      // Generic by design: same message whether or not the email is an admin.
+      setNotice('If that email is a platform administrator, a reset link is on its way. Check your inbox.');
+      setForgotOpen(false);
+    } catch (cause) { setError(errorMessage(cause)); } finally { setBusy(false); }
+  }
+
+  async function resetPassword(event: React.FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    setError(''); setNotice(''); setBusy(true);
+    const form = new FormData(event.currentTarget);
+    try {
+      const response = await apiFetchRaw('/api/v1/auth/billing/admin/reset-password', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token: resetToken, password: form.get('password') }),
+      });
+      const body: unknown = await response.json().catch(() => undefined);
+      if (!response.ok) throw new Error(apiErrorFromBody(response.status, body).message);
+      window.history.replaceState(null, '', '/admin');
+      setNotice('Password updated. Sign in with your new password.');
+    } catch (cause) { setError(errorMessage(cause)); } finally { setBusy(false); }
   }
 
   async function refreshData(): Promise<void> {
@@ -567,6 +603,21 @@ export function AdminPortal() {
     return (
       <PortalShell title="Platform administrator">
         <p className="portal-intro">Manage trial approvals, plans, discounts, clients, and manual payment verification.</p>
+        {notice && <p className="portal-notice" role="status">{notice}</p>}
+        {resetToken ? (
+          <form className="portal-form" noValidate onSubmit={(event) => void resetPassword(event)}>
+            <label>New password<FieldHint id="admin-new-password-hint">At least 12 characters with upper, lower, number, and symbol.</FieldHint><input name="password" type="password" autoComplete="new-password" placeholder="Enter a new password" maxLength={256} aria-describedby="admin-new-password-hint" /></label>
+            {error && <p className="portal-error" role="alert">{error}</p>}
+            <button className="portal-primary" type="submit" disabled={busy}>{busy ? 'Updating…' : 'Set new password'}</button>
+          </form>
+        ) : forgotOpen ? (
+          <form className="portal-form" noValidate onSubmit={(event) => void forgotPassword(event)}>
+            <label>Email address<FieldHint id="admin-forgot-hint">Your platform administrator email, e.g. admin@business.com.</FieldHint><input name="email" type="email" autoComplete="username" placeholder="e.g. admin@business.com" maxLength={254} aria-describedby="admin-forgot-hint" /></label>
+            {error && <p className="portal-error" role="alert">{error}</p>}
+            <button className="portal-primary" type="submit" disabled={busy}>{busy ? 'Sending…' : 'Email me a reset link'}</button>
+            <button className="portal-secondary" type="button" onClick={() => setForgotOpen(false)}>Back to sign in</button>
+          </form>
+        ) : (
         <form className="portal-form" noValidate onSubmit={(event) => void login(event)}>
           <label>Email address<FieldHint id="admin-email-hint">Your platform administrator email, e.g. admin@business.com.</FieldHint><input name="email" type="email" autoComplete="username" placeholder="e.g. admin@business.com" maxLength={254} aria-describedby="admin-email-hint" /></label>
           <label>Password<FieldHint id="admin-password-hint">Your administrator password.</FieldHint><input name="password" type="password" autoComplete="current-password" placeholder="Enter your password" maxLength={256} aria-describedby="admin-password-hint" /></label>
@@ -575,7 +626,8 @@ export function AdminPortal() {
             <TurnstileWidget onToken={setCaptchaToken} resetSignal={captchaReset} />
           )}
           <button className="portal-primary" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in as administrator'}</button>
-        </form>
+          <button className="portal-secondary" type="button" onClick={() => { setError(''); setForgotOpen(true); }}>Forgot password?</button>
+        </form>)}
       </PortalShell>
     );
   }
