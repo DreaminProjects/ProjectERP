@@ -26,6 +26,8 @@ import {
   AdminForgotPasswordDto,
   AdminResetPasswordDto,
   ApplyDiscountDto,
+  OwnerForgotPasswordDto,
+  OwnerResetPasswordDto,
   PaymentDecisionDto,
   PlatformAdminLoginDto,
   SubmitPaymentDto,
@@ -172,6 +174,27 @@ export class BillingController {
     return { message: 'Password updated. Sign in with your new password.' };
   }
 
+  @Post('owner/forgot-password')
+  @HttpCode(202)
+  async forgotOwnerPassword(@Body() input: OwnerForgotPasswordDto, @Req() request: Request): Promise<{ message: string }> {
+    const clientIp = request.headers['x-gateway-client-ip'];
+    const source = typeof clientIp === 'string' ? clientIp : request.socket.remoteAddress ?? 'unknown';
+    const limit = await this.rateLimits.consume('owner-forgot-ip', source, 3600, 5);
+    if (limit.allowed) {
+      const emailLimit = await this.rateLimits.consume('owner-forgot-email', `${input.tenantSlug.trim().toLowerCase()}:${input.email.trim().toLowerCase()}`, 3600, 3);
+      if (emailLimit.allowed) await this.billing.requestOwnerPasswordReset(input.tenantSlug, input.email);
+    }
+    return { message: 'If that workspace and email match an account, a reset link is on its way.' };
+  }
+
+  @Post('owner/reset-password')
+  @HttpCode(200)
+  @UseGuards(AuthRateLimitGuard)
+  async resetOwnerPassword(@Body() input: OwnerResetPasswordDto): Promise<{ message: string }> {
+    await this.billing.resetOwnerPassword(input.token, input.password);
+    return { message: 'Password updated. Sign in with your new password.' };
+  }
+
   @Post('admin/refresh')
   @HttpCode(200)
   async refreshAdmin(
@@ -205,6 +228,19 @@ export class BillingController {
     }
     clearAdminRefreshCookie(response);
     response.status(204).end();
+  }
+
+  @Get('admin/email-status')
+  async emailStatus(@Req() request: Request): Promise<unknown> {
+    await this.requireAdmin(request);
+    return this.billing.emailStatus();
+  }
+
+  @Post('admin/email-test')
+  @HttpCode(200)
+  async emailTest(@Req() request: Request): Promise<unknown> {
+    const adminId = await this.requireAdmin(request);
+    return this.billing.sendAdminEmailTest(adminId);
   }
 
   @Get('admin/dashboard')
@@ -250,10 +286,9 @@ export class BillingController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() input: TrialRejectionDto,
     @Req() request: Request,
-  ): Promise<{ status: 'rejected' }> {
+  ): Promise<unknown> {
     const adminId = await this.requireAdmin(request);
-    await this.billing.decideTrialRequest(id, 'reject', input.reason, adminId);
-    return { status: 'rejected' };
+    return this.billing.decideTrialRequest(id, 'reject', input.reason, adminId);
   }
 
   @Get('admin/clients')
@@ -266,7 +301,7 @@ export class BillingController {
   async issueOwnerInvite(
     @Param('tenantId', new ParseUUIDPipe()) tenantId: string,
     @Req() request: Request,
-  ): Promise<{ activationPath: string; tenantSlug: string }> {
+  ): Promise<unknown> {
     const adminId = await this.requireAdmin(request);
     return this.billing.issueOwnerInvite(tenantId, adminId);
   }
@@ -319,10 +354,10 @@ export class BillingController {
     @Param('paymentId', new ParseUUIDPipe()) paymentId: string,
     @Body() input: PaymentDecisionDto,
     @Req() request: Request,
-  ): Promise<{ status: 'verified' }> {
+  ): Promise<{ status: 'verified'; deliveryStatus: string }> {
     const adminId = await this.requireAdmin(request);
-    await this.billing.decidePayment(paymentId, 'verify', input.note, adminId);
-    return { status: 'verified' };
+    const result = await this.billing.decidePayment(paymentId, 'verify', input.note, adminId);
+    return { status: 'verified', deliveryStatus: result.deliveryStatus };
   }
 
   @Post('admin/payments/:paymentId/reject')
@@ -330,10 +365,10 @@ export class BillingController {
     @Param('paymentId', new ParseUUIDPipe()) paymentId: string,
     @Body() input: PaymentDecisionDto,
     @Req() request: Request,
-  ): Promise<{ status: 'rejected' }> {
+  ): Promise<{ status: 'rejected'; deliveryStatus: string }> {
     const adminId = await this.requireAdmin(request);
-    await this.billing.decidePayment(paymentId, 'reject', input.note, adminId);
-    return { status: 'rejected' };
+    const result = await this.billing.decidePayment(paymentId, 'reject', input.note, adminId);
+    return { status: 'rejected', deliveryStatus: result.deliveryStatus };
   }
 
   @Get('me')

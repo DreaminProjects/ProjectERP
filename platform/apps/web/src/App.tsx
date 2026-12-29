@@ -676,6 +676,9 @@ function LoginScreen({
     return () => clearTimeout(timer);
   }, [submitting]);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [notice, setNotice] = useState('');
+  const resetToken = new URLSearchParams(window.location.search).get('reset') ?? '';
 
   // Inline validation (Postel): say what is wrong beside the field, in plain
   // words, instead of a native browser bubble. Forgiving input: trim spaces,
@@ -706,6 +709,24 @@ function LoginScreen({
     }
   }
 
+  async function forgot(event: React.FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault(); const form = new FormData(event.currentTarget); setSubmitting(true); setNotice('');
+    try {
+      const response = await apiFetchRaw('/api/v1/auth/billing/owner/forgot-password', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tenantSlug: String(form.get('tenantSlug') ?? '').trim(), email: String(form.get('email') ?? '').trim() }) });
+      if (!response.ok) throw new Error('Could not request a reset link. Check the workspace and email, then try again.');
+      setNotice('If that workspace and email match an account, a reset link is on its way. Check your inbox.');
+      setForgotOpen(false);
+    } catch (cause) { setNotice(cause instanceof Error ? cause.message : 'Could not request a reset link.'); } finally { setSubmitting(false); }
+  }
+  async function reset(event: React.FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault(); const form = new FormData(event.currentTarget); setSubmitting(true); setNotice('');
+    try {
+      const response = await apiFetchRaw('/api/v1/auth/billing/owner/reset-password', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: resetToken, password: String(form.get('password') ?? '') }) });
+      if (!response.ok) throw new Error('This reset link is invalid or has expired, or the password is too weak. Use at least 12 characters with upper, lower, number, and symbol.');
+      window.history.replaceState(null, '', '/login');
+      setNotice('Password updated. Sign in with your new password.');
+    } catch (cause) { setNotice(cause instanceof Error ? cause.message : 'Could not update password.'); } finally { setSubmitting(false); }
+  }
   return (
     <main className="login-page">
       <div className="login-backdrop" />
@@ -717,6 +738,24 @@ function LoginScreen({
           <h1>Welcome back</h1>
           <p>Sign in to continue to your Smart Business Nepal workspace.</p>
         </div>
+        {notice && <p className="field-hint" role="status">{notice}</p>}
+        {resetToken ? (
+          <form className="login-form" noValidate onSubmit={(event) => void reset(event)}>
+            <label htmlFor="newPassword">New password</label>
+            <div className="input-wrap"><LockKeyhole size={17} /><input id="newPassword" name="password" type="password" autoComplete="new-password" placeholder="At least 12 characters" maxLength={256} /></div>
+            <p className="field-hint">Use upper, lower, number, and symbol.</p>
+            <button className="sign-in-button" type="submit" disabled={submitting}>{submitting ? 'Updating…' : 'Set new password'}</button>
+          </form>
+        ) : forgotOpen ? (
+          <form className="login-form" noValidate onSubmit={(event) => void forgot(event)}>
+            <label htmlFor="forgotTenantSlug">Business workspace</label>
+            <div className="input-wrap"><Store size={17} /><input id="forgotTenantSlug" name="tenantSlug" autoComplete="organization" placeholder="e.g. kalika-furniture" maxLength={64} /></div>
+            <label htmlFor="forgotEmail">Email address</label>
+            <div className="input-wrap"><Users size={17} /><input id="forgotEmail" name="email" type="email" autoComplete="username" placeholder="name@business.com" maxLength={254} /></div>
+            <button className="sign-in-button" type="submit" disabled={submitting}>{submitting ? 'Sending…' : 'Email me a reset link'}</button>
+            <button type="button" onClick={() => setForgotOpen(false)}>Back to sign in</button>
+          </form>
+        ) : (
         <form className="login-form" noValidate onSubmit={(event) => void submit(event)}>
           <label htmlFor="tenantSlug">Business workspace</label>
           <div className="input-wrap"><Store size={17} /><input id="tenantSlug" name="tenantSlug" autoComplete="organization" placeholder="e.g. kalika-furniture" maxLength={64} aria-invalid={fieldErrors.tenantSlug ? true : undefined} aria-describedby={fieldErrors.tenantSlug ? 'tenantSlug-error' : 'tenantSlug-hint'} onChange={() => setFieldErrors((e) => ({ ...e, tenantSlug: '' }))} /></div>
@@ -742,7 +781,8 @@ function LoginScreen({
           {!submitting && checkingSession && (
             <p className="field-hint" role="status">Checking for an existing sign-in…</p>
           )}
-        </form>
+          <button type="button" onClick={() => setForgotOpen(true)}>Forgot password?</button>
+        </form>)}
         <div className="login-security"><ShieldCheck size={16} /><span>Encrypted sign-in</span></div>
         <div className="login-links"><a href="/request-trial">Request a 15-day trial</a><a href="/">Softvisory website</a><a href="/admin">Platform administrator</a></div>
       </div>

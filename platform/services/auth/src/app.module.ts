@@ -7,6 +7,7 @@ import { AuthService } from './auth.service';
 import { BillingController } from './billing.controller';
 import { BillingService } from './billing.service';
 import { DatabaseService } from './database.service';
+import { EmailService } from './email';
 import { HealthController } from './health.controller';
 import { TokenService } from './token.service';
 
@@ -19,6 +20,7 @@ import { TokenService } from './token.service';
     AuthRateLimitService,
     BillingService,
     DatabaseService,
+    EmailService,
     TokenService,
   ],
 })
