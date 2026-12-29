@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AlertCircle, CheckCircle2, Inbox, RotateCw, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { AlertCircle, AlertTriangle, CheckCircle2, Inbox, Info, RotateCw, X } from 'lucide-react';
 
 /**
  * Shared page states so every module answers three questions the same way:
@@ -46,14 +46,15 @@ export function ErrorState({
   onRetry?: () => void;
   retrying?: boolean;
 }) {
+  // Compact banner only: page-load failures must never take a whole screen.
+  // Action/validation failures go through showToast instead.
   return (
-    <div className="ui-error-state" role="alert">
-      <span className="ui-error-icon"><AlertCircle size={20} aria-hidden /></span>
-      <p className="ui-empty-title">{title}</p>
-      {description && <p className="ui-empty-description">{description}</p>}
+    <div className="ui-error-banner" role="alert">
+      <span className="ui-error-banner-icon"><AlertCircle size={17} aria-hidden /></span>
+      <p><strong>{title}.</strong>{description ? <> {description}</> : null}</p>
       {onRetry && (
-        <button className="secondary-action" type="button" onClick={onRetry} disabled={retrying}>
-          <RotateCw size={15} aria-hidden /> {retrying ? 'Retrying…' : 'Try again'}
+        <button className="ui-error-banner-retry" type="button" onClick={onRetry} disabled={retrying}>
+          <RotateCw size={14} aria-hidden /> {retrying ? 'Retrying…' : 'Try again'}
         </button>
       )}
     </div>
@@ -158,12 +159,14 @@ export function SuccessToast({
 
   if (!message) return null;
   return (
-    <div className="ui-toast" role="status">
-      <CheckCircle2 size={18} aria-hidden />
-      <span>{message}</span>
-      <button type="button" className="ui-toast-close" aria-label="Dismiss confirmation" onClick={onDismiss}>
-        <X size={15} aria-hidden />
-      </button>
+    <div className="toast-stack toast-stack-single">
+      <div className="toast toast-success" role="status">
+        <span className="toast-icon"><CheckCircle2 size={18} aria-hidden /></span>
+        <span className="toast-copy"><strong>Done</strong><span>{message}</span></span>
+        <button type="button" className="toast-close" aria-label="Dismiss confirmation" onClick={onDismiss}>
+          <X size={15} aria-hidden />
+        </button>
+      </div>
     </div>
   );
 }
@@ -173,39 +176,89 @@ export function FieldHint({ id, children }: { id: string; children: ReactNode })
   return <span className="field-hint" id={id}>{children}</span>;
 }
 
-export type ToastKind = 'success' | 'error';
-export interface ToastMessage { kind: ToastKind; message: string }
+export type ToastKind = 'success' | 'error' | 'warning' | 'info';
+export interface ToastOptions {
+  title?: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  durationMs?: number;
+}
+export interface ToastMessage extends ToastOptions { kind: ToastKind; message: string }
 
 const TOAST_EVENT = 'app-toast';
+const TOAST_TITLES: Record<ToastKind, string> = {
+  success: 'Done', error: 'Something went wrong', warning: 'Please check', info: 'Note',
+};
+const TOAST_DURATIONS: Record<ToastKind, number> = {
+  success: 4000, info: 4000, warning: 6000, error: 8000,
+};
 
 /** Fire a toast from anywhere (submit/post/save success AND failure). */
-export function showToast(kind: ToastKind, message: string): void {
-  window.dispatchEvent(new CustomEvent<ToastMessage>(TOAST_EVENT, { detail: { kind, message } }));
+export function showToast(kind: ToastKind, message: string, options: ToastOptions = {}): void {
+  window.dispatchEvent(new CustomEvent<ToastMessage>(TOAST_EVENT, { detail: { kind, message, ...options } }));
 }
 
-/** Single toast host mounted at the app root; listens for showToast events. */
+interface ActiveToast extends ToastMessage { id: number; durationMs: number }
+
+function ToastItem({ toast, onDismiss }: { toast: ActiveToast; onDismiss: (id: number) => void }) {
+  const [paused, setPaused] = useState(false);
+  const remaining = useRef(toast.durationMs);
+  const startedAt = useRef(Date.now());
+  useEffect(() => {
+    if (paused) { remaining.current -= Date.now() - startedAt.current; return; }
+    startedAt.current = Date.now();
+    const timer = window.setTimeout(() => onDismiss(toast.id), Math.max(remaining.current, 0));
+    return () => window.clearTimeout(timer);
+  }, [paused, toast.id, onDismiss]);
+  const Icon = toast.kind === 'success' ? CheckCircle2
+    : toast.kind === 'error' ? AlertCircle
+    : toast.kind === 'warning' ? AlertTriangle : Info;
+  return (
+    <div
+      className={`toast toast-${toast.kind}`}
+      role={toast.kind === 'error' ? 'alert' : 'status'}
+      aria-live={toast.kind === 'error' ? 'assertive' : 'polite'}
+      onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)} onBlur={() => setPaused(false)}
+    >
+      <span className="toast-icon"><Icon size={18} aria-hidden /></span>
+      <span className="toast-copy">
+        <strong>{toast.title ?? TOAST_TITLES[toast.kind]}</strong>
+        <span>{toast.message}</span>
+        {toast.actionLabel && toast.onAction && (
+          <button type="button" className="toast-action" onClick={() => { toast.onAction?.(); onDismiss(toast.id); }}>
+            {toast.actionLabel}
+          </button>
+        )}
+      </span>
+      <button type="button" className="toast-close" aria-label="Dismiss message" onClick={() => onDismiss(toast.id)}>
+        <X size={15} aria-hidden />
+      </button>
+      <span className="toast-progress" style={{ animationDuration: `${toast.durationMs}ms`, animationPlayState: paused ? 'paused' : 'running' }} aria-hidden />
+    </div>
+  );
+}
+
+/** Single toast host mounted at the app root; stacks at most three, dedupes repeats. */
 export function ToastHost() {
-  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [toasts, setToasts] = useState<ActiveToast[]>([]);
+  const nextId = useRef(1);
+  const dismiss = useCallback((id: number) => setToasts((current) => current.filter((t) => t.id !== id)), []);
   useEffect(() => {
     function onToast(event: Event): void {
-      setToast((event as CustomEvent<ToastMessage>).detail);
+      const detail = (event as CustomEvent<ToastMessage>).detail;
+      setToasts((current) => {
+        const withoutDuplicate = current.filter((t) => !(t.kind === detail.kind && t.message === detail.message));
+        return [...withoutDuplicate, { ...detail, id: nextId.current++, durationMs: detail.durationMs ?? TOAST_DURATIONS[detail.kind] }].slice(-3);
+      });
     }
     window.addEventListener(TOAST_EVENT, onToast);
     return () => window.removeEventListener(TOAST_EVENT, onToast);
   }, []);
-  useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), toast.kind === 'error' ? 7000 : 4500);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
-  if (!toast) return null;
+  if (!toasts.length) return null;
   return (
-    <div className={`ui-toast ui-toast-${toast.kind}`} role={toast.kind === 'error' ? 'alert' : 'status'}>
-      {toast.kind === 'error' ? <AlertCircle size={18} aria-hidden /> : <CheckCircle2 size={18} aria-hidden />}
-      <span>{toast.message}</span>
-      <button type="button" className="ui-toast-close" aria-label="Dismiss message" onClick={() => setToast(null)}>
-        <X size={15} aria-hidden />
-      </button>
+    <div className="toast-stack" aria-label="Notifications">
+      {toasts.map((toast) => <ToastItem key={toast.id} toast={toast} onDismiss={dismiss} />)}
     </div>
   );
 }

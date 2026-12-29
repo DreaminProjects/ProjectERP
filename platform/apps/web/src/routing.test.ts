@@ -20,6 +20,10 @@ describe('clean pathname routing', () => {
     }
   });
 
+  it('removed Reports route resolves to dashboard', () => {
+    expect(resolvePageForPath('/reports', 'owner')).toBe('overview');
+  });
+
   it('keeps public routes separate and unknown routes unknown', () => {
     for (const path of ['/', '/login', '/request-trial', '/activate', '/admin']) {
       expect(isPublicPath(path), path).toBe(true);

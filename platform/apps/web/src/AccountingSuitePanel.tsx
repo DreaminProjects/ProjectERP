@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { BookOpen, Plus, Scale, ShieldAlert, Trash2 } from 'lucide-react';
 import { CustomSelect, DateField, todayIso } from './controls';
 import { apiFetch, errorMessage, errorMessageFromBody } from './api-client';
-import { EmptyState, ErrorState } from './ui-states';
+import { EmptyState, ErrorState, showToast } from './ui-states';
 
 interface Account {
   id: string;
@@ -73,8 +73,7 @@ export function AccountingSuitePanel({
   const [trialBalance, setTrialBalance] = useState<TrialBalanceResponse | null>(null);
   const [taxEntries, setTaxEntries] = useState<TaxBookEntry[]>([]);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
-  const [saving, setSaving] = useState(false);
+    const [saving, setSaving] = useState(false);
 
   // New account form
   const [accountCode, setAccountCode] = useState('');
@@ -131,7 +130,7 @@ export function AccountingSuitePanel({
   async function seedDefaults(): Promise<void> {
     setSaving(true);
     setError('');
-    setMessage('');
+    
     try {
       const res = await apiFetch('/api/v1/inventory/accounting/accounts/seed', {
         method: 'POST',
@@ -139,10 +138,10 @@ export function AccountingSuitePanel({
       });
       const result = (await res.json()) as { created?: number; message?: string };
       if (!res.ok) throw new Error(errorMessageFromBody(result, 'Could not seed accounts.'));
-      setMessage(`Added ${result.created ?? 0} standard Nepal SME accounts.`);
+      showToast('success', `Added ${result.created ?? 0} standard Nepal SME accounts.`);
       await loadAll();
     } catch (err) {
-      setError(errorMessage(err, 'Could not seed accounts.'));
+      showToast('error', errorMessage(err, 'Could not seed accounts.'));
     } finally {
       setSaving(false);
     }
@@ -152,7 +151,7 @@ export function AccountingSuitePanel({
     event.preventDefault();
     setSaving(true);
     setError('');
-    setMessage('');
+    
     try {
       const res = await apiFetch('/api/v1/inventory/accounting/accounts', {
         method: 'POST',
@@ -163,10 +162,10 @@ export function AccountingSuitePanel({
       if (!res.ok) throw new Error(errorMessageFromBody(result, 'Could not create account.'));
       setAccountCode('');
       setAccountName('');
-      setMessage('Account created.');
+      showToast('success', 'Account created.');
       await loadAll();
     } catch (err) {
-      setError(errorMessage(err, 'Could not create account.'));
+      showToast('error', errorMessage(err, 'Could not create account.'));
     } finally {
       setSaving(false);
     }
@@ -176,7 +175,7 @@ export function AccountingSuitePanel({
     event.preventDefault();
     setSaving(true);
     setError('');
-    setMessage('');
+    
     try {
       const res = await apiFetch('/api/v1/inventory/accounting/journals', {
         method: 'POST',
@@ -194,7 +193,7 @@ export function AccountingSuitePanel({
       });
       const result = (await res.json()) as { journal?: JournalEntry; message?: string };
       if (!res.ok) throw new Error(errorMessageFromBody(result, 'Could not post journal entry.'));
-      setMessage(`Posted ${result.journal?.entry_number ?? 'journal entry'}.`);
+      showToast('success', `Posted ${result.journal?.entry_number ?? 'journal entry'}.`);
       setDescription('');
       setLines([
         { accountId: '', debitNpr: '', creditNpr: '0', memo: '' },
@@ -202,7 +201,7 @@ export function AccountingSuitePanel({
       ]);
       await loadAll();
     } catch (err) {
-      setError(errorMessage(err, 'Could not post journal entry.'));
+      showToast('error', errorMessage(err, 'Could not post journal entry.'));
     } finally {
       setSaving(false);
     }
@@ -211,7 +210,6 @@ export function AccountingSuitePanel({
   return (
     <div className="vertical-stack">
       {error && <ErrorState title="This needs attention" description={error} onRetry={() => void loadAll()} />}
-      {message && <div className="live-form-message success" role="status">{message}</div>}
 
       {section === 'coa' && (
         <>

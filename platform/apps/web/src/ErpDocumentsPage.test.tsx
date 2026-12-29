@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { ToastHost } from './ui-states';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ErpDocumentsPage } from './ErpDocumentsPage';
 
@@ -59,7 +60,7 @@ describe('ErpDocumentsPage', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<ErpDocumentsPage accessToken="token" businessLabel="Tiles, marble & sanitary store" />);
+    render(<><ToastHost /><ErpDocumentsPage accessToken="token" businessLabel="Tiles, marble & sanitary store" /></>);
 
     expect(await screen.findByText('QT-2026-0001')).toBeInTheDocument();
     expect(screen.getByText('Kathmandu Builders')).toBeInTheDocument();

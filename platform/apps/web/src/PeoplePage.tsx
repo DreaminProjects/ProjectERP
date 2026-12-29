@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { addDaysIso, CustomSelect, DateField, formatDateLabel, todayIso } from './controls';
 import { apiFetch, errorMessage, errorMessageFromBody } from './api-client';
-import { EmptyState, ErrorState } from './ui-states';
+import { EmptyState, ErrorState, showToast } from './ui-states';
 import { ModalShell } from './modal';
 
 type Mode = 'employees' | 'payroll';
@@ -38,8 +38,7 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
   const [payments, setPayments] = useState<Payment[]>([]);
   const [supplierDues, setSupplierDues] = useState<SupplierDue[]>([]);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  const [busy, setBusy] = useState(false);
+    const [busy, setBusy] = useState(false);
   const [employeeModalOpen, setEmployeeModalOpen] = useState(false);
   const [cellState, setCellState] = useState<Record<string, 'saving' | 'saved'>>({});
   const today = todayIso();
@@ -83,14 +82,14 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
   }
 
   async function saveForm(path: string, body: unknown, message: string): Promise<boolean> {
-    setBusy(true); setError(''); setNotice('');
+    setBusy(true); setError(''); 
     try {
       await post(path, body);
-      setNotice(message);
+      showToast('success', message);
       await load();
       return true;
     } catch (saveError) {
-      setError(errorMessage(saveError, 'The record could not be saved.'));
+      showToast('error', errorMessage(saveError, 'The record could not be saved.'));
       return false;
     } finally { setBusy(false); }
   }
@@ -118,7 +117,7 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
         return next;
       });
       setCellState((current) => { const next = { ...current }; delete next[key]; return next; });
-      setError(errorMessage(saveError, 'Attendance could not be saved.'));
+      showToast('error', errorMessage(saveError, 'Attendance could not be saved.'));
     }
   }
 
@@ -172,7 +171,6 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
         : 'Salary and supplier dues in one place.'}</p>
     </div>{mode === 'employees' && <button type="button" className="primary-action" onClick={() => setEmployeeModalOpen(true)}>+ Add employee</button>}</header>
     {error && <ErrorState title="This needs attention" description={error} onRetry={() => void load()} />}
-    {notice && <div role="status" className="live-form-message success">{notice}</div>}
 
     {mode === 'employees' ? <>
       {employeeModalOpen && <ModalShell title="Add employee" size="md" busy={busy} closeLabel="Close add employee"

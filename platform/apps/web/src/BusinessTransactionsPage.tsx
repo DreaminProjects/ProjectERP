@@ -6,7 +6,7 @@ import { CustomSelect, DateField, todayIso } from './controls';
 import { unitOptions } from './units';
 import { CategorySelect, normalizeProductType, productTypeOptions, type ProductType } from './categories';
 import { apiRequest, errorMessage, errorMessageFromBody } from './api-client';
-import { EmptyState, ErrorState, FieldError, SuccessToast } from './ui-states';
+import { EmptyState, ErrorState, FieldError, SuccessToast, showToast } from './ui-states';
 import { ModalShell } from './modal';
 import { firstInvalidFieldId, hasMoneyFormErrors, validateMoneyForm, type MoneyFormErrors } from './validation';
 
@@ -157,9 +157,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
-  const [toast, setToast] = useState('');
-  const [fieldErrors, setFieldErrors] = useState<MoneyFormErrors>({ lines: {} });
+      const [fieldErrors, setFieldErrors] = useState<MoneyFormErrors>({ lines: {} });
   
   async function load(): Promise<void> {
     setError('');
@@ -256,7 +254,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
     link.download = `${partyType}s.csv`;
     link.click();
     URL.revokeObjectURL(url);
-    setToast(`Exported ${rows.length} ${partyType}${rows.length === 1 ? '' : 's'} to CSV.`);
+    showToast('success', `Exported ${rows.length} ${partyType}${rows.length === 1 ? '' : 's'} to CSV.`);
   }
 
   function openAddParty(): void {
@@ -283,13 +281,13 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
     if (pan.trim() && !/^[0-9]{9}$/.test(pan.trim())) errors.pan = 'Enter a valid 9-digit PAN, e.g. 601234567, or leave it blank.';
     setPartyFieldErrors(errors);
     if (Object.keys(errors).length > 0) {
-      setToast('Please fix the highlighted fields and save again.');
+      showToast('warning', 'Please fix the highlighted fields and save again.');
       document.getElementById(`party-${Object.keys(errors)[0]}`)?.focus();
       return;
     }
     setSubmitting(true);
     setError('');
-    setMessage('');
+    
     try {
       const response = await apiRequest(editingParty ? `/api/v1/inventory/parties/${editingParty.id}` : '/api/v1/inventory/parties', accessToken, {
         method: editingParty ? 'PATCH' : 'POST',
@@ -300,7 +298,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
       const createdParty = readCreatedParty(result);
       setName(''); setPhone(''); setEmail(''); setPan(''); setAddress('');
       setPartyModalOpen(false);
-      setToast(editingParty
+      showToast('success', editingParty
         ? `${partyLabel} ${createdParty.name} updated.`
         : isRecord(result) && result.duplicate
           ? `${createdParty.name} already exists — linked to the existing account, balance and history kept together.`
@@ -310,8 +308,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
       setPartyId(createdParty.id);
     } catch (saveError) {
       const msg = errorMessage(saveError, 'Party could not be saved.');
-      setError(msg);
-      setToast(`${partyType === 'supplier' ? 'Supplier' : 'Customer'} not saved: ${msg}`);
+      showToast('error', `${partyType === 'supplier' ? 'Supplier' : 'Customer'} not saved: ${msg}`);
     } finally {
       setSubmitting(false);
     }
@@ -409,7 +406,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
             unitPriceNpr: defaultUnitPrice(created, purchaseUnitCode, 'purchase'),
           }
         : line));
-      setMessage(`Product ${created.sku} created and selected. Enter the received quantity and confirm the supplier's price.`);
+      showToast('success', `Product ${created.sku} created and selected. Enter the received quantity and confirm the supplier's price.`);
       setQuickProductLine(null);
       setQuickProductDraft(emptyQuickProductDraft());
     } catch (saveError) {
@@ -442,12 +439,13 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
         errors.party = 'Udharo balance needs a customer: select or add the customer (name and phone) so the balance is tracked.';
       }
       const firstId = firstInvalidFieldId(errors, 'txn');
+      showToast('warning', 'Please fix the highlighted fields and save again.');
       if (firstId) document.getElementById(firstId)?.focus();
       return;
     }
     setSubmitting(true);
     setError('');
-    setMessage('');
+    
     try {
       const payload: Record<string, unknown> = {
         reference,
@@ -469,7 +467,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
       });
       const result: unknown = await response.json();
       if (!response.ok) throw toError(result, 'Transaction could not be saved.');
-      setToast(mode === 'purchase'
+      showToast('success', mode === 'purchase'
         ? `Purchase received — ${formatNprCents(totalCents)}. Supplier balance updated.`
         : balanceDueCents > 0n
           ? `Sale saved — ${formatNprCents(totalCents)}. Udharo balance ${formatNprCents(balanceDueCents)} tracked on the customer.`
@@ -480,7 +478,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
       setLines([emptyLine(products[0])]);
       await load();
     } catch (saveError) {
-      setError(errorMessage(saveError, 'Transaction could not be saved.'));
+      showToast('error', errorMessage(saveError, 'Transaction could not be saved.'));
     } finally {
       setSubmitting(false);
     }
@@ -507,7 +505,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
     setParties((current) => [...current, { ...created, pan: '', address: '', total_npr: '0.00', transaction_count: 0, last_transaction_at: null }].sort((a, b) => a.name.localeCompare(b.name)));
     setPartyId(created.id);
     setInlineNewParty(null);
-    setMessage(`${partyType === 'supplier' ? 'Supplier' : 'Customer'} ${created.name} created and selected.`);
+    showToast('success', `${partyType === 'supplier' ? 'Supplier' : 'Customer'} ${created.name} created and selected.`);
   }
 
   function updateLine(index: number, patch: Partial<Line>): void {
@@ -575,8 +573,6 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
       )}
 
       {error && <ErrorState title="This needs attention" description={error} onRetry={() => void load()} retrying={loading} />}
-      {message && <div className="live-form-message success" role="status">{message}</div>}
-      <SuccessToast message={toast} onDismiss={() => setToast('')} />
 
       {isDocument ? (
         <>

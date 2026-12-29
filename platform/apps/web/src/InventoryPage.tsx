@@ -84,7 +84,6 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
   const [submittingMovement, setSubmittingMovement] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
   const [productSearch, setProductSearch] = useState('');
   const [detailProductId, setDetailProductId] = useState('');
   const [productImage, setProductImage] = useState<File | null>(null);
@@ -176,11 +175,11 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
   async function createProduct(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     setError('');
-    setMessage('');
+    
     const conversionUnit = productForm.conversionUnit.trim();
     const conversionFactor = productForm.conversionFactor.trim();
     if (Boolean(conversionUnit) !== Boolean(conversionFactor)) {
-      setError('Enter both a purchase unit and its base-unit quantity, or leave both fields blank.');
+      showToast('warning', 'Enter both a purchase unit and its base-unit quantity, or leave both fields blank.');
       return;
     }
     const isBaseUnit = conversionUnit.toLowerCase() === productForm.baseUnitCode.trim().toLowerCase();
@@ -311,7 +310,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
       const successMessage = openingRecorded
         ? `Product ${product.sku} saved with opening stock ${openingQuantity} ${product.base_unit_code}.`
         : `Product ${product.sku} saved. Record its opening stock below.`;
-      setMessage(imageUploadFailure
+      showToast('success', imageUploadFailure
         ? `Product ${product.sku} was saved. Open its details to retry the image upload.`
         : successMessage);
       if (openingStockFailure) {
@@ -326,7 +325,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
       }
       if (openingRecorded) await loadInventory();
     } catch (saveError) {
-      setError(errorMessage(saveError, 'Product could not be saved.'));
+      showToast('error', errorMessage(saveError, 'Product could not be saved.'));
     } finally {
       setSubmittingProduct(false);
     }
@@ -335,7 +334,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
   async function createMovement(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     setError('');
-    setMessage('');
+    
     setSubmittingMovement(true);
     try {
       const response = await apiRequest('/api/v1/inventory/movements', accessToken, {
@@ -356,7 +355,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
       });
       const result: unknown = await response.json();
       if (!response.ok) throw responseError(result, 'Stock movement could not be recorded.');
-      setMessage('Stock movement recorded.');
+      showToast('success', 'Stock movement recorded.');
       setMovementForm((current) => ({
         ...current,
         quantity: '',
@@ -368,7 +367,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
       }));
       await loadInventory();
     } catch (saveError) {
-      setError(errorMessage(saveError, 'Stock movement could not be recorded.'));
+      showToast('error', errorMessage(saveError, 'Stock movement could not be recorded.'));
     } finally {
       setSubmittingMovement(false);
     }
@@ -398,11 +397,10 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
       return;
     }
     setError('');
-    setMessage('');
+    
     setUploadingImage(true);
     try {
       await uploadProductImage(detailProduct.id, file);
-      setMessage(`Image saved for ${detailProduct.sku}.`);
       showToast('success', `Image saved for ${detailProduct.sku}.`);
     } catch (uploadError) {
       const failureMessage = `Image could not be saved for ${detailProduct.sku}: ${errorMessage(uploadError, 'Product image could not be uploaded.')}`;
@@ -423,7 +421,6 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
       </header>
 
       {error && <ErrorState title="This needs attention" description={error} onRetry={() => void loadInventory()} />}
-      {message && <div className="live-form-message success" role="status">{message}</div>}
 
       <div className="live-inventory-forms">
         <form className="live-form-card panel" onSubmit={(event) => void createProduct(event)}>

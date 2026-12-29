@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Banknote, Plus } from 'lucide-react';
 import { CustomSelect, DateField } from './controls';
 import { apiFetch, errorMessage, errorMessageFromBody } from './api-client';
-import { EmptyState, ErrorState } from './ui-states';
+import { EmptyState, ErrorState, showToast } from './ui-states';
 
 interface ChequeRecord {
   id: string;
@@ -35,8 +35,7 @@ export function HardwareChequeRegister({ accessToken }: { accessToken: string })
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
-
+  
   const headers = {
     authorization: `Bearer ${accessToken}`,
     'content-type': 'application/json',
@@ -64,7 +63,7 @@ export function HardwareChequeRegister({ accessToken }: { accessToken: string })
     event.preventDefault();
     setSaving(true);
     setError('');
-    setMessage('');
+    
     try {
       const res = await apiFetch('/api/v1/inventory/cheques', {
         method: 'POST',
@@ -82,7 +81,7 @@ export function HardwareChequeRegister({ accessToken }: { accessToken: string })
       });
       const result = (await res.json()) as { message?: string };
       if (!res.ok) throw new Error(errorMessageFromBody(result, 'Could not save cheque.'));
-      setMessage('PDC cheque recorded.');
+      showToast('success', 'PDC cheque recorded.');
       setPartyName('');
       setSiteName('');
       setBankName('');
@@ -91,7 +90,7 @@ export function HardwareChequeRegister({ accessToken }: { accessToken: string })
       setNotes('');
       await loadCheques();
     } catch (err) {
-      setError(errorMessage(err, 'Could not save cheque.'));
+      showToast('error', errorMessage(err, 'Could not save cheque.'));
     } finally {
       setSaving(false);
     }
@@ -108,7 +107,7 @@ export function HardwareChequeRegister({ accessToken }: { accessToken: string })
       if (!res.ok) throw new Error('Could not update cheque status.');
       setCheques((current) => current.map((c) => (c.id === id ? { ...c, status } : c)));
     } catch (err) {
-      setError(errorMessage(err, 'Could not update cheque status.'));
+      showToast('error', errorMessage(err, 'Could not update cheque status.'));
     }
   }
 
@@ -146,7 +145,6 @@ export function HardwareChequeRegister({ accessToken }: { accessToken: string })
       </div>
 
       {error && <ErrorState title="This needs attention" description={error} onRetry={() => void loadCheques()} />}
-      {message && <div className="live-form-message success" role="status">{message}</div>}
 
       <form className="panel live-form-card" onSubmit={(e) => void handleAdd(e)}>
         <div className="live-form-heading">

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Boxes, CheckCircle2, Factory, Plus, Trash2 } from 'lucide-react';
 import { CustomSelect } from './controls';
 import { apiRequest, errorMessage, errorMessageFromBody } from './api-client';
-import { EmptyState, ErrorState } from './ui-states';
+import { EmptyState, ErrorState, showToast } from './ui-states';
 
 interface ProductOption {
   id: string;
@@ -68,8 +68,7 @@ export function ProductionPage({ accessToken }: { accessToken: string }) {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
-  const createRequest = useRef<{ signature: string; key: string } | null>(null);
+    const createRequest = useRef<{ signature: string; key: string } | null>(null);
   const completionRequest = useRef<{ signature: string; key: string } | null>(null);
   const nextRowId = useRef(0);
 
@@ -115,7 +114,7 @@ export function ProductionPage({ accessToken }: { accessToken: string }) {
     event.preventDefault();
     setSubmitting(true);
     setError('');
-    setMessage('');
+    
     const payload = {
       outputProductId,
       plannedQuantity,
@@ -141,12 +140,12 @@ export function ProductionPage({ accessToken }: { accessToken: string }) {
       setSelectedOrderId(productionOrder.id);
       setProducedQuantity(productionOrder.planned_quantity);
       setMaterials([newMaterialDraft()]);
-      setMessage(`Production order ${productionOrder.order_number} created. Stock will change only when it is completed.`);
+      showToast('success', `Production order ${productionOrder.order_number} created. Stock will change only when it is completed.`);
       createRequest.current = null;
       setReference('');
       setNotes('');
     } catch (requestError) {
-      setError(errorMessage(requestError, 'Could not create the production order.'));
+      showToast('error', errorMessage(requestError, 'Could not create the production order.'));
     } finally {
       setSubmitting(false);
     }
@@ -157,7 +156,7 @@ export function ProductionPage({ accessToken }: { accessToken: string }) {
     if (!selectedOrder) return;
     setSubmitting(true);
     setError('');
-    setMessage('');
+    
     const payload = {
       producedQuantity,
       materials: materials.map((material) => ({
@@ -184,13 +183,13 @@ export function ProductionPage({ accessToken }: { accessToken: string }) {
       if (!response.ok) throw new Error(readError(data, 'Could not complete the production order.'));
       const productionOrder = readOrder(data.productionOrder);
       setOrders((current) => current.map((order) => order.id === productionOrder.id ? productionOrder : order));
-      setMessage(
+      showToast('success', 
         `${productionOrder.order_number} completed. ${productionOrder.produced_quantity} ${productsById.get(productionOrder.output_product_id)?.base_unit_code ?? 'units'} added to inventory.`,
       );
       completionRequest.current = null;
       await load();
     } catch (requestError) {
-      setError(errorMessage(requestError, 'Could not complete the production order.'));
+      showToast('error', errorMessage(requestError, 'Could not complete the production order.'));
     } finally {
       setSubmitting(false);
     }
@@ -222,7 +221,6 @@ export function ProductionPage({ accessToken }: { accessToken: string }) {
       </header>
 
       {error && <ErrorState title="This needs attention" description={error} onRetry={() => void load()} />}
-      {message && <p className="live-form-message success" role="status">{message}</p>}
 
       <section className="production-intro panel">
         <div className="production-intro-icon"><Factory size={20} /></div>

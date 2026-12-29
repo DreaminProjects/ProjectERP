@@ -111,6 +111,8 @@ export function canSeeFeatureReview(role: string | null | undefined): boolean {
 
 export function resolvePageForPath(pathname: string, role: string | null | undefined): AppPage | null {
   const page = pageFromPath(pathname);
+  // Reports removed from the workspace sidebar; the route redirects to the dashboard.
+  if (page === 'reports') return DEFAULT_PAGE;
   if (page === 'review' && !canSeeFeatureReview(role)) return DEFAULT_PAGE;
   return page;
 }

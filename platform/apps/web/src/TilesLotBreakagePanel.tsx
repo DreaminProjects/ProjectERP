@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, Layers, Plus } from 'lucide-react';
 import { CustomSelect } from './controls';
 import { apiFetch, errorMessage, errorMessageFromBody } from './api-client';
-import { EmptyState, ErrorState } from './ui-states';
+import { EmptyState, ErrorState, showToast } from './ui-states';
 
 interface MaterialLot {
   id: string;
@@ -46,8 +46,7 @@ export function TilesLotBreakagePanel({ accessToken }: { accessToken: string }) 
   const [lots, setLots] = useState<MaterialLot[]>([]);
   const [logs, setLogs] = useState<BreakageLog[]>([]);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
-  const [saving, setSaving] = useState(false);
+    const [saving, setSaving] = useState(false);
 
   // Lot draft
   const [productName, setProductName] = useState('');
@@ -102,7 +101,7 @@ export function TilesLotBreakagePanel({ accessToken }: { accessToken: string }) 
     event.preventDefault();
     setSaving(true);
     setError('');
-    setMessage('');
+    
     try {
       const res = await apiFetch('/api/v1/inventory/material-lots', {
         method: 'POST',
@@ -120,7 +119,7 @@ export function TilesLotBreakagePanel({ accessToken }: { accessToken: string }) 
       });
       const result = (await res.json()) as { message?: string };
       if (!res.ok) throw new Error(errorMessageFromBody(result, 'Could not save lot.'));
-      setMessage('Material lot saved.');
+      showToast('success', 'Material lot saved.');
       setProductName('');
       setShadeCode('');
       setBatchCode('');
@@ -128,7 +127,7 @@ export function TilesLotBreakagePanel({ accessToken }: { accessToken: string }) 
       setQty('');
       await loadAll();
     } catch (err) {
-      setError(errorMessage(err, 'Could not save lot.'));
+      showToast('error', errorMessage(err, 'Could not save lot.'));
     } finally {
       setSaving(false);
     }
@@ -138,7 +137,7 @@ export function TilesLotBreakagePanel({ accessToken }: { accessToken: string }) 
     event.preventDefault();
     setSaving(true);
     setError('');
-    setMessage('');
+    
     try {
       const linked = lots.find((l) => l.id === breakLotId);
       const res = await apiFetch('/api/v1/inventory/breakage-logs', {
@@ -157,7 +156,7 @@ export function TilesLotBreakagePanel({ accessToken }: { accessToken: string }) 
       });
       const result = (await res.json()) as { message?: string };
       if (!res.ok) throw new Error(errorMessageFromBody(result, 'Could not record breakage.'));
-      setMessage('Breakage log recorded.');
+      showToast('success', 'Breakage log recorded.');
       setBreakLotId('');
       setBreakProduct('');
       setBreakQty('1');
@@ -165,7 +164,7 @@ export function TilesLotBreakagePanel({ accessToken }: { accessToken: string }) 
       setBreakNotes('');
       await loadAll();
     } catch (err) {
-      setError(errorMessage(err, 'Could not record breakage.'));
+      showToast('error', errorMessage(err, 'Could not record breakage.'));
     } finally {
       setSaving(false);
     }
@@ -176,7 +175,6 @@ export function TilesLotBreakagePanel({ accessToken }: { accessToken: string }) 
   return (
     <div className="vertical-stack">
       {error && <ErrorState title="This needs attention" description={error} onRetry={() => void loadAll()} />}
-      {message && <div className="live-form-message success" role="status">{message}</div>}
 
       <div className="live-inventory-forms">
         <form className="panel live-form-card" onSubmit={(e) => void saveLot(e)}>

@@ -17,6 +17,26 @@ const money = (v: unknown, label: string) => {
   if (typeof s !== 'string' || !/^(?:0|[1-9]\d{0,9})(?:\.\d{1,2})?$/.test(s)) throw new BadRequestException(`${label} must be a valid NPR amount.`);
   return s;
 };
+// Attendance hours are a duration, never money: blank means derive from
+// check-in/out, falling back to a standard 8-hour day.
+const attendanceHours = (b: Record<string, unknown>): string => {
+  const raw = typeof b.hoursWorked === 'string' ? b.hoursWorked.trim() : b.hoursWorked;
+  if (raw !== undefined && raw !== null && raw !== '') {
+    const hours = Number(raw);
+    if (!Number.isFinite(hours) || hours < 0 || hours > 24) throw new BadRequestException('Enter hours between 0 and 24.');
+    return String(Math.round(hours * 100) / 100);
+  }
+  const toMinutes = (v: unknown) => {
+    const m = typeof v === 'string' ? /^(\d{1,2}):(\d{2})$/.exec(v.trim()) : null;
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  };
+  const start = toMinutes(b.checkIn); const end = toMinutes(b.checkOut);
+  if (start !== null && end !== null) {
+    let diff = end - start; if (diff <= 0) diff += 24 * 60; // overnight shift
+    return String(Math.round((diff / 60) * 100) / 100);
+  }
+  return '8';
+};
 const date = (v: unknown, label: string) => {
   const s = text(v, label, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(Date.parse(s))) throw new BadRequestException(`${label} must be a valid date.`);
@@ -387,7 +407,7 @@ export class HrController {
       `INSERT INTO attendance_entries (id,tenant_id,person_id,attendance_date,status,hours_worked,note,check_in,check_out,source,created_by)
        SELECT $1,$2,id,$4,$5,$6,$7,$8,$9,'manual',$10 FROM people_records WHERE tenant_id=$2 AND id=$3 AND record_type='employee' AND active=true
        ON CONFLICT (tenant_id,person_id,attendance_date) DO UPDATE SET status=EXCLUDED.status,hours_worked=EXCLUDED.hours_worked,note=EXCLUDED.note,check_in=EXCLUDED.check_in,check_out=EXCLUDED.check_out,source='manual' RETURNING *`,
-      [randomUUID(), c.tenantId, reqUuid(b.personId, 'Employee'), date(b.date, 'Date'), status, status === 'present' ? money(b.hoursWorked ?? '8', 'Hours') : '0', text(b.note ?? '', 'Note', 300, true), text(b.checkIn ?? '', 'Check in', 5, true), text(b.checkOut ?? '', 'Check out', 5, true), c.userId],
+      [randomUUID(), c.tenantId, reqUuid(b.personId, 'Employee'), date(b.date, 'Date'), status, status === 'present' ? attendanceHours(b) : '0', text(b.note ?? '', 'Note', 300, true), text(b.checkIn ?? '', 'Check in', 5, true), text(b.checkOut ?? '', 'Check out', 5, true), c.userId],
     );
     if (!result.rowCount) throw new ConflictException('Employee not found.');
     return { record: result.rows[0] };

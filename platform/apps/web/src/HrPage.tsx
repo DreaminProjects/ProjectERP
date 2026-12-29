@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { CustomSelect, DateField, todayIso } from './controls';
 import { apiFetch, errorMessage, errorMessageFromBody } from './api-client';
 import { EmptyState, ErrorState } from './ui-states';
-import { showToast } from './ui-states';
+import { FieldError, showToast } from './ui-states';
 import { HolidayCalendar } from './HolidayCalendar';
 
 export type HrSection =
@@ -35,6 +35,7 @@ export function HrPage({ accessToken, section }: { accessToken: string; section:
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [hoursError, setHoursError] = useState('');
   const [kiosk, setKiosk] = useState<{ token: string; expiresAt: string } | null>(null);
   const [shareUrl, setShareUrl] = useState('');
   const today = todayIso();
@@ -63,7 +64,7 @@ export function HrPage({ accessToken, section }: { accessToken: string; section:
       return result;
     } catch (e) {
       const msg = errorMessage(e, 'The record could not be saved.');
-      setError(msg); showToast('error', msg);
+      showToast('error', msg);
       return null;
     } finally { setBusy(false); }
   }
@@ -72,6 +73,21 @@ export function HrPage({ accessToken, section }: { accessToken: string; section:
     const form = event.currentTarget;
     const values = Object.fromEntries(new FormData(form).entries());
     const result = await post(path, values, message);
+    if (result) form.reset();
+  };
+  const submitAttendance = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = Object.fromEntries(new FormData(form).entries()) as Record<string, string>;
+    const rawHours = (values.hoursWorked ?? '').trim();
+    if (rawHours !== '' && (!Number.isFinite(Number(rawHours)) || Number(rawHours) < 0 || Number(rawHours) > 24)) {
+      setHoursError('Enter hours between 0 and 24, or leave blank to calculate from check-in/out.');
+      showToast('error', 'Enter hours between 0 and 24, or leave it blank.');
+      form.querySelector<HTMLInputElement>('input[name="hoursWorked"]')?.focus();
+      return;
+    }
+    setHoursError('');
+    const result = await post('/api/v1/inventory/hr/attendance-manual', values, 'Attendance saved.');
     if (result) form.reset();
   };
   const action = (resource: string, id: string, act: string) =>
@@ -114,12 +130,12 @@ export function HrPage({ accessToken, section }: { accessToken: string; section:
 
       {section === 'attendance' && <>
         <div className="hr-grid-2">
-          <form className="panel live-form-card" onSubmit={submit('/api/v1/inventory/hr/attendance-manual', 'Attendance saved.')}>
+          <form className="panel live-form-card" noValidate onSubmit={submitAttendance}>
             <h2>Log manual attendance</h2><div className="live-form-grid">
               <label>Employee<CustomSelect name="personId" required defaultValue=""><option value="" disabled>Select employee</option>{employeeOptions}</CustomSelect></label>
               <label>Date<DateField name="date" required defaultValue={today} /></label>
               <label>Status<CustomSelect name="status"><option value="present">Present</option><option value="absent">Absent</option><option value="leave">Leave</option></CustomSelect></label>
-              <label>Hours<input name="hoursWorked" inputMode="decimal" placeholder="e.g. 8" defaultValue="8" /></label>
+              <label>Hours (optional)<input name="hoursWorked" inputMode="decimal" placeholder="Auto from check-in/out" aria-invalid={hoursError ? true : undefined} aria-describedby={hoursError ? 'attendance-hours-error' : undefined} onChange={() => setHoursError('')} /><FieldError id="attendance-hours-error">{hoursError}</FieldError></label>
               <label>Check in<input name="checkIn" placeholder="09:00" maxLength={5} /></label>
               <label>Check out<input name="checkOut" placeholder="17:00" maxLength={5} /></label>
               <label>Note<input name="note" placeholder="e.g. Late due to traffic" maxLength={300} /></label>
