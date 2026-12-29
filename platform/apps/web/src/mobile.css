@@ -1,0 +1,64 @@
+/* Mobile pass (Krishna 2026-12-29): every page must fit a 390px phone.
+   Root cause of the clipped right edge: wide tables/grids set a min-content
+   width (~600px) that expanded the page column, and body overflow hid the
+   excess instead of scrolling it. Fix: allow shrink everywhere, scroll wide
+   tables inside their panel, 44px touch targets, 16px inputs (no iOS zoom). */
+@media (max-width: 720px) {
+  html, body { overflow-x: hidden; }
+  .main-content { margin-left: 0; min-width: 0; }
+  .page-wrap { padding: 14px 12px 96px; max-width: 100%; }
+  .page-wrap *, .topbar * { min-width: 0; }
+  .page-wrap .panel, .page-wrap .live-form-card, .page-wrap .preview-table-panel {
+    max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+  }
+  .page-wrap .preview-table { min-width: 560px; }
+  .page-wrap .preview-table.attendance-grid { min-width: 640px; }
+  .preview-table-scroll, .table-scroll, .attendance-grid-wrap, .erp-lines-wrap,
+  .ledger-table-wrap, .kanban-wrap { overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
+  .page-wrap .live-form-grid, .page-wrap .custom-order-grid,
+  .page-wrap .party-quick-grid, .page-wrap .product-quick-create-grid {
+    grid-template-columns: 1fr;
+  }
+  .page-wrap .custom-order-wide { grid-column: auto; }
+  .page-wrap input, .page-wrap textarea, .page-wrap select,
+  .login-form input, .assistant-input input { font-size: 16px; }
+  .page-wrap button, .page-wrap .primary-action, .page-wrap .secondary-action,
+  .page-wrap .custom-select-button, .topbar button, .login-links a {
+    min-height: 44px;
+  }
+  .page-wrap .page-title-row { flex-wrap: wrap; gap: 10px; }
+  .page-wrap .page-title-row h1 { font-size: 23px; }
+  .overview-kpi-grid, .metric-grid, .preview-summary-grid, .reports-stat-grid {
+    grid-template-columns: 1fr;
+  }
+  .erp-tab-bar { overflow-x: auto; flex-wrap: nowrap; max-width: 100%; }
+  .erp-tab { flex: none; }
+  /* Topbar: menu left, search icon + avatar right, no empty middle */
+  .topbar { height: 58px; padding: 0 12px; gap: 8px; }
+  .command-trigger span, .command-trigger kbd { display: none; }
+  .command-trigger { width: 44px; height: 44px; justify-content: center; padding: 0; }
+  .mobile-menu-button { width: 44px; height: 44px; }
+  .profile-menu { width: min(272px, calc(100vw - 24px)); }
+  /* Drawer */
+  .sidebar { width: min(300px, 86vw); }
+  .sidebar .nav-item { min-height: 48px; }
+  /* Assistant: full-width sheet above the launcher, smaller launcher */
+  .floating-assistant { right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .floating-assistant-launcher { width: 52px; height: 52px; }
+  .floating-assistant-panel {
+    left: 8px; right: 8px; bottom: calc(72px + env(safe-area-inset-bottom));
+    width: auto; height: min(80dvh, calc(100dvh - 88px));
+  }
+  /* Login fits one screen, links are tappable */
+  .login-page { padding: 16px 12px; }
+  .login-card { width: 100%; max-width: 420px; padding: 22px 18px; }
+  .login-links { flex-wrap: wrap; gap: 4px 14px; }
+  .login-links a { display: inline-flex; align-items: center; }
+  .sign-in-button { min-height: 48px; }
+  .party-modal-card, .employee-modal { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); }
+  .custom-select-popover { min-width: 0; }
+  .page-footer { flex-direction: column; gap: 4px; }
+}
+@media (max-width: 720px) {
+  .page-wrap .ui-empty-state { position: sticky; left: 0; width: calc(100vw - 48px); box-sizing: border-box; }
+}

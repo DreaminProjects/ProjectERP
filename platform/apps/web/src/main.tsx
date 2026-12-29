@@ -22,6 +22,11 @@ import './marketing-site.css';
 import './professional.css';
 import './redesign.css';
 import './receipt.css';
+import './mobile.css';
+import { prewarmApi } from './prewarm';
+
+// Wake the sleeping free-tier API while the owner reads the landing/login page.
+prewarmApi();
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
