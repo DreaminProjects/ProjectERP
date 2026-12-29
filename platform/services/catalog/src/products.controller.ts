@@ -7,6 +7,7 @@ import {
   Injectable,
   NotFoundException,
   Param,
+  Patch,
   Post,
   Body,
   ForbiddenException,
@@ -162,6 +163,71 @@ export class ProductsController {
       if (isUniqueViolation(error)) {
         throw new ConflictException('A product with this SKU or unit code already exists in this workspace.');
       }
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  @Patch(':productId')
+  async update(
+    @Param('productId') productId: string,
+    @Body() body: unknown,
+    @Headers('x-tenant-id') tenantIdHeader: string | undefined,
+    @Headers('x-user-permissions') permissionsHeader: string | undefined,
+  ) {
+    const tenantId = authorizedTenant(tenantIdHeader, permissionsHeader, 'catalog:write');
+    if (!isUuid(productId)) throw new BadRequestException('Product ID must be a UUID.');
+    const product = parseProduct(body);
+    if (product.components.some(({ productId: componentId }) => componentId === productId)) {
+      throw new BadRequestException('A product cannot be its own material.');
+    }
+    const client = await this.database.connect();
+    try {
+      await client.query('BEGIN');
+      const current = await client.query<{ sku: string; base_unit_code: string }>(
+        `SELECT sku, base_unit_code FROM products
+         WHERE tenant_id = $1 AND id = $2 AND active = true FOR UPDATE`,
+        [tenantId, productId],
+      );
+      if (current.rowCount !== 1) throw new NotFoundException('Product not found.');
+      // SKU + base unit are immutable: stock ledger history is recorded in them.
+      if (current.rows[0].sku !== product.sku || current.rows[0].base_unit_code !== product.baseUnitCode) {
+        throw new BadRequestException('SKU and base unit cannot be changed after stock is recorded.');
+      }
+      await client.query(
+        `UPDATE products SET name = $3, category = $4, product_type = $5, description = $6,
+           sale_price_npr = $7, expected_cost_npr = $8, updated_at = now()
+         WHERE tenant_id = $1 AND id = $2`,
+        [tenantId, productId, product.name, product.category, product.productType,
+          product.description, product.salePriceNpr, product.expectedCostNpr],
+      );
+      await this.assertComponentsBelongToTenant(client, tenantId, product.components);
+      await client.query(
+        `DELETE FROM product_unit_conversions WHERE tenant_id = $1 AND product_id = $2 AND unit_code <> $3`,
+        [tenantId, productId, product.baseUnitCode],
+      );
+      for (const conversion of product.conversions) {
+        await client.query(
+          `INSERT INTO product_unit_conversions (tenant_id, product_id, unit_code, to_base_factor)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (tenant_id, product_id, unit_code) DO UPDATE SET to_base_factor = EXCLUDED.to_base_factor`,
+          [tenantId, productId, conversion.unitCode, conversion.toBaseFactor],
+        );
+      }
+      await client.query(`DELETE FROM product_components WHERE tenant_id = $1 AND product_id = $2`, [tenantId, productId]);
+      for (const component of product.components) {
+        await client.query(
+          `INSERT INTO product_components (tenant_id, product_id, component_product_id, material_name, quantity)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [tenantId, productId, component.productId, component.name, component.quantity],
+        );
+      }
+      await client.query('COMMIT');
+      return this.get(productId, tenantId, JSON.stringify(['catalog:read']));
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      if (isUniqueViolation(error)) throw new ConflictException('A unit code already exists for this product.');
       throw error;
     } finally {
       client.release();

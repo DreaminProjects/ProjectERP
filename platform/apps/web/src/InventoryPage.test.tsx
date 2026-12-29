@@ -40,7 +40,8 @@ describe('live inventory workspace', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<><ToastHost /><InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory" /></>);
 
-    await screen.findByRole('heading', { name: 'Inventory' });
+    await screen.findByRole('heading', { name: 'Products' });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add Product' })[0]);
     fireEvent.change(screen.getByLabelText('SKU'), { target: { value: product.sku } });
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: product.name } });
     fireEvent.change(screen.getByLabelText('Sale price per base unit (NPR)'), { target: { value: '1200' } });
@@ -49,7 +50,7 @@ describe('live inventory workspace', () => {
     fireEvent.change(screen.getByLabelText('Base units per purchase unit'), { target: { value: '1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save product' }));
 
-    await screen.findByText('Product PLY-10 saved. Record its opening stock below.');
+    await screen.findByText('Product PLY-10 saved.');
     const productRequest = fetchMock.mock.calls.find(([input, init]) =>
       String(input).endsWith('/catalog/products') && init?.method === 'POST',
     );
@@ -70,7 +71,8 @@ describe('live inventory workspace', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<><ToastHost /><InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory" /></>);
 
-    await screen.findByRole('heading', { name: 'Inventory' });
+    await screen.findByRole('heading', { name: 'Products' });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add Product' })[0]);
     fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'PLY-12' } });
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Plywood 12 mm' } });
     fireEvent.change(screen.getByLabelText('Sale price per base unit (NPR)'), { target: { value: '1200' } });
@@ -100,7 +102,8 @@ describe('live inventory workspace', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<><ToastHost /><InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory" /></>);
 
-    await screen.findByRole('heading', { name: 'Inventory' });
+    await screen.findByRole('heading', { name: 'Products' });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add Product' })[0]);
     fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'PLY-10' } });
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Plywood 10 mm' } });
     fireEvent.change(screen.getByLabelText('Sale price per base unit (NPR)'), { target: { value: '1200' } });
@@ -153,7 +156,8 @@ describe('live inventory workspace', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<><ToastHost /><InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory" /></>);
 
-    await screen.findByRole('heading', { name: 'Inventory' });
+    await screen.findByRole('heading', { name: 'Products' });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add Product' })[0]);
     fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'PLY-18' } });
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Plywood 18 mm' } });
     fireEvent.change(screen.getByLabelText('Sale price per base unit (NPR)'), { target: { value: '1200.00' } });
@@ -162,7 +166,7 @@ describe('live inventory workspace', () => {
     fireEvent.change(screen.getByLabelText('Optional purchase unit'), { target: { value: 'box' } });
     fireEvent.change(screen.getByLabelText('Base units per purchase unit'), { target: { value: '10' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save product' }));
-    await screen.findByText('Product PLY-18 saved. Record its opening stock below.');
+    await screen.findByText('Product PLY-18 saved.');
 
     const productRequest = fetchMock.mock.calls.find(([input, init]) =>
       String(input).endsWith('/catalog/products') && init?.method === 'POST',
@@ -174,6 +178,7 @@ describe('live inventory workspace', () => {
       conversions: [{ unitCode: 'box', toBaseFactor: '10' }],
     });
 
+    fireEvent.click(screen.getAllByRole('button', { name: 'Stock Movement' })[0]);
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2' } });
     fireEvent.change(screen.getByLabelText('Unit'), { target: { value: 'box' } });
     fireEvent.change(screen.getByLabelText('Cost per selected unit (NPR)'), { target: { value: '900' } });
@@ -181,7 +186,7 @@ describe('live inventory workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Record movement' }));
 
     await screen.findByText('Stock movement recorded.');
-    await waitFor(() => expect(screen.getByText('20.0000 sheet')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getAllByText('20 sheet').length).toBeGreaterThan(0));
     const movementRequest = fetchMock.mock.calls.find(([input, init]) =>
       String(input).endsWith('/inventory/movements') && init?.method === 'POST',
     );
@@ -246,7 +251,8 @@ describe('live inventory workspace', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<><ToastHost /><InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory" /></>);
 
-    await screen.findByRole('button', { name: /RAW-01/ });
+    await screen.findByText('Birch board');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add Product' })[0]);
     fireEvent.click(screen.getByRole('button', { name: 'Add material' }));
     fireEvent.change(screen.getByLabelText('Material'), { target: { value: 'Birch board' } });
     fireEvent.change(screen.getByLabelText('Quantity per product'), { target: { value: '4' } });
@@ -256,10 +262,9 @@ describe('live inventory workspace', () => {
     fireEvent.change(screen.getByLabelText('Expected cost per base unit (NPR)'), { target: { value: '15000' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save product' }));
 
-    expect(await screen.findByRole('dialog')).toBeInTheDocument();
-    expect(within(screen.getByRole('dialog')).getByText('RAW-01 · Birch board')).toBeInTheDocument();
+    expect(await screen.findByText('RAW-01 · Birch board')).toBeInTheDocument();
     expect(screen.getByText('Dining table made to order')).toBeInTheDocument();
-    expect(within(screen.getByRole('dialog')).getByText('4.000000 piece')).toBeInTheDocument();
+    expect(within(screen.getByRole('dialog')).getByText('4 piece')).toBeInTheDocument();
     const createRequest = fetchMock.mock.calls.find(([input, init]) =>
       String(input).endsWith('/catalog/products') && init?.method === 'POST',
     );
@@ -300,7 +305,8 @@ describe('live inventory workspace', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<><ToastHost /><InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory" /></>);
 
-    await screen.findByRole('heading', { name: 'Inventory' });
+    await screen.findByRole('heading', { name: 'Products' });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add Product' })[0]);
     fireEvent.change(screen.getByLabelText('SKU'), { target: { value: product.sku } });
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: product.name } });
     fireEvent.change(screen.getByLabelText('Sale price per base unit (NPR)'), { target: { value: '12000' } });
@@ -310,7 +316,7 @@ describe('live inventory workspace', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save product' }));
 
-    expect(await screen.findByText('Product DESK-01 saved. Record its opening stock below.')).toBeInTheDocument();
+    expect(await screen.findByText('Product DESK-01 saved.')).toBeInTheDocument();
     const imageRequest = fetchMock.mock.calls.find(([input, init]) =>
       String(input).endsWith(`/catalog/products/${product.id}/image`) && init?.method === 'POST',
     );
@@ -338,7 +344,8 @@ describe('live inventory workspace', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     render(<><ToastHost /><InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory" /></>);
-    await screen.findByRole('heading', { name: 'Inventory' });
+    await screen.findByRole('heading', { name: 'Products' });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add Product' })[0]);
     // Placeholders on product fields; factor hidden until purchase unit chosen
     expect(screen.getByPlaceholderText('e.g. SOF-001')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('e.g. Sofa 4 seated pink')).toBeInTheDocument();
@@ -389,7 +396,8 @@ describe('live inventory workspace', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     render(<><ToastHost /><InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory" /></>);
-    await screen.findByRole('heading', { name: 'Inventory' });
+    await screen.findByRole('heading', { name: 'Products' });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add Product' })[0]);
     expect(screen.getByText('Optional — stock you already have.')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'SOF-001' } });
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Sofa' } });
@@ -406,7 +414,7 @@ describe('live inventory workspace', () => {
       productId: product.id, type: 'opening', quantity: '5', unitCode: 'piece',
       unitCostNpr: '45000', warehouseCode: 'MAIN', reference: 'Opening stock',
     });
-    await waitFor(() => expect(screen.getByText('5.0000 piece')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getAllByText('5 piece').length).toBeGreaterThan(0));
   });
 
   it('blank opening quantity saves the product with no stock movement', async () => {
@@ -426,13 +434,14 @@ describe('live inventory workspace', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     render(<><ToastHost /><InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory" /></>);
-    await screen.findByRole('heading', { name: 'Inventory' });
+    await screen.findByRole('heading', { name: 'Products' });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add Product' })[0]);
     fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'CHR-001' } });
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Chair' } });
     fireEvent.change(screen.getByLabelText('Sale price per base unit (NPR)'), { target: { value: '750' } });
     fireEvent.change(screen.getByLabelText('Expected cost per base unit (NPR)'), { target: { value: '500' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save product' }));
-    expect(await screen.findByText('Product CHR-001 saved. Record its opening stock below.')).toBeInTheDocument();
+    expect(await screen.findByText('Product CHR-001 saved.')).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([input, init]) =>
       String(input).endsWith('/inventory/movements') && init?.method === 'POST')).toBe(false);
   });
@@ -455,7 +464,8 @@ describe('live inventory workspace', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     render(<><ToastHost /><InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory" /></>);
-    await screen.findByRole('heading', { name: 'Inventory' });
+    await screen.findByRole('heading', { name: 'Products' });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add Product' })[0]);
     fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'BED-001' } });
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Bed' } });
     fireEvent.change(screen.getByLabelText('Sale price per base unit (NPR)'), { target: { value: '30000' } });
@@ -497,7 +507,8 @@ describe('live inventory workspace', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     render(<><ToastHost /><InventoryPage accessToken="test-access-token" businessType="furniture" title="Inventory" /></>);
-    await screen.findByRole('heading', { name: 'Inventory' });
+    await screen.findByRole('heading', { name: 'Products' });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add Product' })[0]);
     fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'DIN-001' } });
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Dining Table' } });
     fireEvent.change(screen.getByLabelText('Sale price per base unit (NPR)'), { target: { value: '45000' } });
@@ -506,8 +517,9 @@ describe('live inventory workspace', () => {
       target: { files: [new File(['jpeg-bytes'], 'dining.jpeg', { type: 'image/jpeg' })] },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save product' }));
-    const dialog = await screen.findByRole('dialog');
-    await waitFor(() => expect(dialog.querySelector('img')?.getAttribute('src')).toBe(dataUri));
+    await screen.findByText('Product DIN-001 saved.');
+    const dialog = screen.getByRole('dialog');
+    await waitFor(() => expect(screen.getByRole('dialog').querySelector('img')?.getAttribute('src')).toBe(dataUri));
     expect(within(dialog).queryByText('No product image')).not.toBeInTheDocument();
 
     failUpload = true;
@@ -532,6 +544,7 @@ describe('live inventory workspace', () => {
     render(<><ToastHost /><InventoryPage accessToken="t" businessType="furniture" title="Inventory" /></>);
     await screen.findByText('Material consumption');
     expect(screen.getByText('10 lowbeds')).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Stock Movement' })[0]);
     fireEvent.change(screen.getByLabelText('Movement'), { target: { value: 'material_issue' } });
     fireEvent.change(screen.getByLabelText('Custom order / batch'), { target: { value: '10 lowbeds' } });
     fireEvent.click(screen.getByLabelText('Quantity unknown'));
@@ -539,5 +552,45 @@ describe('live inventory workspace', () => {
     await screen.findByText('Stock movement recorded.');
     const call = fetchMock.mock.calls.find(([input, init]) => String(input).endsWith('/inventory/movements') && init?.method === 'POST');
     expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ type: 'material_issue', quantityUnknown: true, linkedLabel: '10 lowbeds' });
+  });
+
+  it('products layout: tabs with counts, stock count on card, raw filter, movement preselect', async () => {
+    const sofa = { id: '550e8400-e29b-41d4-a716-446655440060', sku: 'SOF-001', name: 'Sofa 4 Head', category: 'Furniture', product_type: 'finished_good', business_type: 'furniture', description: '', image_url: null, base_unit_code: 'piece', sale_price_npr: '65000.00', expected_cost_npr: '45000.00', conversions: [{ unitCode: 'piece', toBaseFactor: '1' }], components: [] };
+    const plywood = { id: '550e8400-e29b-41d4-a716-446655440061', sku: 'PLY-18', name: 'Plywood 18mm', category: 'Raw material', product_type: 'raw_material', business_type: 'furniture', description: '', image_url: null, base_unit_code: 'sheet', sale_price_npr: '0.00', expected_cost_npr: '2450.00', conversions: [{ unitCode: 'sheet', toBaseFactor: '1' }], components: [] };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/catalog/products')) return response({ products: [sofa, plywood] });
+      if (url.endsWith('/inventory/balances')) return response({ balances: [
+        { product_id: sofa.id, warehouse_code: 'MAIN', quantity: '5.0000', inventory_value_npr: '225000', average_unit_cost_npr: '45000' },
+        { product_id: plywood.id, warehouse_code: 'MAIN', quantity: '20.0000', inventory_value_npr: '49000', average_unit_cost_npr: '2450' },
+      ] });
+      if (url.endsWith('/inventory/movements') && init?.method === 'POST') return response({ movement: { id: 'm9' } }, 201);
+      if (url.endsWith('/inventory/movements')) return response({ movements: [] });
+      if (url.endsWith('/inventory/equipment')) return response({ equipment: [] });
+      return response({ message: 'Unexpected request.' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<><ToastHost /><InventoryPage accessToken="t" businessType="furniture" title="Inventory" /></>);
+    expect(await screen.findByRole('heading', { name: 'Products' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /All Products/ })).toHaveTextContent('2');
+    expect(screen.getByRole('tab', { name: /Finished Goods \(Sellable\)/ })).toHaveTextContent('1');
+    expect(screen.getByRole('tab', { name: /Raw Materials \(Non-sellable\)/ })).toHaveTextContent('1');
+    expect(screen.getByRole('tab', { name: /Low Stock/ })).toHaveTextContent('1');
+    expect(screen.getAllByText('5 piece').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('20 sheet').length).toBeGreaterThan(0);
+    expect(screen.getByText('Low stock')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /Raw Materials/ }));
+    expect(within(screen.getByLabelText('Products')).queryByText('Sofa 4 Head')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Plywood 18mm').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Stock Movement' }).at(-1)!);
+    expect(screen.getByRole('dialog', { name: 'Stock Movement' })).toBeInTheDocument();
+    expect(within(screen.getByRole('dialog', { name: 'Stock Movement' })).getByText('PLY-18 · Plywood 18mm')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Movement'), { target: { value: 'adjustment_out' } });
+    expect(within(screen.getByRole('dialog', { name: 'Stock Movement' })).getByText('Broken / Damaged')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Record movement' }));
+    await screen.findByText('Stock movement recorded.');
+    const call = fetchMock.mock.calls.find(([input, init]) => String(input).endsWith('/inventory/movements') && init?.method === 'POST');
+    expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ productId: plywood.id, type: 'adjustment_out', reference: 'Broken / Damaged' });
   });
 });

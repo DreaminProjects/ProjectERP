@@ -50,6 +50,7 @@ function createHarness({ componentRows = [{ id: componentId }], imageKey = null,
           statements.push({ text, values });
           if (text.includes('INSERT INTO products')) createdProductId = values[0];
           if (text.includes('SELECT id FROM products')) return { rows: componentRows, rowCount: componentRows.length };
+          if (text.includes('SELECT sku, base_unit_code FROM products')) return { rows: [{ sku: 'TABLE-01', base_unit_code: 'piece' }], rowCount: 1 };
           if (text.includes('SELECT image_key FROM products')) return { rows: [{ image_key: currentImageKey }], rowCount: 1 };
           if (text.includes('UPDATE products SET image_key')) currentImageKey = values[2];
           return { rows: [], rowCount: 1 };
@@ -230,4 +231,22 @@ test('fallback rejects images over 2 MB with a plain storage message', async () 
   } finally {
     if (saved !== undefined) process.env.PRODUCT_IMAGE_S3_BUCKET = saved;
   }
+});
+
+test('updates product details but keeps SKU and base unit immutable', async () => {
+  const harness = createHarness();
+  const product = await harness.controller.update(
+    productId,
+    createBody({ name: 'Oak dining table', salePriceNpr: '26000.00' }),
+    tenantId,
+    permissions,
+  );
+  assert.equal(product.sku, 'TABLE-01');
+  assert.ok(harness.statements.some(({ text }) => text.includes('UPDATE products SET name')));
+  assert.ok(harness.statements.some(({ text }) => text === 'COMMIT'));
+
+  await assert.rejects(
+    harness.controller.update(productId, createBody({ sku: 'TABLE-02' }), tenantId, permissions),
+    /SKU and base unit cannot be changed/,
+  );
 });

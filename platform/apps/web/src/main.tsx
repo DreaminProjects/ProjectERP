@@ -35,6 +35,7 @@ import './list-shell.css';
 import './admin.css';
 import './modal.css';
 import './toast.css';
+import './inventory.css';
 import { prewarmApi } from './prewarm';
 
 // Wake the sleeping free-tier API while the owner reads the landing/login page.
