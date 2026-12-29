@@ -41,5 +41,12 @@ describe('CRM pipeline', () => {
     expect(await screen.findByRole('dialog', { name: 'Add lead' })).toBeTruthy();
     expect(screen.getByPlaceholderText('e.g. Ram Sharma')).toBeTruthy();
     expect(screen.getByPlaceholderText('e.g. Sofa 4 head')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Contact' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Opportunity' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Follow-up' })).toBeTruthy();
+    expect(screen.queryByLabelText(/Lost reason/)).toBeNull();
+    expect(document.querySelector('input[type="datetime-local"]')).toBeNull();
+    expect(screen.getByLabelText('Probability percent')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save lead' })).toBeTruthy();
   });
 });

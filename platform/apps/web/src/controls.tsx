@@ -348,3 +348,37 @@ export function DateField(props: DateFieldProps) {
     </span>
   );
 }
+
+/* ---------- Date + time field (custom calendar + time dropdown) ---------- */
+
+const TIME_OPTIONS = Array.from({ length: 48 }, (_, i) => {
+  const hour = String(Math.floor(i / 2)).padStart(2, '0');
+  const minute = i % 2 ? '30' : '00';
+  const labelHour = Number(hour) % 12 || 12;
+  return { value: `${hour}:${minute}`, label: `${labelHour}:${minute} ${Number(hour) < 12 ? 'AM' : 'PM'}` };
+});
+
+export function DateTimeField(props: {
+  name?: string; defaultValue?: string; value?: string; required?: boolean;
+  'aria-label'?: string;
+  onChange?: (event: { target: { value: string; name?: string }; currentTarget: { value: string; name?: string } }) => void;
+}) {
+  const initial = props.value ?? props.defaultValue ?? '';
+  const [date, setDate] = useState(initial.slice(0, 10));
+  const [time, setTime] = useState(initial.slice(11, 16) || '10:00');
+  const rootRef = useRef<HTMLSpanElement>(null);
+  const combined = date ? `${date}T${time}` : '';
+  useFormValue(rootRef, props.name, combined);
+  const emit = (nextDate: string, nextTime: string) => {
+    const value = nextDate ? `${nextDate}T${nextTime}` : '';
+    props.onChange?.({ target: { value, name: props.name }, currentTarget: { value, name: props.name } });
+  };
+  return <span ref={rootRef} className="modal-datetime">
+    <DateField aria-label={props['aria-label'] ? `${props['aria-label']} date` : 'Date'} required={props.required}
+      value={date} onChange={(event) => { setDate(event.target.value); emit(event.target.value, time); }} />
+    <CustomSelect aria-label={props['aria-label'] ? `${props['aria-label']} time` : 'Time'} value={time}
+      onChange={(event) => { setTime(event.target.value); emit(date, event.target.value); }}>
+      {TIME_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+    </CustomSelect>
+  </span>;
+}

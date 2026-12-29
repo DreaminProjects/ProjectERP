@@ -4,6 +4,7 @@ import { apiFetch, errorMessage } from './api-client';
 import { CustomSelect, DateField, todayIso } from './controls';
 import { ReceiptDocument, type BusinessIdentity } from './ReceiptDocument';
 import { EmptyState, ErrorState, showToast } from './ui-states';
+import { ModalShell } from './modal';
 
 type Segment = 'customer' | 'supplier' | 'employee';
 type Tab = 'overview' | Segment;
@@ -103,12 +104,13 @@ export function PaymentsPage({ accessToken, businessName }: { accessToken: strin
     </>}
     {data && tab !== 'overview' && <SegmentDashboard segment={tab} dues={segmentDues(tab)} history={segmentHistory(tab)}
       chart={data.chart} employees={data.employees} busy={busy} onSettle={setSettling} onReceipt={setReceipt} post={post} />}
-    {settling && <div className="command-overlay" role="dialog" aria-modal="true" aria-label="Settle payment" onClick={() => !busy && setSettling(null)}>
-      <form className="party-modal-card panel" onClick={(e) => e.stopPropagation()} onSubmit={(e) => void settle(e)}>
-        <div className="live-form-heading"><div><h2>{settling.segment === 'customer' ? 'Record collection' : 'Settle payment'}</h2>
-          <p>{settling.name} · {settling.source} · Balance {npr(settling.balance_npr)}</p></div>
-          <button type="button" className="row-action" aria-label="Close" onClick={() => setSettling(null)}><X size={16} /></button></div>
-        <div className="live-form-grid">
+    {settling && <ModalShell size="md" busy={busy} ariaLabel="Settle payment" icon={<Wallet size={18} />}
+      title={settling.segment === 'customer' ? 'Record collection' : 'Settle payment'}
+      subtitle={`${settling.name} · ${settling.source} · Balance ${npr(settling.balance_npr)}`}
+      onClose={() => setSettling(null)} onSubmit={(e) => void settle(e)}
+      footer={<><button type="button" className="secondary-action" disabled={busy} onClick={() => setSettling(null)}>Cancel</button>
+        <button className="primary-action" disabled={busy}>{busy ? 'Saving…' : 'Save payment'}</button></>}>
+      <div className="live-form-grid">
           <label>Amount (NPR)<input name="amountNpr" required defaultValue={settling.balance_npr} inputMode="decimal" pattern="(?:0\.(?:0[1-9]|[1-9][0-9]?)|[1-9][0-9]{0,9}(?:\.[0-9]{1,2})?)" /></label>
           <label>Method<CustomSelect name="paymentMethod" defaultValue="cash">
             <option value="cash">Cash</option><option value="bank">Bank transfer</option><option value="esewa">eSewa</option>
@@ -116,9 +118,7 @@ export function PaymentsPage({ accessToken, businessName }: { accessToken: strin
           <label>Date<DateField name="paymentDate" required defaultValue={todayIso()} /></label>
           <label>Reference<input name="reference" placeholder="e.g. eSewa txn / cheque no." maxLength={120} /></label>
         </div>
-        <div className="party-modal-actions"><button type="button" className="secondary-action" onClick={() => setSettling(null)}>Cancel</button>
-          <button className="primary-action" disabled={busy}>{busy ? 'Saving…' : 'Save payment'}</button></div>
-      </form></div>}
+            </ModalShell>}
     {receipt && data && <section className="panel detail-drawer" aria-label="Payment receipt">
       <div className="detail-drawer-head"><h2>Payment receipt {receipt.receipt_no ? `#${receipt.receipt_no}` : ''}</h2>
         <button type="button" className="row-action" aria-label="Close receipt" onClick={() => setReceipt(null)}><X size={15} /></button></div>

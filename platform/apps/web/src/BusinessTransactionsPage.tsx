@@ -7,6 +7,7 @@ import { unitOptions } from './units';
 import { CategorySelect, normalizeProductType, productTypeOptions, type ProductType } from './categories';
 import { apiRequest, errorMessage, errorMessageFromBody } from './api-client';
 import { EmptyState, ErrorState, FieldError, SuccessToast } from './ui-states';
+import { ModalShell } from './modal';
 import { firstInvalidFieldId, hasMoneyFormErrors, validateMoneyForm, type MoneyFormErrors } from './validation';
 
 type Mode = 'purchase' | 'sale' | 'supplier' | 'customer';
@@ -688,23 +689,22 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
             </tbody></table></div>
           </section>
           {partyModalOpen && (
-            <div className="command-overlay" role="dialog" aria-modal="true" aria-label={`Add ${partyType}`} onClick={() => !submitting && setPartyModalOpen(false)}>
-              <form className="party-modal-card panel" noValidate onClick={(event) => event.stopPropagation()} onSubmit={(event) => void createParty(event)}>
-                <div className="live-form-heading"><span className="metric-icon metric-icon-stock"><BriefcaseBusiness size={18} /></span><div><h2>Add {partyType}</h2></div>
-                <button type="button" className="row-action" aria-label="Close" disabled={submitting} onClick={() => setPartyModalOpen(false)}><X size={16} /></button></div>
-                <div className="live-form-grid">
+            <ModalShell title={`Add ${partyType}`} size="md" busy={submitting} noValidate
+              icon={<BriefcaseBusiness size={18} />}
+              subtitle={partyType === 'supplier' ? 'Supplier account for purchases and payable balance.' : 'Customer account for udharo, advances and history.'}
+              onClose={() => setPartyModalOpen(false)} onSubmit={(event) => void createParty(event)}
+              footer={<>
+                <button type="button" className="secondary-action" disabled={submitting} onClick={() => setPartyModalOpen(false)}>Cancel</button>
+                <button className="primary-action" type="submit" disabled={submitting}>{submitting ? 'Saving…' : `Save ${partyType}`}</button>
+              </>}>
+              <div className="live-form-grid">
                   <label>Name<input id="party-name" placeholder="e.g. Ram Sharma" maxLength={160} value={name} aria-invalid={partyFieldErrors.name ? true : undefined} onChange={(event) => setName(event.target.value)} /><small className="field-hint">As on invoice.</small><FieldError id="party-name-error">{partyFieldErrors.name}</FieldError></label>
                   <label>Phone<input id="party-phone" placeholder="e.g. 98XXXXXXXX" inputMode="tel" maxLength={40} value={phone} aria-invalid={partyFieldErrors.phone ? true : undefined} onChange={(event) => setPhone(event.target.value)} /><small className="field-hint">Optional — for follow-up.</small><FieldError id="party-phone-error">{partyFieldErrors.phone}</FieldError></label>
                   <label>Email<input id="party-email" placeholder="e.g. ram@example.com" type="email" maxLength={254} value={email} aria-invalid={partyFieldErrors.email ? true : undefined} onChange={(event) => setEmail(event.target.value)} /><small className="field-hint">Optional.</small><FieldError id="party-email-error">{partyFieldErrors.email}</FieldError></label>
                   <label>PAN (VAT invoice)<input id="party-pan" placeholder="e.g. 601234567" inputMode="numeric" maxLength={9} value={pan} aria-invalid={partyFieldErrors.pan ? true : undefined} onChange={(event) => setPan(event.target.value.replace(/[^0-9]/g, ''))} /><small className="field-hint">Optional — 9 digits.</small><FieldError id="party-pan-error">{partyFieldErrors.pan}</FieldError></label>
                   <label>Address<input id="party-address" placeholder="e.g. Kawasoti-3, Nawalpur" maxLength={300} value={address} onChange={(event) => setAddress(event.target.value)} /><small className="field-hint">Optional.</small></label>
                 </div>
-                <div className="party-modal-actions">
-                  <button type="button" className="secondary-action" disabled={submitting} onClick={() => setPartyModalOpen(false)}>Cancel</button>
-                  <button className="primary-action" type="submit" disabled={submitting}>{submitting ? 'Saving…' : `Save ${partyType}`}</button>
-                </div>
-              </form>
-            </div>
+                            </ModalShell>
           )}
         </div>
       )}
