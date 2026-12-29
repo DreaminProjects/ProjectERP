@@ -14,6 +14,8 @@ test('supervisor: per-service database + internal ports, gateway on $PORT', () =
     const child = supervisor.childEnv(service, env);
     assert.equal(child.PGDATABASE, service.database);
     assert.equal(child.PORT, String(service.port));
+    // Internal services must never win Render's public port scan.
+    assert.equal(child.HOST, '127.0.0.1');
     assert.equal(child.PGPOOL_MAX, '3');
   }
   assert.equal(supervisor.databaseFor({ name: 'auth', database: 'auth' }, { AUTH_PGDATABASE: 'auth_prod' }), 'auth_prod');

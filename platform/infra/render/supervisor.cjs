@@ -34,6 +34,11 @@ function childEnv(service, env) {
     ...env,
     NODE_ENV: env.NODE_ENV || 'production',
     PORT: String(service.port),
+    // Loopback only: Render scans for an open port to route public traffic.
+    // If a child binds 0.0.0.0 it can win that scan (catalog starts first)
+    // and every /api/v1/* request 404s on the wrong service while
+    // /health/ready still answers. Only the gateway may be public.
+    HOST: '127.0.0.1',
     PGDATABASE: databaseFor(service, env),
     // Small pools: 5 processes on a 512 MB free instance + Neon compute.
     PGPOOL_MAX: env.PGPOOL_MAX || '3',

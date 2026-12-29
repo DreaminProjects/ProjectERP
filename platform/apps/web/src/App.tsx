@@ -34,6 +34,11 @@ import {
   BriefcaseBusiness, CalendarDays, Clock3, MessageSquare, Megaphone, Phone, Mail, BadgeDollarSign, Landmark,
 } from 'lucide-react';
 import { apiFetchRaw } from './api-client';
+import {
+  fetchWithTimeout, isRetryableLoginError, isRetryableLoginStatus, loginErrorMessage,
+  loginPhaseLabel, retryAfterSeconds, LOGIN_ATTEMPT_TIMEOUT_MS, LOGIN_DEADLINE_MS,
+  LOGIN_HEALTH_TIMEOUT_MS, LOGIN_RETRY_DELAY_MS, type LoginPhase,
+} from './login-flow';
 import { ActivationPage, AdminPortal, OwnerBillingPage, TrialRequestPage } from './BillingPortal';
 import {
   dashboards,
@@ -139,6 +144,8 @@ export function App() {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState('');
+  const [loginPhase, setLoginPhase] = useState<LoginPhase>({ kind: 'idle' });
+  const loginCancelRef = useRef<AbortController | null>(null);
   const [captchaRequired, setCaptchaRequired] = useState(false);
   const [captchaToken, setCaptchaToken] = useState('');
   const [captchaReset, setCaptchaReset] = useState(0);
@@ -251,13 +258,15 @@ export function App() {
         active = false;
       };
     }
-    void apiFetchRaw('/api/v1/auth/refresh', {
-      method: 'POST',
-      credentials: 'include',
-    })
+    // Session restore is best-effort: any failure (401, misrouted 404,
+    // waking 502, timeout) simply means "show the login form" — it must
+    // never surface an error or block signing in manually.
+    void fetchWithTimeout(
+      (signal) => apiFetchRaw('/api/v1/auth/refresh', { method: 'POST', credentials: 'include', signal }),
+      8_000,
+    )
       .then(async (response) => {
-        if (response.status === 401) return null;
-        if (!response.ok) throw new Error('Could not restore your sign-in session.');
+        if (!response.ok) return null;
         return (await response.json()) as AuthResponse;
       })
       .then((session) => {
@@ -268,8 +277,8 @@ export function App() {
           setPreviewType(session.user.businessType);
         }
       })
-      .catch((error: unknown) => {
-        if (active) setAuthError(error instanceof Error ? error.message : 'Could not reach the sign-in service.');
+      .catch(() => {
+        // Silent: manual sign-in below is the recovery path.
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -339,32 +348,57 @@ export function App() {
       ...(captchaToken ? { turnstileToken: captchaToken } : {}),
     };
 
+    const cancel = new AbortController();
+    loginCancelRef.current = cancel;
     try {
-      // Free-tier cold start: a 502/503/504 or network failure usually means
-      // Render is waking/redeploying, not bad credentials. Retry the same
-      // sign-in for up to ~75s; the button already shows the waking state.
-      // 401/429/captcha responses are never retried.
+      // Preflight: only claim "waking" when health actually fails/slow.
+      setLoginPhase({ kind: 'signing' });
+      let serverReady = false;
+      try {
+        const health = await fetchWithTimeout(
+          (signal) => apiFetchRaw('/health/ready', { signal }),
+          LOGIN_HEALTH_TIMEOUT_MS,
+          cancel.signal,
+        );
+        serverReady = health.ok;
+      } catch {
+        serverReady = false;
+      }
+      // Retry only a waking upstream (502/503/504/network/timeout), bounded
+      // by a visible countdown, cancellable, 15s per attempt. 401/404/429
+      // answer immediately with their real message.
       let result: AuthResponse | undefined;
-      const deadline = Date.now() + 75_000;
+      const deadline = Date.now() + LOGIN_DEADLINE_MS;
+      const secondsLeft = () => Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      if (!serverReady) setLoginPhase({ kind: 'waking', secondsLeft: secondsLeft() });
       for (;;) {
         try {
-          const response = await apiFetchRaw('/api/v1/auth/login', {
-            method: 'POST',
-            credentials: 'include',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(payload),
-          });
-          if ([502, 503, 504].includes(response.status) && Date.now() < deadline) {
-            await new Promise((resolve) => setTimeout(resolve, 3_000));
+          const response = await fetchWithTimeout(
+            (signal) => apiFetchRaw('/api/v1/auth/login', {
+              method: 'POST',
+              credentials: 'include',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify(payload),
+              signal,
+            }),
+            LOGIN_ATTEMPT_TIMEOUT_MS,
+            cancel.signal,
+          );
+          if (isRetryableLoginStatus(response.status) && Date.now() < deadline) {
+            setLoginPhase({ kind: serverReady ? 'retrying' : 'waking', secondsLeft: secondsLeft() });
+            await new Promise((resolve) => setTimeout(resolve, LOGIN_RETRY_DELAY_MS));
+            if (cancel.signal.aborted) throw new DOMException('Sign-in cancelled.', 'AbortError');
             continue;
           }
           result = await readResponse(response);
           break;
         } catch (error) {
-          const retryable = !(error instanceof LoginError) && Date.now() < deadline &&
-            /temporarily unavailable|failed to fetch|network/i.test(error instanceof Error ? error.message : '');
+          if (error instanceof Error && error.name === 'AbortError') throw error;
+          const retryable = !(error instanceof LoginError) && isRetryableLoginError(error) && Date.now() < deadline;
           if (!retryable) throw error;
-          await new Promise((resolve) => setTimeout(resolve, 3_000));
+          setLoginPhase({ kind: serverReady ? 'retrying' : 'waking', secondsLeft: secondsLeft() });
+          await new Promise((resolve) => setTimeout(resolve, LOGIN_RETRY_DELAY_MS));
+          if (cancel.signal.aborted) throw new DOMException('Sign-in cancelled.', 'AbortError');
         }
       }
       if (!isBusinessType(result.user?.businessType) || typeof result.accessToken !== 'string') {
@@ -385,7 +419,14 @@ export function App() {
       if (error instanceof LoginError && error.captchaRequired) setCaptchaRequired(true);
       setCaptchaToken('');
       setCaptchaReset((value) => value + 1);
-      setAuthError(error instanceof Error ? error.message : 'Sign-in failed. Please try again.');
+      setAuthError(
+        error instanceof Error && error.name === 'AbortError'
+          ? 'Sign-in cancelled.'
+          : error instanceof Error ? error.message : 'Sign-in failed. Please try again.',
+      );
+    } finally {
+      setLoginPhase({ kind: 'idle' });
+      loginCancelRef.current = null;
     }
   }
 
@@ -462,6 +503,8 @@ export function App() {
         onSubmit={handleLogin}
         onClearError={() => setAuthError('')}
         checkingSession={loading}
+        loginPhase={loginPhase}
+        onCancelLogin={() => loginCancelRef.current?.abort()}
       />
     );
   }
@@ -793,8 +836,12 @@ function LoginScreen({
   onSubmit,
   onClearError,
   checkingSession,
+  loginPhase,
+  onCancelLogin,
 }: {
   checkingSession?: boolean;
+  loginPhase: LoginPhase;
+  onCancelLogin: () => void;
   error: string;
   captchaRequired: boolean;
   captchaReset: number;
@@ -803,12 +850,6 @@ function LoginScreen({
   onClearError: () => void;
 }) {
   const [submitting, setSubmitting] = useState(false);
-  const [slowSignIn, setSlowSignIn] = useState(false);
-  useEffect(() => {
-    if (!submitting) { setSlowSignIn(false); return; }
-    const timer = setTimeout(() => setSlowSignIn(true), 3000);
-    return () => clearTimeout(timer);
-  }, [submitting]);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [forgotOpen, setForgotOpen] = useState(false);
   const [notice, setNotice] = useState('');
@@ -907,10 +948,13 @@ function LoginScreen({
             <TurnstileWidget onToken={onCaptchaToken} resetSignal={captchaReset} />
           )}
           <button className="sign-in-button" type="submit" disabled={submitting} aria-live="polite">
-            {submitting ? (slowSignIn ? 'Waking the server, please wait…' : 'Signing in…') : 'Sign in'} {!submitting && <ArrowRight size={17} />}
+            {submitting ? loginPhaseLabel(loginPhase) : 'Sign in'} {!submitting && <ArrowRight size={17} />}
           </button>
-          {submitting && slowSignIn && (
-            <p className="field-hint" role="status">First sign-in after a quiet period can take up to a minute while the server wakes. Your details are safe — no need to tap again.</p>
+          {submitting && (loginPhase.kind === 'waking' || loginPhase.kind === 'retrying') && (
+            <>
+              <p className="field-hint" role="status">The server is waking up. Your details are safe — this stops automatically, or cancel and try again.</p>
+              <button type="button" onClick={onCancelLogin}>Cancel sign-in</button>
+            </>
           )}
           {!submitting && checkingSession && (
             <p className="field-hint" role="status">Checking for an existing sign-in…</p>
@@ -994,27 +1038,14 @@ async function readResponse(response: Response): Promise<AuthResponse> {
       retryAfterSeconds?: unknown;
     };
     const captchaRequired = detail.captchaRequired === true;
-    const retryAfter = typeof detail.retryAfterSeconds === 'number'
-      ? Math.max(1, Math.ceil(detail.retryAfterSeconds))
-      : undefined;
+    const retryAfter = retryAfterSeconds(response.headers, detail.retryAfterSeconds);
     if (detail.code === 'captcha_required' || detail.code === 'captcha_failed') {
       throw new LoginError('Please complete the verification below, then sign in again.', true);
     }
-    if (response.status === 429) {
-      throw new LoginError(
-        retryAfter
-          ? `Too many sign-in attempts. Please wait ${retryAfter} second${retryAfter === 1 ? '' : 's'} before trying again.`
-          : 'Too many sign-in attempts. Please wait before trying again.',
-        captchaRequired,
-      );
+    if (response.status === 429 || response.status === 401) {
+      throw new LoginError(loginErrorMessage(response.status, retryAfter), captchaRequired);
     }
-    if (response.status === 401) {
-      throw new LoginError(
-        'The business workspace, email, or password is not correct.',
-        captchaRequired,
-      );
-    }
-    throw new Error('Sign-in is temporarily unavailable. Please try again later.');
+    throw new Error(loginErrorMessage(response.status, retryAfter));
   }
   if (!isAuthResponse(body)) throw new Error('The sign-in service returned an invalid response.');
   return body;
