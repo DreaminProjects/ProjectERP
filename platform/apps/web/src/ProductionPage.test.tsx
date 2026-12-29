@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { ToastHost } from './ui-states';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductionPage } from './ProductionPage';
 
@@ -90,7 +91,7 @@ describe('manufacturing production workflow', () => {
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<ProductionPage accessToken="test-access-token" />);
+    render(<><ToastHost /><ProductionPage accessToken="test-access-token" /></>);
 
     await screen.findByRole('heading', { name: 'Manufacturing' });
     fireEvent.change(screen.getByLabelText('Finished product'), { target: { value: finishedProduct.id } });

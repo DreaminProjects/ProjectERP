@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { ToastHost } from './ui-states';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BusinessTransactionsPage } from './BusinessTransactionsPage';
 
@@ -57,7 +58,7 @@ describe('persisted business transactions', () => {
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<BusinessTransactionsPage accessToken="test-token" mode="purchase" title="Purchase receiving" />);
+    render(<><ToastHost /><BusinessTransactionsPage accessToken="test-token" mode="purchase" title="Purchase receiving" /></>);
 
     await screen.findByRole('button', { name: 'Save Purchase' });
     expect(screen.queryByText(/Select existing product to add stock/)).toBeNull();
@@ -131,7 +132,7 @@ describe('persisted business transactions', () => {
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<BusinessTransactionsPage accessToken="test-token" mode="purchase" title="Purchase receiving" />);
+    render(<><ToastHost /><BusinessTransactionsPage accessToken="test-token" mode="purchase" title="Purchase receiving" /></>);
 
     await screen.findByRole('button', { name: 'Save Purchase' });
     fireEvent.click(screen.getByRole('button', { name: 'Create new product' }));
@@ -210,7 +211,7 @@ describe('persisted business transactions', () => {
     });
 
     vi.stubGlobal('fetch', fetchMock);
-    render(<BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales receipts" />);
+    render(<><ToastHost /><BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales receipts" /></>);
 
     await screen.findByRole('button', { name: 'Save Sale' });
     fireEvent.click(screen.getByLabelText('Product'));
@@ -255,7 +256,7 @@ describe('persisted business transactions', () => {
       return response({}, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales receipts" />);
+    render(<><ToastHost /><BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales receipts" /></>);
     await screen.findByRole('button', { name: 'Save Sale' });
     fireEvent.change(screen.getByLabelText('Product'), { target: { value: product.id } });
     fireEvent.change(screen.getByLabelText('Unit'), { target: { value: 'box' } });
@@ -286,7 +287,7 @@ describe('persisted business transactions', () => {
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<BusinessTransactionsPage accessToken="test-token" mode="purchase" title="Purchase receiving" />);
+    render(<><ToastHost /><BusinessTransactionsPage accessToken="test-token" mode="purchase" title="Purchase receiving" /></>);
     await screen.findByRole('button', { name: 'Save Purchase' });
     const createSupplierButton = screen.getByRole('button', { name: 'New supplier' });
     expect(createSupplierButton).toHaveTextContent('New supplier');
@@ -337,7 +338,7 @@ describe('persisted business transactions', () => {
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales receipts" />);
+    render(<><ToastHost /><BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales receipts" /></>);
     await screen.findByRole('button', { name: 'Save Sale' });
     const createCustomerButton = screen.getByRole('button', { name: 'New customer' });
     expect(createCustomerButton).toHaveTextContent('New customer');
@@ -371,7 +372,7 @@ describe('persisted business transactions', () => {
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales" businessName="Daunne Furniture" />);
+    render(<><ToastHost /><BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales" businessName="Daunne Furniture" /></>);
     const link = await screen.findByRole('link', { name: /Open Payments/ });
     expect(link).toHaveAttribute('href', '/payments?tab=customer');
     expect(screen.queryByRole('heading', { name: 'Record customer collection' })).toBeNull();
@@ -390,7 +391,7 @@ describe('customers modal and udharo rules', () => {
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<BusinessTransactionsPage accessToken="test-token" mode="customer" title="Customers" />);
+    render(<><ToastHost /><BusinessTransactionsPage accessToken="test-token" mode="customer" title="Customers" /></>);
     const add = await screen.findByRole('button', { name: /Add Customer/ });
     expect(screen.queryByPlaceholderText('e.g. Ram Sharma')).toBeNull();
     fireEvent.click(add);
@@ -416,7 +417,7 @@ describe('customers modal and udharo rules', () => {
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<BusinessTransactionsPage accessToken="test-token" mode="supplier" title="Suppliers" />);
+    render(<><ToastHost /><BusinessTransactionsPage accessToken="test-token" mode="supplier" title="Suppliers" /></>);
     expect(await screen.findByText('Total Suppliers')).toBeInTheDocument();
     expect(screen.getByText('NPR 440,000.00')).toBeInTheDocument();
     expect(screen.getByText('NPR 390,000.00')).toBeInTheDocument();
@@ -445,7 +446,7 @@ describe('customers modal and udharo rules', () => {
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales" />);
+    render(<><ToastHost /><BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales" /></>);
     await screen.findByRole('button', { name: 'Save Sale' });
     fireEvent.change(screen.getByLabelText('Product'), { target: { value: product.id } });
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '1' } });

@@ -142,7 +142,7 @@ describe('industry dashboard review', () => {
     const navigation = screen.getByRole('navigation', { name: 'Main navigation' });
     // Krishna-approved ranking 2026-12-27, exact order.
     const navLabels = within(navigation).getAllByRole('button').map((b) => b.textContent?.trim()).filter(Boolean);
-    expect(navLabels).toEqual(['Dashboard','CRM Pipeline','Sales','Customers','Inventory','Purchases','Suppliers','Custom Orders','Orders & Quotes','Returns','Payments','Accounting','Reports','Employees','Designations & Departments','Attendance','Leave Management','Holidays','Shift & Schedule','Payroll','Salary Structure','Reimbursements','Messages','WhatsApp','SMS','Announcements','Business / HR Settings']);
+    expect(navLabels).toEqual(['Dashboard','CRM Pipeline','Sales','Customers','Inventory','Purchases','Suppliers','Custom Orders','Orders & Quotes','Returns','Payments','Accounting','Employees','Designations & Departments','Attendance','Leave Management','Holidays','Shift & Schedule','Payroll','Salary Structure','Reimbursements','Messages','WhatsApp','SMS','Announcements','Business / HR Settings']);
     expect(screen.queryByRole('button', { name: /IRD sync/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Secure workspace')).not.toBeInTheDocument();
     // Profile/logout live in the top-right avatar menu, not the sidebar.
@@ -174,8 +174,9 @@ describe('industry dashboard review', () => {
     expect(within(navigation).queryByText('MANAGE')).not.toBeInTheDocument();
     window.location.hash = '#/settings'; fireEvent(window, new HashChangeEvent('hashchange'));
     expect((await screen.findAllByRole('heading', { name: 'Workspace settings' })).length).toBeGreaterThan(0);
+    // Reports removed from workspace 2026-12-29: old links land on dashboard.
     window.location.hash = '#/reports'; fireEvent(window, new HashChangeEvent('hashchange'));
-    expect(await screen.findByRole('heading', { name: 'Reports & Analytics' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Reports & Analytics' })).not.toBeInTheDocument();
     window.location.hash = '#/review'; fireEvent(window, new HashChangeEvent('hashchange'));
     expect(await screen.findByRole('heading', { name: 'Which features should we build?' })).toBeInTheDocument();
   });

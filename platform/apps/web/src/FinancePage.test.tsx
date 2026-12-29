@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { ToastHost } from './ui-states';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FinancePage } from './FinancePage';
 
@@ -38,7 +39,7 @@ describe('database-backed finance pages', () => {
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<FinancePage accessToken="token" page="accounting" />);
+    render(<><ToastHost /><FinancePage accessToken="token" page="accounting" /></>);
 
     await screen.findByText('No cashbook entries have been recorded.');
     fireEvent.change(screen.getByLabelText('Direction'), { target: { value: 'out' } });
@@ -65,7 +66,7 @@ describe('database-backed finance pages', () => {
       supplier_credit_npr: '200.00',
     } }));
     vi.stubGlobal('fetch', fetchMock);
-    render(<FinancePage accessToken="token" page="reports" />);
+    render(<><ToastHost /><FinancePage accessToken="token" page="reports" /></>);
 
     expect(await screen.findByRole('heading', { name: 'Current operational summary' })).toBeInTheDocument();
     expect(screen.getByText('3')).toBeInTheDocument();

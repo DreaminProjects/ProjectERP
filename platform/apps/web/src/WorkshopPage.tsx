@@ -3,7 +3,7 @@ import { AlertTriangle, Boxes, CheckCircle2, ClipboardList, Eye, Hammer, Package
 import { PartySelectorWithCreate, type InlineNewParty, type PartyOption } from './PartySelectorWithCreate';
 import { CustomSelect, DateField } from './controls';
 import { apiRequest, errorMessage, errorMessageFromBody } from './api-client';
-import { EmptyState, ErrorState } from './ui-states';
+import { EmptyState, ErrorState, showToast } from './ui-states';
 
 const ITEM_CATEGORIES = [
   { value: 'wardrobe', label: 'Wardrobe / Cupboard' },
@@ -159,8 +159,7 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
   const [updatingOrder, setUpdatingOrder] = useState(false);
   const [error, setError] = useState('');
   const [forecastError, setForecastError] = useState('');
-  const [message, setMessage] = useState('');
-  const [predictionBasisText, setPredictionBasisText] = useState('');
+    const [predictionBasisText, setPredictionBasisText] = useState('');
 
   async function load(): Promise<void> {
     setError('');
@@ -267,7 +266,7 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
           : `Predicted ${predicted.length} material line(s) from dimensions and selected material types (+${wastagePercent}% allowance). ${costText}`,
       );
     } catch (err) {
-      setError(errorMessage(err, 'Material prediction failed.'));
+      showToast('error', errorMessage(err, 'Material prediction failed.'));
     } finally {
       setPredicting(false);
     }
@@ -277,7 +276,7 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
     event.preventDefault();
     setSubmitting(true);
     setError('');
-    setMessage('');
+    
     try {
       const payload: Record<string, unknown> = {
         title: orderTitle,
@@ -319,7 +318,7 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
       });
       const result = await readResponse(response);
       if (!response.ok) throw new Error(readError(result, 'Custom order could not be saved.'));
-      setMessage('Custom workshop order and required materials saved.');
+      showToast('success', 'Custom workshop order and required materials saved.');
       setOrderTitle('');
       setItemCategory('');
       setQuantity('1');
@@ -338,7 +337,7 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
       setInlineCustomer(null);
       await load();
     } catch (err) {
-      setError(errorMessage(err, 'Custom order could not be saved.'));
+      showToast('error', errorMessage(err, 'Custom order could not be saved.'));
     } finally {
       setSubmitting(false);
     }
@@ -359,7 +358,7 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
   async function updateOrderStatus(orderId: string, status: string): Promise<void> {
     setUpdatingOrder(true);
     setError('');
-    setMessage('');
+    
     try {
       const response = await apiRequest(`/api/v1/inventory/custom-orders/${orderId}`, accessToken, {
         method: 'PATCH',
@@ -368,10 +367,10 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
       const result = await readResponse(response);
       if (!response.ok) throw new Error(readError(result, 'Could not update order status.'));
       setSelectedOrder(result.order as CustomOrderDetail);
-      setMessage(`Order status updated to ${status.replace('_', ' ')}.`);
+      showToast('success', `Order status updated to ${status.replace('_', ' ')}.`);
       await load();
     } catch (err) {
-      setError(errorMessage(err, 'Could not update order status.'));
+      showToast('error', errorMessage(err, 'Could not update order status.'));
     } finally {
       setUpdatingOrder(false);
     }
@@ -457,7 +456,6 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
       </header>
 
       {error && <ErrorState title="This needs attention" description={error} onRetry={() => void load()} />}
-      {message && <div className="live-form-message success" role="status">{message}</div>}
 
       <div className="workshop-summary-grid" aria-label="Workshop summary">
         <article className="workshop-summary-card">
@@ -487,7 +485,7 @@ export function WorkshopPage({ accessToken, title }: { accessToken: string; titl
             setCustomers((current) => [...current, created].sort((a, b) => a.name.localeCompare(b.name)));
             setPartyId(created.id);
             setInlineCustomer(null);
-            setMessage(`Customer ${created.name} created and selected.`);
+            showToast('success', `Customer ${created.name} created and selected.`);
           }}
           onInlineDraftChange={setInlineCustomer}
         />

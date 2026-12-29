@@ -34,3 +34,25 @@ test('HR write requires permission', async () => {
   const controller = new HrController({ async query() { return { rows: [] }; } });
   await assert.rejects(() => controller.create('departments', { name: 'Sales' }, tenantId, userId, JSON.stringify(['people:read'])));
 });
+
+test('manual attendance blank hours derives from check-in/out, never NPR error', async () => {
+  let inserted;
+  const controller = new HrController({ async query(sql, params) { inserted = params; return { rows: [{ hours_worked: params[5] }], rowCount: 1 }; } });
+  const result = await controller.create('attendance-manual',
+    { personId: employeeId, date: '2026-12-30', status: 'present', hoursWorked: '', checkIn: '08:00', checkOut: '17:00' },
+    tenantId, userId, permissions);
+  assert.equal(result.record.hours_worked, '9');
+  assert.equal(inserted[5], '9');
+});
+
+test('manual attendance blank hours without times defaults to 8; invalid hours plain message', async () => {
+  const controller = new HrController({ async query(sql, params) { return { rows: [{ hours_worked: params[5] }], rowCount: 1 }; } });
+  const result = await controller.create('attendance-manual',
+    { personId: employeeId, date: '2026-12-30', status: 'present', hoursWorked: '' }, tenantId, userId, permissions);
+  assert.equal(result.record.hours_worked, '8');
+  await assert.rejects(
+    () => controller.create('attendance-manual',
+      { personId: employeeId, date: '2026-12-30', status: 'present', hoursWorked: '30' }, tenantId, userId, permissions),
+    /Enter hours between 0 and 24\./,
+  );
+});

@@ -58,4 +58,21 @@ describe('toast system + form guard', () => {
     act(() => showToast('success', 'Trial request submitted.'));
     expect(await screen.findByRole('status')).toHaveTextContent('submitted');
   });
+
+  it('warning/info variants, dedupe and max three stacked', async () => {
+    const { ToastHost, showToast } = await import('./ui-states');
+    const { container } = render(<ToastHost />);
+    act(() => { showToast('warning', 'Fix highlighted fields.'); showToast('warning', 'Fix highlighted fields.'); });
+    act(() => { showToast('info', 'Note one.'); showToast('success', 'Saved.'); showToast('error', 'Failed.'); });
+    const toasts = container.querySelectorAll('.toast');
+    expect(toasts.length).toBe(3);
+    expect(container.querySelector('.toast-error')).toBeTruthy();
+    expect(screen.queryAllByText('Fix highlighted fields.').length).toBeLessThanOrEqual(1);
+  });
+
+  it('ErrorState is a compact banner, not a full-screen block', () => {
+    const { container } = render(<ErrorState description="Could not load." onRetry={() => {}} />);
+    expect(container.querySelector('.ui-error-banner')).toBeTruthy();
+    expect(container.querySelector('.ui-error-state')).toBeNull();
+  });
 });

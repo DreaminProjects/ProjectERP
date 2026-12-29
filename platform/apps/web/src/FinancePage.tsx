@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CustomSelect, DateField, todayIso } from './controls';
 import { apiFetch, errorMessage, errorMessageFromBody } from './api-client';
-import { EmptyState, ErrorState } from './ui-states';
+import { EmptyState, ErrorState, showToast } from './ui-states';
 
 type Page = 'accounting' | 'reports';
 type CashEntry = {
@@ -26,8 +26,7 @@ export function FinancePage({ accessToken, page }: { accessToken: string; page: 
   const [entries, setEntries] = useState<CashEntry[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
-  const [saving, setSaving] = useState(false);
+    const [saving, setSaving] = useState(false);
 
   async function load(): Promise<void> {
     setError('');
@@ -58,7 +57,7 @@ export function FinancePage({ accessToken, page }: { accessToken: string; page: 
     const form = new FormData(formElement);
     setSaving(true);
     setError('');
-    setMessage('');
+    
     try {
       const response = await apiFetch('/api/v1/inventory/cashbook', {
         method: 'POST',
@@ -75,10 +74,10 @@ export function FinancePage({ accessToken, page }: { accessToken: string; page: 
       const result: unknown = await response.json();
       if (!response.ok) throw new Error(readError(result));
       formElement.reset();
-      setMessage('Cashbook entry saved.');
+      showToast('success', 'Cashbook entry saved.');
       await load();
     } catch (saveError) {
-      setError(errorMessage(saveError, 'Cashbook entry could not be saved.'));
+      showToast('error', errorMessage(saveError, 'Cashbook entry could not be saved.'));
     } finally {
       setSaving(false);
     }
@@ -90,7 +89,6 @@ export function FinancePage({ accessToken, page }: { accessToken: string; page: 
       <p>{page === 'reports' ? 'Totals from saved stock and transactions.' : 'Payments, settlements, payroll and manual entries.'}</p>
     </div></header>
     {error && <ErrorState title="This needs attention" description={error} onRetry={() => void load()} />}
-    {message && <div role="status" className="live-form-message success">{message}</div>}
     {page === 'reports' && summary && <section className="preview-table-panel panel"><h2>Current operational summary</h2>
       <div className="reports-stat-grid">
         <div className="reports-stat"><small>Products with stock</small><strong>{Number(summary.stocked_products || 0).toLocaleString('en-NP')}</strong></div>

@@ -3,7 +3,7 @@ import { Eye, Plus, RotateCw, Trash2, Wrench, X } from 'lucide-react';
 import { PartySelectorWithCreate, type InlineNewParty, type PartyOption } from './PartySelectorWithCreate';
 import { CustomSelect, DateField } from './controls';
 import { apiRequest, errorMessage, errorMessageFromBody } from './api-client';
-import { EmptyState, ErrorState } from './ui-states';
+import { EmptyState, ErrorState, showToast } from './ui-states';
 
 const REPAIR_TYPE_OPTIONS = [
   { value: 'customer_repair', label: 'Customer repair' },
@@ -138,8 +138,7 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
-
+  
   async function load(): Promise<void> {
     setError('');
     try {
@@ -200,7 +199,7 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
     event.preventDefault();
     setSubmitting(true);
     setError('');
-    setMessage('');
+    
     try {
       const payload: Record<string, unknown> = {
         productId: repairProductId || undefined,
@@ -232,7 +231,7 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
       });
       const result = (await response.json()) as Record<string, unknown>;
       if (!response.ok) throw new Error(readError(result, 'Repair job could not be saved.'));
-      setMessage('Repair job recorded.');
+      showToast('success', 'Repair job recorded.');
       setItemName('');
       setRepairProductId('');
       setIssueDescription('');
@@ -245,7 +244,7 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
       setInlineCustomer(null);
       await load();
     } catch (err) {
-      setError(errorMessage(err, 'Repair job could not be saved.'));
+      showToast('error', errorMessage(err, 'Repair job could not be saved.'));
     } finally {
       setSubmitting(false);
     }
@@ -266,7 +265,7 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
   async function updateRepairStatus(repairId: string, status: string): Promise<void> {
     setSubmitting(true);
     setError('');
-    setMessage('');
+    
     try {
       const response = await apiRequest(`/api/v1/inventory/repairs/${repairId}`, accessToken, {
         method: 'PATCH',
@@ -275,10 +274,10 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
       const result = (await response.json()) as Record<string, unknown>;
       if (!response.ok) throw new Error(readError(result, 'Could not update repair status.'));
       setSelectedRepair(result.repair as RepairDetail);
-      setMessage(`Repair status updated to ${status.replace('_', ' ')}.`);
+      showToast('success', `Repair status updated to ${status.replace('_', ' ')}.`);
       await load();
     } catch (err) {
-      setError(errorMessage(err, 'Could not update repair status.'));
+      showToast('error', errorMessage(err, 'Could not update repair status.'));
     } finally {
       setSubmitting(false);
     }
@@ -288,7 +287,7 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
     event.preventDefault();
     setSubmitting(true);
     setError('');
-    setMessage('');
+    
     try {
       const response = await apiRequest('/api/v1/inventory/adjustments', accessToken, {
         method: 'POST',
@@ -308,14 +307,14 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
       });
       const result = (await response.json()) as Record<string, unknown>;
       if (!response.ok) throw new Error(readError(result, 'Stock adjustment could not be recorded.'));
-      setMessage('Stock adjustment / return recorded.');
+      showToast('success', 'Stock adjustment / return recorded.');
       setAdjQuantity('');
       setAdjCreditNpr('0');
       setAdjReference('');
       setAdjNotes('');
       await load();
     } catch (err) {
-      setError(errorMessage(err, 'Stock adjustment could not be recorded.'));
+      showToast('error', errorMessage(err, 'Stock adjustment could not be recorded.'));
     } finally {
       setSubmitting(false);
     }
@@ -376,7 +375,6 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
       </header>
 
       {error && <ErrorState title="This needs attention" description={error} onRetry={() => void load()} />}
-      {message && <div className="live-form-message success" role="status">{message}</div>}
 
       {activeTab === 'repairs' ? (
         <>
@@ -401,7 +399,7 @@ export function RepairsAdjustmentsPage({ accessToken, title }: { accessToken: st
                 setParties((current) => [...current, created].sort((a, b) => a.name.localeCompare(b.name)));
                 setPartyId(created.id);
                 setInlineCustomer(null);
-                setMessage(`Customer ${created.name} created and selected.`);
+                showToast('success', `Customer ${created.name} created and selected.`);
               }}
               onInlineDraftChange={setInlineCustomer}
             />

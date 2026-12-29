@@ -110,7 +110,6 @@ const navigationGroups: {
   { label: 'FINANCE', items: [
     { id: 'payroll', label: 'Payments', icon: Wallet, tone: 'rose' },
     { id: 'accounting', label: 'Accounting', icon: NotebookText, tone: 'olive' },
-    { id: 'reports', label: 'Reports', icon: ClipboardList, tone: 'green' },
   ] },
   { label: 'PEOPLE / HRMS', items: [
     { id: 'employees', label: 'Employees', icon: Users, tone: 'lime' },
@@ -189,7 +188,12 @@ export function App() {
       if (legacyPage && normalizePath(window.location.pathname) !== '/activate') {
         window.history.replaceState(null, '', pathForPage(legacyPage));
       }
-      const pathname = normalizePath(window.location.pathname);
+      let pathname = normalizePath(window.location.pathname);
+      // Reports was removed from the workspace (2026-12-29): old links land on the dashboard.
+      if (pathname === '/reports') {
+        window.history.replaceState(null, '', pathForPage('overview'));
+        pathname = pathForPage('overview');
+      }
       setRoutePath(pathname);
       const page = resolvePageForPath(pathname, user?.role);
       if (page) setActivePage(page);

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, CalendarDays, Hammer, RefreshCw } from 'lucide-react';
 import { apiFetch, errorMessage } from './api-client';
-import { ErrorState } from './ui-states';
+import { ErrorState, showToast } from './ui-states';
 
 interface CustomOrder {
   id: string;
@@ -76,7 +76,7 @@ export function FurnitureKanbanBoard({ accessToken }: { accessToken: string }) {
         current.map((order) => (order.id === orderId ? { ...order, status: nextStatus } : order)),
       );
     } catch (err) {
-      setError(errorMessage(err, 'Could not update order stage.'));
+      showToast('error', errorMessage(err, 'Could not update order stage.'));
     } finally {
       setUpdatingId(null);
     }

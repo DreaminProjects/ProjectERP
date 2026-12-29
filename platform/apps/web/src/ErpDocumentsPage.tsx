@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { CustomSelect, DateField } from './controls';
 import { apiFetch, errorMessage, errorMessageFromBody } from './api-client';
-import { EmptyState, ErrorState, FieldError } from './ui-states';
+import { EmptyState, ErrorState, FieldError, showToast } from './ui-states';
 import { firstInvalidFieldId, hasMoneyFormErrors, validateMoneyForm, validateQuantity, type MoneyFormErrors } from './validation';
 
 type DocTab =
@@ -152,8 +152,7 @@ export function ErpDocumentsPage({
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
-  const [composerOpen, setComposerOpen] = useState(false);
+    const [composerOpen, setComposerOpen] = useState(false);
   const [selectedDoc, setSelectedDoc] = useState<ErpDocument | null>(null);
 
   // Document form state
@@ -284,7 +283,7 @@ export function ErpDocumentsPage({
     }
     setSaving(true);
     setError('');
-    setMessage('');
+    
     const docType: ErpDocType = activeTab === 'returns' ? returnKind : activeTab;
 
     try {
@@ -306,7 +305,7 @@ export function ErpDocumentsPage({
       });
       const result = (await response.json()) as { document?: ErpDocument; message?: string };
       if (!response.ok) throw new Error(errorMessageFromBody(result, 'Could not save document.'));
-      setMessage(`Saved ${result.document?.doc_number ?? 'document'}.`);
+      showToast('success', `Saved ${result.document?.doc_number ?? 'document'}.`);
       setComposerOpen(false);
       setLines([emptyDraftLine()]);
       setExternalRef('');
@@ -314,7 +313,7 @@ export function ErpDocumentsPage({
       setDiscountNpr('0');
       await loadData();
     } catch (err) {
-      setError(errorMessage(err, 'Could not save document.'));
+      showToast('error', errorMessage(err, 'Could not save document.'));
     } finally {
       setSaving(false);
     }
@@ -322,7 +321,7 @@ export function ErpDocumentsPage({
 
   async function handleConvert(doc: ErpDocument): Promise<void> {
     setError('');
-    setMessage('');
+    
     try {
       const response = await apiFetch(`/api/v1/inventory/documents/${doc.id}/convert`, {
         method: 'POST',
@@ -331,12 +330,12 @@ export function ErpDocumentsPage({
       const result = (await response.json()) as { document?: ErpDocument; message?: string };
       if (!response.ok) throw new Error(errorMessageFromBody(result, 'Conversion failed.'));
       const next = result.document;
-      setMessage(`Converted ${doc.doc_number} → ${next?.doc_number ?? 'new document'}.`);
+      showToast('success', `Converted ${doc.doc_number} → ${next?.doc_number ?? 'new document'}.`);
       if (next?.doc_type === 'sales_order') setActiveTab('sales_order');
       if (next?.doc_type === 'delivery_challan') setActiveTab('delivery_challan');
       await loadData();
     } catch (err) {
-      setError(errorMessage(err, 'Conversion failed.'));
+      showToast('error', errorMessage(err, 'Conversion failed.'));
     }
   }
 
@@ -357,7 +356,7 @@ export function ErpDocumentsPage({
     event.preventDefault();
     const product = products.find((p) => p.id === transferProductId);
     if (!product) {
-      setError('Select a product to transfer.');
+      showToast('warning', 'Select a product to transfer.');
       return;
     }
     const qtyError = validateQuantity(transferQty);
@@ -369,7 +368,7 @@ export function ErpDocumentsPage({
     if (saving) return; // busy guard
     setSaving(true);
     setError('');
-    setMessage('');
+    
     try {
       const response = await apiFetch('/api/v1/inventory/transfers', {
         method: 'POST',
@@ -391,12 +390,12 @@ export function ErpDocumentsPage({
       });
       const result = (await response.json()) as { transfer?: WarehouseTransfer; message?: string };
       if (!response.ok) throw new Error(errorMessageFromBody(result, 'Transfer failed.'));
-      setMessage(`Transferred via ${result.transfer?.transfer_number ?? 'challan'}.`);
+      showToast('success', `Transferred via ${result.transfer?.transfer_number ?? 'challan'}.`);
       setTransferNotes('');
       setTransferQty('1');
       await loadData();
     } catch (err) {
-      setError(errorMessage(err, 'Transfer failed.'));
+      showToast('error', errorMessage(err, 'Transfer failed.'));
     } finally {
       setSaving(false);
     }
@@ -466,7 +465,6 @@ export function ErpDocumentsPage({
       </div>
 
       {error && <ErrorState title="This needs attention" description={error} onRetry={() => void loadData()} retrying={loading} />}
-      {message && <div className="live-form-message success" role="status">{message}</div>}
 
       {activeTab === 'transfers' ? (
         <div className="erp-transfer-layout">

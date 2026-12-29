@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { ToastHost } from './ui-states';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PeoplePage } from './PeoplePage';
 import { todayIso, addDaysIso, formatDateLabel } from './controls';
@@ -33,7 +34,7 @@ describe('people operations', () => {
       }
       return response({}, 200);
     }));
-    render(<PeoplePage accessToken="test-token" mode="employees" />);
+    render(<><ToastHost /><PeoplePage accessToken="test-token" mode="employees" /></>);
     expect(screen.queryByRole('dialog', { name: 'Add employee' })).not.toBeInTheDocument();
     expect(await screen.findByRole('region', { name: 'Employees list' })).toHaveTextContent('Anil Shrestha');
     expect(screen.getByRole('region', { name: 'Employees list' })).toHaveTextContent('9800000000');
@@ -98,7 +99,7 @@ describe('people operations', () => {
       return response({}, 200);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<PeoplePage accessToken="test-token" mode="payroll" />);
+    render(<><ToastHost /><PeoplePage accessToken="test-token" mode="payroll" /></>);
 
     expect(await screen.findByRole('heading', { name: 'Payments due' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /save payee/i })).toBeNull();
