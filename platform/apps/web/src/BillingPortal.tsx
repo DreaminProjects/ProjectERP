@@ -346,6 +346,7 @@ export function AdminPortal() {
     trials: TrialRequest[];
     clients: Client[];
     payments: Payment[];
+    emailStatus?: { configured: boolean; from: string | null; appUrl: string };
   }>();
   const [activationUrl, setActivationUrl] = useState('');
   const [forgotOpen, setForgotOpen] = useState(false);
@@ -375,9 +376,10 @@ export function AdminPortal() {
       adminGet<TrialRequest[]>(accessToken, 'trial-requests'),
       adminGet<Client[]>(accessToken, 'clients'),
       adminGet<Payment[]>(accessToken, 'payments'),
+      adminGet<{ configured: boolean; from: string | null; appUrl: string }>(accessToken, 'email-status').catch(() => undefined),
     ])
-      .then(([dashboard, plans, trials, clients, payments]) => {
-        if (active) setData({ dashboard, plans, trials, clients, payments });
+      .then(([dashboard, plans, trials, clients, payments, emailStatus]) => {
+        if (active) setData({ dashboard, plans, trials, clients, payments, emailStatus });
       })
       .catch((cause: unknown) => {
         if (active) setError(errorMessage(cause));
@@ -476,30 +478,33 @@ export function AdminPortal() {
 
   async function refreshData(): Promise<void> {
     setError('');
-    const [dashboard, plans, trials, clients, payments] = await Promise.all([
+    const [dashboard, plans, trials, clients, payments, emailStatus] = await Promise.all([
       adminGet<AdminDashboard>(accessToken, 'dashboard'),
       adminGet<Plan[]>(accessToken, 'plans'),
       adminGet<TrialRequest[]>(accessToken, 'trial-requests'),
       adminGet<Client[]>(accessToken, 'clients'),
       adminGet<Payment[]>(accessToken, 'payments'),
+      adminGet<{ configured: boolean; from: string | null; appUrl: string }>(accessToken, 'email-status').catch(() => undefined),
     ]);
-    setData({ dashboard, plans, trials, clients, payments });
+    setData({ dashboard, plans, trials, clients, payments, emailStatus });
   }
 
   async function decideTrial(id: string, approve: boolean): Promise<void> {
     setError('');
     try {
       if (approve) {
-        const result = await adminPost<{ activationPath: string; tenantSlug: string }>(accessToken, `trial-requests/${id}/approve`);
+        const result = await adminPost<{ activationPath: string; tenantSlug: string; deliveryStatus?: string }>(accessToken, `trial-requests/${id}/approve`);
         if (!result || typeof result.activationPath !== 'string' || typeof result.tenantSlug !== 'string') {
           throw new Error('The approval response did not include an owner activation link and workspace slug.');
         }
         setActivationUrl(new URL(result.activationPath, window.location.origin).toString());
         setActivationSlug(result.tenantSlug);
+        setNotice(result.deliveryStatus === 'sent' ? 'Activation email sent to the owner.' : 'Activation email was not sent — share the secure link below.');
       } else {
         const reason = window.prompt('Reason for rejecting this trial request:')?.trim() ?? '';
         if (reason.length < 2) return;
-        await adminPost(accessToken, `trial-requests/${id}/reject`, { reason });
+        const rejected = await adminPost<{ deliveryStatus?: string }>(accessToken, `trial-requests/${id}/reject`, { reason });
+        setNotice(rejected?.deliveryStatus === 'sent' ? 'Rejection email sent to the owner.' : 'Trial rejected. Email was not sent — check email setup.');
       }
       await refreshData();
       showToast('success', approve ? 'Trial approved — activation link created.' : 'Trial request rejected.');
@@ -544,23 +549,33 @@ export function AdminPortal() {
 
   async function issueOwnerInvite(tenantId: string): Promise<void> {
     try {
-      const result = await adminPost<{ activationPath: string; tenantSlug: string }>(
+      const result = await adminPost<{ activationPath: string; tenantSlug: string; deliveryStatus?: string }>(
         accessToken,
         `clients/${tenantId}/owner-invite`,
       );
       if (!result) throw new Error('The server did not return an activation link.');
       setActivationUrl(new URL(result.activationPath, window.location.origin).toString());
       setActivationSlug(result.tenantSlug);
+      setNotice(result.deliveryStatus === 'sent' ? 'Activation email sent to the owner.' : 'Activation email was not sent — share the secure link below.');
     } catch (cause) {
       setError(errorMessage(cause));
     }
+  }
+
+  async function sendEmailTest(): Promise<void> {
+    try {
+      const result = await adminPost<{ status: string; to: string; error?: string }>(accessToken, 'email-test');
+      if (result?.status === 'sent') showToast('success', `Test email sent to ${result.to}. Check inbox and spam.`);
+      else showToast('error', result?.status === 'not_configured' ? 'Email is not configured. Add RESEND_API_KEY and EMAIL_FROM in Render.' : `Email failed: ${result?.error ?? 'unknown error'}`);
+    } catch (cause) { showToast('error', errorMessage(cause)); }
   }
 
   async function decidePayment(paymentId: string, verify: boolean): Promise<void> {
     const note = window.prompt(verify ? 'Optional verification note:' : 'Reason for rejecting this payment:')?.trim() ?? '';
     if (!verify && note.length < 2) return;
     try {
-      await adminPost(accessToken, `payments/${paymentId}/${verify ? 'verify' : 'reject'}`, { note });
+      const result = await adminPost<{ deliveryStatus?: string }>(accessToken, `payments/${paymentId}/${verify ? 'verify' : 'reject'}`, { note });
+      if (verify) showToast(result?.deliveryStatus === 'sent' ? 'success' : 'error', result?.deliveryStatus === 'sent' ? 'Payment verified and owner emailed.' : 'Payment verified, but email was not sent. Check email setup.');
       await refreshData();
     } catch (cause) {
       setError(errorMessage(cause));
@@ -639,7 +654,7 @@ export function AdminPortal() {
         <button className="portal-secondary" type="button" onClick={() => void logout()}><LogOut size={15} /> Sign out</button>
       </header>
       {error && <p className="portal-error admin-error" role="alert">{error}</p>}
-      {activationUrl && <section className="admin-alert"><strong>Owner activation link created</strong><p>Workspace slug: <b>{activationSlug}</b>. Email delivery is not configured. Share this one-time link securely; it expires in 48 hours.</p><a href={activationUrl}>{activationUrl}</a><button type="button" onClick={() => setActivationUrl('')}>Dismiss</button></section>}
+      {activationUrl && <section className="admin-alert"><strong>Owner activation link created</strong><p>Workspace slug: <b>{activationSlug}</b>. {notice || 'Share this one-time link securely if email did not arrive.'} It expires in 48 hours.</p><a href={activationUrl}>{activationUrl}</a><button type="button" onClick={() => setActivationUrl('')}>Dismiss</button></section>}
       {busy && !data ? <p className="portal-loading">Loading administrator data…</p> : data && <>
         <section className="admin-metrics" aria-label="Platform summary">
           {[
@@ -656,6 +671,9 @@ export function AdminPortal() {
               <strong>{value}</strong>
             </article>
           ))}
+        </section>
+        <section className="admin-section">
+          <div className="admin-section-head"><div><h2>Email delivery</h2><p>{data.emailStatus?.configured ? `Resend configured · From ${data.emailStatus.from}` : 'Not configured — add RESEND_API_KEY and EMAIL_FROM in Render, then redeploy.'}</p></div><button type="button" onClick={() => void sendEmailTest()}>Send test email</button></div>
         </section>
         <section className="admin-section">
           <div className="admin-section-head"><div><h2>Trial requests</h2><p>Approve a business to start its 15-day free trial.</p></div></div>

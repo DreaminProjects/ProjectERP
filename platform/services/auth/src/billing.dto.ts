@@ -168,3 +168,10 @@ export class AdminResetPasswordDto {
   })
   password!: string;
 }
+
+
+export class OwnerForgotPasswordDto {
+  @IsString() @MinLength(3) @MaxLength(64) tenantSlug!: string;
+  @IsEmail({}, { message: 'Enter a valid email address, e.g. owner@business.com.' }) @MaxLength(254) email!: string;
+}
+export class OwnerResetPasswordDto extends AdminResetPasswordDto {}

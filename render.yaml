@@ -57,3 +57,10 @@ services:
         sync: false
       - key: MISTRAL_API_KEY
         sync: false
+      # --- Email via Resend (docs/EMAIL-RESEND.md) ---
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: APP_URL
+        value: https://projecterp-web.vercel.app

@@ -17,6 +17,7 @@ import {
   type DiscountType,
 } from './billing';
 import { DatabaseService } from './database.service';
+import { EmailService, type EmailDelivery } from './email';
 import { TokenService } from './token.service';
 
 const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
@@ -59,6 +60,7 @@ export class BillingService {
   constructor(
     private readonly database: DatabaseService,
     private readonly tokens: TokenService,
+    private readonly email: EmailService,
   ) {}
 
   async listPlans(): Promise<unknown[]> {
@@ -168,14 +170,10 @@ export class BillingService {
 
 
   // Generic response always: never reveal whether the email is an admin.
-  // A reset email is sent only when RESEND_API_KEY + EMAIL_FROM are set;
-  // otherwise recovery is the local reset script (docs/DEPLOY.md).
   async requestAdminPasswordReset(email: string): Promise<void> {
-    const apiKey = process.env.RESEND_API_KEY;
-    const from = process.env.EMAIL_FROM;
-    if (!apiKey || !from) return;
-    const result = await this.database.pool.query<{ id: string; email: string }>(
-      `SELECT id, email FROM platform_admins WHERE email = $1 AND status = 'active'`,
+    if (!this.email.status().configured) return;
+    const result = await this.database.pool.query<{ id: string; email: string; display_name: string }>(
+      `SELECT id, email, display_name FROM platform_admins WHERE email = $1 AND status = 'active'`,
       [email.trim().toLowerCase()],
     );
     const admin = result.rows[0];
@@ -186,18 +184,76 @@ export class BillingService {
        VALUES ($1, $2, $3, $4)`,
       [randomUUID(), admin.id, hashToken(token), new Date(Date.now() + 60 * 60 * 1000)],
     );
-    const appUrl = (process.env.APP_URL ?? 'https://projecterp-web.vercel.app').replace(/\/$/, '');
-    const link = `${appUrl}/admin?reset=${token}`;
-    await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        from,
-        to: [admin.email],
-        subject: 'Reset your Softvisory platform administrator password',
-        text: `Use this link within 1 hour to set a new administrator password:\n${link}\n\nIf you did not request this, ignore this email.`,
-      }),
-    }).catch(() => undefined);
+    await this.email.send({
+      to: admin.email,
+      subject: 'Reset your Softvisory platform administrator password',
+      heading: 'Reset your administrator password',
+      paragraphs: [`Namaste ${admin.display_name},`, 'Use this secure link within 1 hour to set a new platform administrator password.', 'If you did not request this, ignore this email. Your password will not change.'],
+      actionLabel: 'Set a new password',
+      actionUrl: `${this.email.appUrl()}/admin?reset=${token}`,
+    });
+  }
+
+  emailStatus() { return this.email.status(); }
+
+  async sendAdminEmailTest(adminId: string): Promise<EmailDelivery & { to: string }> {
+    const result = await this.database.pool.query<{ email: string; display_name: string }>(
+      'SELECT email, display_name FROM platform_admins WHERE id = $1 AND status = $2', [adminId, 'active']);
+    const admin = result.rows[0];
+    if (!admin) throw new NotFoundException('Platform administrator not found.');
+    const delivery = await this.email.send({
+      to: admin.email,
+      subject: 'Softvisory email is working',
+      heading: 'Email delivery test successful',
+      paragraphs: [`Namaste ${admin.display_name},`, 'Resend email delivery is configured for Softvisory. Trial approvals, password resets, welcome messages and payment confirmations can now be emailed.'],
+      actionLabel: 'Open platform admin',
+      actionUrl: `${this.email.appUrl()}/admin`,
+    });
+    return { ...delivery, to: admin.email };
+  }
+
+  // Owner/user reset is workspace-scoped and always generic to the caller.
+  async requestOwnerPasswordReset(tenantSlug: string, email: string): Promise<void> {
+    if (!this.email.status().configured) return;
+    const result = await this.database.pool.query<{ id: string; tenant_id: string; email: string; display_name: string; company_name: string }>(
+      `SELECT u.id, u.tenant_id, u.email, u.display_name, t.name AS company_name
+       FROM users u JOIN tenants t ON t.id = u.tenant_id
+       WHERE t.slug = $1 AND u.email = $2 AND u.status = 'active' AND u.email_verified_at IS NOT NULL`,
+      [tenantSlug.trim().toLowerCase(), email.trim().toLowerCase()],
+    );
+    const user = result.rows[0];
+    if (!user) return;
+    const token = randomBytes(32).toString('base64url');
+    await this.database.pool.query(
+      `INSERT INTO user_password_resets (id, tenant_id, user_id, token_hash, expires_at) VALUES ($1,$2,$3,$4,$5)`,
+      [randomUUID(), user.tenant_id, user.id, hashToken(token), new Date(Date.now() + 60 * 60 * 1000)],
+    );
+    await this.email.send({
+      to: user.email,
+      subject: `Reset your ${user.company_name} password`,
+      heading: 'Reset your workspace password',
+      paragraphs: [`Namaste ${user.display_name},`, `Use this secure link within 1 hour to set a new password for ${user.company_name}.`, 'If you did not request this, ignore this email. Your password will not change.'],
+      actionLabel: 'Set a new password',
+      actionUrl: `${this.email.appUrl()}/login?reset=${token}`,
+    });
+  }
+
+  async resetOwnerPassword(token: string, newPassword: string): Promise<void> {
+    if (!isStrongPassword(newPassword)) throw new BadRequestException('Use at least 12 characters with upper, lower, number, and symbol.');
+    const passwordHash = await argon2.hash(newPassword, { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 });
+    const client = await this.database.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const found = await client.query<{ id: string; tenant_id: string; user_id: string }>(
+        `SELECT id, tenant_id, user_id FROM user_password_resets
+         WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now() FOR UPDATE`, [hashToken(token)]);
+      const reset = found.rows[0];
+      if (!reset) throw new BadRequestException('This reset link is invalid or has expired. Request a new one.');
+      await client.query('UPDATE user_password_resets SET used_at = now() WHERE id = $1', [reset.id]);
+      await client.query('UPDATE users SET password_hash = $3, failed_login_attempts = 0, locked_until = NULL WHERE tenant_id = $1 AND id = $2', [reset.tenant_id, reset.user_id, passwordHash]);
+      await client.query('UPDATE refresh_sessions SET revoked_at = COALESCE(revoked_at, now()) WHERE tenant_id = $1 AND user_id = $2', [reset.tenant_id, reset.user_id]);
+      await client.query('COMMIT');
+    } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
   }
 
   async resetAdminPassword(token: string, newPassword: string): Promise<void> {
@@ -548,7 +604,14 @@ export class BillingService {
           reason: rejectionReason,
         });
         await client.query('COMMIT');
-        return { status: 'rejected' };
+        const delivery = await this.email.send({
+          to: trialRequest.owner_email,
+          subject: `Update on your Softvisory trial request for ${trialRequest.company_name}`,
+          heading: 'Trial request update',
+          paragraphs: [`Namaste ${trialRequest.owner_name},`, `Thank you for requesting a Softvisory trial for ${trialRequest.company_name}. We cannot approve this request at this time.`, `Reason: ${rejectionReason}`, 'You may reply to this email or submit a new request with updated details.'],
+          actionLabel: 'Visit Softvisory', actionUrl: this.email.appUrl(),
+        });
+        return { status: 'rejected', deliveryStatus: delivery.status };
       }
 
       const tenantId = randomUUID();
@@ -605,12 +668,15 @@ export class BillingService {
         trialLengthDays: TRIAL_LENGTH_DAYS,
       });
       await client.query('COMMIT');
-      return {
-        status: 'approved',
-        activationPath: `/activate#token=${encodeURIComponent(inviteToken)}`,
-        tenantSlug: slug,
-        deliveryStatus: 'email_provider_not_configured',
-      };
+      const activationPath = `/activate#token=${encodeURIComponent(inviteToken)}`;
+      const delivery = await this.email.send({
+        to: trialRequest.owner_email,
+        subject: `Your Softvisory trial for ${trialRequest.company_name} is approved`,
+        heading: 'Your 15-day free trial is approved',
+        paragraphs: [`Namaste ${trialRequest.owner_name},`, `${trialRequest.company_name} is approved for a 15-day Softvisory free trial on the ${trialRequest.plan_code} plan.`, `Your workspace name is ${slug}. Activate your owner account within 48 hours and set your password using the secure link below.`],
+        actionLabel: 'Activate your workspace', actionUrl: `${this.email.appUrl()}${activationPath}`,
+      });
+      return { status: 'approved', activationPath, tenantSlug: slug, deliveryStatus: delivery.status };
     } catch (error) {
       await client.query('ROLLBACK').catch((rollbackError: unknown) => {
         console.error('Failed to roll back trial decision:', rollbackError);
@@ -650,8 +716,11 @@ export class BillingService {
       const ownerResult = await client.query<{
         email_verified_at: Date | null;
         tenant_slug: string;
+        email: string;
+        display_name: string;
+        company_name: string;
       }>(
-        `SELECT u.email_verified_at, t.slug AS tenant_slug
+        `SELECT u.email_verified_at, u.email, u.display_name, t.slug AS tenant_slug, t.name AS company_name
          FROM users u
          JOIN tenants t ON t.id = u.tenant_id
          WHERE u.id = $1 AND u.tenant_id = $2 AND u.role = 'owner' AND u.status = 'active'
@@ -682,6 +751,13 @@ export class BillingService {
       }
       await client.query('UPDATE owner_invites SET used_at = now() WHERE id = $1', [invite.id]);
       await client.query('COMMIT');
+      await this.email.send({
+        to: owner.email,
+        subject: `Welcome to Softvisory, ${owner.company_name}`,
+        heading: 'Welcome to Softvisory',
+        paragraphs: [`Namaste ${owner.display_name},`, `${owner.company_name} is activated. Your workspace name is ${owner.tenant_slug}.`, 'Sign in to add products, record sales and purchases, track udharo, and use the Nepali/English assistant.'],
+        actionLabel: 'Sign in to your workspace', actionUrl: `${this.email.appUrl()}/login`,
+      });
       return owner.tenant_slug;
     } catch (error) {
       await client.query('ROLLBACK').catch((rollbackError: unknown) => {
@@ -696,12 +772,12 @@ export class BillingService {
   async issueOwnerInvite(
     tenantId: string,
     adminId: string,
-  ): Promise<{ activationPath: string; tenantSlug: string }> {
+  ): Promise<{ activationPath: string; tenantSlug: string; deliveryStatus: string }> {
     const client = await this.database.pool.connect();
     try {
       await client.query('BEGIN');
-      const result = await client.query<{ user_id: string; tenant_slug: string }>(
-        `SELECT u.id AS user_id, t.slug AS tenant_slug
+      const result = await client.query<{ user_id: string; tenant_slug: string; email: string; display_name: string; company_name: string }>(
+        `SELECT u.id AS user_id, u.email, u.display_name, t.slug AS tenant_slug, t.name AS company_name
          FROM users u
          JOIN tenants t ON t.id = u.tenant_id
          WHERE t.id = $1 AND u.role = 'owner' AND u.status = 'active'
@@ -729,10 +805,15 @@ export class BillingService {
         tenantSlug: owner.tenant_slug,
       });
       await client.query('COMMIT');
-      return {
-        activationPath: `/activate#token=${encodeURIComponent(inviteToken)}`,
-        tenantSlug: owner.tenant_slug,
-      };
+      const activationPath = `/activate#token=${encodeURIComponent(inviteToken)}`;
+      const delivery = await this.email.send({
+        to: owner.email,
+        subject: `Activate your Softvisory workspace for ${owner.company_name}`,
+        heading: 'Activate your workspace',
+        paragraphs: [`Namaste ${owner.display_name},`, `Use this secure link within 48 hours to activate ${owner.company_name}. Your workspace name is ${owner.tenant_slug}.`],
+        actionLabel: 'Activate your workspace', actionUrl: `${this.email.appUrl()}${activationPath}`,
+      });
+      return { activationPath, tenantSlug: owner.tenant_slug, deliveryStatus: delivery.status };
     } catch (error) {
       await client.query('ROLLBACK').catch((rollbackError: unknown) => {
         console.error('Failed to roll back owner activation-link issue:', rollbackError);
@@ -922,7 +1003,7 @@ export class BillingService {
     decision: 'verify' | 'reject',
     note: string | undefined,
     adminId: string,
-  ): Promise<void> {
+  ): Promise<{ deliveryStatus: string }> {
     if (decision === 'reject' && (note?.trim().length ?? 0) < 2) {
       throw new BadRequestException('Provide a reason of at least 2 characters for rejecting a payment.');
     }
@@ -930,14 +1011,18 @@ export class BillingService {
     try {
       await client.query('BEGIN');
       const result = await client.query<{
-        id: string;
-        tenant_id: string;
-        subscription_id: string;
-        status: string;
-        payable_amount_npr: string;
+        id: string; tenant_id: string; subscription_id: string; status: string;
+        payable_amount_npr: string; owner_email: string; owner_name: string;
+        company_name: string; tenant_slug: string; period_ends_at: Date | null;
       }>(
-        `SELECT id, tenant_id, subscription_id, status, payable_amount_npr
-         FROM subscription_payments WHERE id = $1 FOR UPDATE`,
+        `SELECT p.id, p.tenant_id, p.subscription_id, p.status, p.payable_amount_npr,
+                u.email AS owner_email, u.display_name AS owner_name,
+                t.name AS company_name, t.slug AS tenant_slug, s.period_ends_at
+         FROM subscription_payments p
+         JOIN tenants t ON t.id = p.tenant_id
+         JOIN tenant_subscriptions s ON s.id = p.subscription_id
+         JOIN users u ON u.id = p.submitted_by AND u.tenant_id = p.tenant_id
+         WHERE p.id = $1 FOR UPDATE OF p`,
         [paymentId],
       );
       const payment = result.rows[0];
@@ -977,6 +1062,15 @@ export class BillingService {
         payableAmountNpr: payment.payable_amount_npr,
       });
       await client.query('COMMIT');
+      if (decision !== 'verify') return { deliveryStatus: 'not_sent' };
+      const delivery = await this.email.send({
+        to: payment.owner_email,
+        subject: `Payment verified for ${payment.company_name}`,
+        heading: 'Payment verified',
+        paragraphs: [`Namaste ${payment.owner_name},`, `We verified your Softvisory payment of NPR ${payment.payable_amount_npr} for ${payment.company_name}.`, 'Your subscription is active for one month from the later of today or your previous paid period end.', `Workspace: ${payment.tenant_slug}`],
+        actionLabel: 'Sign in to your workspace', actionUrl: `${this.email.appUrl()}/login`,
+      });
+      return { deliveryStatus: delivery.status };
     } catch (error) {
       await client.query('ROLLBACK').catch((rollbackError: unknown) => {
         console.error('Failed to roll back payment decision:', rollbackError);
