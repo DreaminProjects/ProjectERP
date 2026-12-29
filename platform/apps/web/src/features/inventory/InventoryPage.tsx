@@ -521,9 +521,9 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
                     <div className="inventory-stock-count"><strong>{trimDecimal(stock.quantity)} {product.base_unit_code}</strong><span>in stock</span><em className={`inventory-stock-status ${status.tone}`}>{status.label}</em></div>
                     <div className="inventory-card-price"><span>{raw ? 'Cost' : 'Sale price'} / {product.base_unit_code}</span><b>{formatNpr(raw ? product.expected_cost_npr : product.sale_price_npr)}</b></div>
                     <div className="inventory-card-actions">
-                      <button type="button" className="quiet-action" onClick={() => setDetailProductId(product.id)}><Eye size={15} /> View</button>
-                      <button type="button" className="quiet-action" onClick={() => openEditProduct(product)}><Pencil size={15} /> Edit</button>
-                      <button type="button" className="quiet-action" onClick={() => openMovement(product)}><RotateCw size={15} /> Stock Movement</button>
+                      <button type="button" className="quiet-action view-action" onClick={() => setDetailProductId(product.id)}><Eye size={15} /> View</button>
+                      <button type="button" className="quiet-action edit-action" onClick={() => openEditProduct(product)}><Pencil size={15} /> Edit</button>
+                      <button type="button" className="quiet-action movement-action" onClick={() => openMovement(product)}><RotateCw size={15} /> Stock Movement</button>
                     </div>
                   </div>
                 </article>
