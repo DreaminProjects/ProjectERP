@@ -518,7 +518,7 @@ export function InventoryPage({ accessToken, businessType, title }: InventoryPag
         )}
       </section>
 
-      <section className="preview-table-panel panel" aria-label="Live stock balances">
+      <section className="preview-table-panel panel list-panel" aria-label="Live stock balances">
         <div className="preview-table-toolbar">
           <div className="preview-table-title"><h2>Stock balances</h2></div>
           <span className="live-record-pill"><Warehouse size={14} /> {loading ? 'Loading…' : `${visibleBalances.length} balances`}</span>

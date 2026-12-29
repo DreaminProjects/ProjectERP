@@ -391,16 +391,46 @@ describe('customers modal and udharo rules', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     render(<BusinessTransactionsPage accessToken="test-token" mode="customer" title="Customers" />);
-    const add = await screen.findByRole('button', { name: /Add customer/ });
+    const add = await screen.findByRole('button', { name: /Add Customer/ });
     expect(screen.queryByPlaceholderText('e.g. Ram Sharma')).toBeNull();
     fireEvent.click(add);
-    expect(await screen.findByRole('dialog', { name: 'Add customer' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Add Customer' })).toBeInTheDocument();
     expect(screen.getByPlaceholderText('e.g. ram@example.com')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('e.g. 601234567')).toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText('e.g. Ram Sharma'), { target: { value: 'Ram Sharma' } });
     fireEvent.change(screen.getByPlaceholderText('e.g. 601234567'), { target: { value: '123' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save customer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Customer' }));
     expect(await screen.findByText(/valid 9-digit PAN/)).toBeInTheDocument();
+  });
+
+  it('suppliers list: real KPI totals reconcile, tabs and search filter rows', async () => {
+    const suppliers = [
+      { id: 's1', party_type: 'supplier', name: 'Sanam Suppliers', phone: '9887672562', email: 'sanam@gmail.com', pan: '', address: 'Kawasoti', balance_npr: '50000.00', total_npr: '320000.00', transaction_count: 4, last_transaction_at: '2026-12-28T00:00:00Z' },
+      { id: 's2', party_type: 'supplier', name: 'ABC Traders', phone: '9841234567', email: '', pan: '601234567', address: '', balance_npr: '0.00', total_npr: '120000.00', transaction_count: 2, last_transaction_at: null },
+    ];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/catalog/products')) return response({ products: [] });
+      if (url.endsWith('/inventory/parties')) return response({ parties: suppliers });
+      if (url.endsWith('/inventory/balances')) return response({ balances: [] });
+      return response({ message: 'Unexpected request.' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<BusinessTransactionsPage accessToken="test-token" mode="supplier" title="Suppliers" />);
+    expect(await screen.findByText('Total Suppliers')).toBeInTheDocument();
+    expect(screen.getByText('NPR 440,000.00')).toBeInTheDocument();
+    expect(screen.getByText('NPR 390,000.00')).toBeInTheDocument();
+    expect(screen.getAllByText('NPR 50,000.00').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/\+20%/)).toBeNull();
+    expect(screen.queryByText('Plan')).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: /With balance \(1\)/ }));
+    expect(screen.getByText('Sanam Suppliers')).toBeInTheDocument();
+    expect(screen.queryByText('ABC Traders')).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: /All Suppliers \(2\)/ }));
+    fireEvent.change(screen.getByLabelText('Search suppliers'), { target: { value: 'abc' } });
+    expect(screen.getByText('ABC Traders')).toBeInTheDocument();
+    expect(screen.queryByText('Sanam Suppliers')).toBeNull();
+    expect(screen.getByText(/Showing 1–1 of 1 suppliers/)).toBeInTheDocument();
   });
 
   it('walk-in fully-paid sale needs no customer; udharo sale requires customer', async () => {

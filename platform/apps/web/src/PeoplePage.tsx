@@ -188,7 +188,7 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
           <label>Base rate (NPR)<input placeholder="e.g. 30000" name="baseRateNpr" required min="0.01" inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
         </div>
       </ModalShell>}
-      <section className="preview-table-panel panel" aria-label="Employees list">
+      <section className="preview-table-panel panel list-panel" aria-label="Employees list">
         <div className="preview-table-toolbar"><div className="preview-table-title"><h2>Employee directory</h2><p>{employeeRecords.length} {employeeRecords.length === 1 ? 'employee' : 'employees'}</p></div></div>
         <div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Name</th><th>Phone</th><th>Work type</th><th>Pay</th><th>Rate (NPR)</th><th>Status today</th></tr></thead><tbody>
           {employeeRecords.map((person) => { const todayEntry = entries[cellKey(person.id, today)]; return <tr key={person.id}><td><strong>{person.name}</strong>{person.email && <small>{person.email}</small>}</td><td>{person.phone || '—'}</td><td>{(person.employment_type ?? '—').replace('_', ' ')}</td><td>{person.pay_basis}</td><td>{formatNpr(Number(person.base_rate_npr || 0))}</td><td><span className={`record-status ${todayEntry?.status === 'present' ? 'status-positive' : todayEntry?.status === 'leave' ? 'status-warning' : 'status-neutral'}`}>{todayEntry ? todayEntry.status : 'Not marked'}</span></td></tr>; })}

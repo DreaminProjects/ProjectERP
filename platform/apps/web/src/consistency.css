@@ -33,30 +33,55 @@ strong, .record-primary { color: var(--hrms-text); font-variant-numeric: tabular
 .crm-lead-card, .attention-list button, .setup-checklist { background: var(--hrms-surface); border-color: var(--hrms-border); }
 .txn-green-summary { display: none; }
 
-/* Sales/Purchases identical flow: form left, receipt preview right. */
+/* Sales/Purchases: ONE shared layout (same component, same classes).
+   No page-specific offsets: identical header, grid, panel padding/radius,
+   section spacing, item-table columns, payment/notes and footer position. */
+.txn-page-header p { min-height: 1.5em; }
 .txn-workspace { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
   gap: 18px; align-items: start; }
+.transaction-form, .txn-preview { margin: 0; padding: 18px; border-radius: 14px; }
 .txn-preview { position: sticky; top: 84px; }
-.txn-payment-notes { display: grid; grid-template-columns: 1.2fr 1fr; gap: 14px; }
+.txn-form-heading, .txn-preview-head { min-height: 34px; margin: 0 0 14px; }
+.txn-payment-notes { display: grid; grid-template-columns: 1.2fr 1fr; gap: 14px; align-items: stretch; }
 .txn-payment-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.txn-summary-bar { display: flex; align-items: center; gap: 28px; flex-wrap: wrap;
-  margin-top: 18px; padding: 16px 20px; background: #f0fdf4; border: 1px solid var(--hrms-border);
-  border-radius: 14px; }
-.txn-summary-bar span { display: block; font-size: 12.5px; font-weight: 600; color: var(--hrms-secondary); }
-.txn-summary-bar strong { font-size: 20px; font-weight: 750; }
-.txn-summary-bar .txn-summary-due { color: var(--hrms-green); }
-.txn-actions-spacer { flex: 1; }
+.txn-subpanel { height: 100%; }
+.txn-subpanel textarea { height: 64px; resize: vertical; }
+.transaction-line input, .transaction-line .custom-select-button { min-height: 42px; }
+.txn-preview-table { table-layout: fixed; width: 100%; }
+.txn-preview-table th:nth-child(1), .txn-preview-table td:nth-child(1) { width: 8%; }
+.txn-preview-table th:nth-child(2), .txn-preview-table td:nth-child(2) { width: 30%; }
+.txn-preview-table th:nth-child(3), .txn-preview-table td:nth-child(3) { width: 12%; }
+.txn-preview-table th:nth-child(4), .txn-preview-table td:nth-child(4) { width: 14%; }
+.txn-preview-table th:nth-child(5), .txn-preview-table td:nth-child(5) { width: 18%; }
+.txn-preview-table th:nth-child(6), .txn-preview-table td:nth-child(6) { width: 18%; }
+.txn-preview-table td { height: 40px; }
+
+/* Integrated totals footer: inside the form panel, below Payment/Notes,
+   same width/padding, hairline divider only — no separate floating bar. */
+.txn-form-footer { display: flex; align-items: center; justify-content: space-between;
+  gap: 16px 24px; flex-wrap: wrap; margin-top: 16px; padding-top: 16px;
+  border-top: 1px solid var(--hrms-border); }
+.txn-footer-totals { display: flex; gap: 28px; flex-wrap: wrap; }
+.txn-footer-totals span { display: block; font-size: 12.5px; font-weight: 600; color: var(--hrms-secondary); white-space: nowrap; }
+.txn-footer-totals strong { font-size: 20px; font-weight: 750; white-space: nowrap; }
+.txn-footer-totals .txn-summary-due { color: var(--hrms-green); }
+.txn-footer-actions { display: flex; gap: 10px; margin-left: auto; }
+.txn-footer-actions .primary-action, .txn-footer-actions .secondary-action { min-height: 44px; }
 @media (max-width: 1100px) {
   .txn-workspace { grid-template-columns: 1fr; }
   .txn-preview { position: static; }
 }
 @media (max-width: 640px) {
   .page-title-row h1 { font-size: 22px; }
+  .txn-page-header p { min-height: 3em; }
+  .transaction-form, .txn-preview { padding: 16px; }
   .txn-payment-notes, .txn-payment-grid { grid-template-columns: 1fr; }
-  .txn-summary-bar { gap: 16px; }
-  .txn-summary-bar .primary-action, .txn-summary-bar .secondary-action { flex: 1; min-height: 46px; }
+  .txn-form-footer { flex-direction: column; align-items: stretch; }
+  .txn-footer-totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .txn-footer-totals strong { font-size: 17px; }
+  .txn-footer-actions { margin-left: 0; }
+  .txn-footer-actions .primary-action, .txn-footer-actions .secondary-action { flex: 1; min-height: 46px; }
 }
-.txn-summary-bar.panel { background: #f0fdf4; }
 @media (min-width: 1101px) {
   .transaction-line { display: grid; grid-template-columns: minmax(220px,2.2fr) 90px 120px 150px 110px 40px;
     gap: 10px; align-items: start; }

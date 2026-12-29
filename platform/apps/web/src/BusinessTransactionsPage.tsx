@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BarChart3, BriefcaseBusiness, Download, Eye, Maximize2, Plus, Printer, ReceiptText, RotateCcw, ShoppingCart, Trash2, Truck, X } from 'lucide-react';
+import { BarChart3, BriefcaseBusiness, ChevronLeft, ChevronRight, Coins, Download, Eye, Filter, Maximize2, MoreVertical, Pencil, Phone, Plus, Printer, ReceiptText, RotateCcw, Search, ShoppingCart, Store, Trash2, Truck, Users, Wallet, X } from 'lucide-react';
 import { ReceiptDocument, type BusinessIdentity } from './ReceiptDocument';
 import { PartySelectorWithCreate, type InlineNewParty, type PartyOption } from './PartySelectorWithCreate';
 import { CustomSelect, DateField, todayIso } from './controls';
@@ -33,6 +33,7 @@ interface Party {
   pan: string;
   address: string;
   balance_npr: string;
+  total_npr: string;
   transaction_count: number;
   last_transaction_at: string | null;
 }
@@ -128,6 +129,15 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
   const [pan, setPan] = useState('');
   const [address, setAddress] = useState('');
   const [partyModalOpen, setPartyModalOpen] = useState(false);
+  const [editingParty, setEditingParty] = useState<Party | null>(null);
+  const [partyTab, setPartyTab] = useState<'all' | 'balance' | 'settled'>('all');
+  const [partySearch, setPartySearch] = useState('');
+  const [partySort, setPartySort] = useState('name');
+  const [partyFilterOpen, setPartyFilterOpen] = useState(false);
+  const [partyPage, setPartyPage] = useState(1);
+  const [partyRows, setPartyRows] = useState(10);
+  const [selectedParties, setSelectedParties] = useState<Set<string>>(new Set());
+  const [partyMenuId, setPartyMenuId] = useState('');
   const [partyFieldErrors, setPartyFieldErrors] = useState<Record<string, string>>({});
   const [quickProductLine, setQuickProductLine] = useState<number | null>(null);
   const [quickProductDraft, setQuickProductDraft] = useState<QuickProductDraft>(emptyQuickProductDraft());
@@ -211,6 +221,59 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
     return sum + lineTotalCents(line);
   }, 0n), [lines]);
 
+
+  const partyLabel = partyType === 'supplier' ? 'Supplier' : 'Customer';
+  const partyTotalNpr = parties.reduce((sum, party) => sum + Number(party.total_npr || 0), 0);
+  const partyOutstandingNpr = parties.reduce((sum, party) => sum + Number(party.balance_npr || 0), 0);
+  const partyPaidNpr = partyTotalNpr - partyOutstandingNpr;
+  const visibleParties = useMemo(() => {
+    const query = partySearch.trim().toLowerCase();
+    const filtered = parties.filter((party) => {
+      if (partyTab === 'balance' && !(Number(party.balance_npr) > 0)) return false;
+      if (partyTab === 'settled' && Number(party.balance_npr) > 0) return false;
+      if (!query) return true;
+      return [party.name, party.phone, party.email, party.address, party.pan].join(' ').toLowerCase().includes(query);
+    });
+    return [...filtered].sort((a, b) => {
+      if (partySort === 'outstanding') return Number(b.balance_npr) - Number(a.balance_npr);
+      if (partySort === 'total') return Number(b.total_npr) - Number(a.total_npr);
+      if (partySort === 'recent') return String(b.last_transaction_at ?? '').localeCompare(String(a.last_transaction_at ?? ''));
+      return a.name.localeCompare(b.name);
+    });
+  }, [parties, partyTab, partySearch, partySort]);
+  const partyPageCount = Math.max(1, Math.ceil(visibleParties.length / partyRows));
+  const safePartyPage = Math.min(partyPage, partyPageCount);
+  const pagedParties = visibleParties.slice((safePartyPage - 1) * partyRows, safePartyPage * partyRows);
+
+  function exportPartiesCsv(rows: Party[]): void {
+    const header = ['Name', 'Phone', 'Email', 'Address', 'PAN', partyType === 'supplier' ? 'Total purchases (NPR)' : 'Total sales (NPR)', 'Outstanding (NPR)', 'Status', 'Transactions'];
+    const escape = (value: string) => `"${value.replace(/"/g, '""')}"`;
+    const lines = rows.map((party) => [party.name, party.phone, party.email, party.address, party.pan, party.total_npr, party.balance_npr, Number(party.balance_npr) > 0 ? 'Outstanding' : 'Settled', String(party.transaction_count)].map(escape).join(','));
+    const blob = new Blob([[header.map(escape).join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${partyType}s.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    setToast(`Exported ${rows.length} ${partyType}${rows.length === 1 ? '' : 's'} to CSV.`);
+  }
+
+  function openAddParty(): void {
+    setEditingParty(null);
+    setName(''); setPhone(''); setEmail(''); setPan(''); setAddress('');
+    setPartyFieldErrors({});
+    setPartyModalOpen(true);
+  }
+
+  function openEditParty(party: Party): void {
+    setEditingParty(party);
+    setName(party.name); setPhone(party.phone); setEmail(party.email); setPan(party.pan); setAddress(party.address);
+    setPartyFieldErrors({});
+    setPartyMenuId('');
+    setPartyModalOpen(true);
+  }
+
   async function createParty(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     const errors: Record<string, string> = {};
@@ -228,8 +291,8 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
     setError('');
     setMessage('');
     try {
-      const response = await apiRequest('/api/v1/inventory/parties', accessToken, {
-        method: 'POST',
+      const response = await apiRequest(editingParty ? `/api/v1/inventory/parties/${editingParty.id}` : '/api/v1/inventory/parties', accessToken, {
+        method: editingParty ? 'PATCH' : 'POST',
         body: JSON.stringify({ type: partyType, name: name.trim(), phone: phone.trim(), email: email.trim(), pan: pan.trim(), address: address.trim() }),
       });
       const result: unknown = await response.json();
@@ -237,9 +300,12 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
       const createdParty = readCreatedParty(result);
       setName(''); setPhone(''); setEmail(''); setPan(''); setAddress('');
       setPartyModalOpen(false);
-      setToast(isRecord(result) && result.duplicate
-        ? `${createdParty.name} already exists — linked to the existing account, balance and history kept together.`
-        : `${partyType === 'supplier' ? 'Supplier' : 'Customer'} ${createdParty.name} saved.`);
+      setToast(editingParty
+        ? `${partyLabel} ${createdParty.name} updated.`
+        : isRecord(result) && result.duplicate
+          ? `${createdParty.name} already exists — linked to the existing account, balance and history kept together.`
+          : `${partyLabel} ${createdParty.name} saved.`);
+      setEditingParty(null);
       await load();
       setPartyId(createdParty.id);
     } catch (saveError) {
@@ -438,7 +504,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
   }
 
   function handleQuickPartyCreated(created: PartyOption): void {
-    setParties((current) => [...current, { ...created, pan: '', address: '', transaction_count: 0, last_transaction_at: null }].sort((a, b) => a.name.localeCompare(b.name)));
+    setParties((current) => [...current, { ...created, pan: '', address: '', total_npr: '0.00', transaction_count: 0, last_transaction_at: null }].sort((a, b) => a.name.localeCompare(b.name)));
     setPartyId(created.id);
     setInlineNewParty(null);
     setMessage(`${partyType === 'supplier' ? 'Supplier' : 'Customer'} ${created.name} created and selected.`);
@@ -498,13 +564,13 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
   return (
     <section className="preview-page live-inventory-page" aria-label={`${title} live page`}>
       {isDocument ? (
-        <header className="page-title-row">
+        <header className="page-title-row txn-page-header">
           <div><h1>{title}</h1><p>{mode === 'sale' ? 'Record sales to customers' : 'Record stock purchases from suppliers'}</p></div>
         </header>
       ) : (
         <header className="page-title-row">
-          <div><h1>{title}</h1><p>For udharo, advance or VAT invoice.</p></div>
-          <button type="button" className="primary-action" onClick={() => { setPartyFieldErrors({}); setPartyModalOpen(true); }}><Plus size={16} /> Add {partyType}</button>
+          <div><h1>{title}</h1><p>{partyType === 'supplier' ? 'Manage your suppliers, balances and transactions.' : 'Manage your customers, balances and transactions.'}</p></div>
+          <button type="button" className="primary-action" onClick={openAddParty}><Plus size={16} /> Add {partyLabel}</button>
         </header>
       )}
 
@@ -626,6 +692,17 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
               <small className="field-hint">Shown on the preview.</small>
             </section>
           </div>
+          <div className="txn-form-footer">
+            <div className="txn-footer-totals">
+              <div><span>Subtotal</span><strong>{formatNprCents(totalCents)}</strong></div>
+              <div><span>Paid Now</span><strong>{formatNprCents(paidCents)}</strong></div>
+              <div><span>{mode === 'sale' ? 'Due Amount' : 'Payable Amount'}</span><strong className="txn-summary-due">{formatNprCents(dueCents)}</strong></div>
+            </div>
+            <div className="txn-footer-actions">
+              <button type="button" className="secondary-action" onClick={clearForm}><RotateCcw size={15} /> Clear</button>
+              <button className="primary-action" type="submit" disabled={submitting}>{submitting ? 'Saving…' : mode === 'purchase' ? 'Save Purchase' : 'Save Sale'}</button>
+            </div>
+          </div>
         </form>
         <aside id="txn-preview" className={`txn-preview panel${previewExpanded ? ' expanded' : ''}`} aria-label="Live receipt preview">
           <div className="txn-preview-head">
@@ -670,32 +747,95 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
           </div>
         </aside>
         </div>
-        <div className="txn-summary-bar panel">
-          <div><span>Subtotal</span><strong>{formatNprCents(totalCents)}</strong></div>
-          <div><span>Paid Now</span><strong>{formatNprCents(paidCents)}</strong></div>
-          <div><span>{mode === 'sale' ? 'Due Amount' : 'Payable Amount'}</span><strong className="txn-summary-due">{formatNprCents(dueCents)}</strong></div>
-          <span className="txn-actions-spacer" />
-          <button type="button" className="secondary-action" onClick={clearForm}><RotateCcw size={15} /> Clear</button>
-          <button className="primary-action" type="submit" form="txn-form" disabled={submitting}>{submitting ? 'Saving…' : mode === 'purchase' ? 'Save Purchase' : 'Save Sale'}</button>
-        </div>
         </>
       ) : (
-        <div className="party-page">
-          <section className="preview-table-panel panel">
-            <div className="preview-table-toolbar"><div className="preview-table-title"><h2>{partyType === 'supplier' ? 'Supplier balances' : 'Customer balances'}</h2></div><span className="live-record-pill">{loading ? 'Loading…' : `${parties.length} accounts`}</span></div>
-            <div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>PAN</th><th>History</th><th>Outstanding (NPR)</th></tr></thead><tbody>
-              {parties.map((party) => <tr key={party.id}><td><strong className="record-primary">{party.name}</strong>{party.address && <small className="record-sub">{party.address}</small>}</td><td>{party.phone || '—'}</td><td>{party.email || '—'}</td><td>{party.pan || '—'}</td><td>{party.transaction_count > 0 ? `${party.transaction_count} record${party.transaction_count === 1 ? '' : 's'}${party.last_transaction_at ? ` · last ${new Date(party.last_transaction_at).toLocaleDateString('en-NP')}` : ''}` : 'No records yet'}</td><td>{formatNpr(party.balance_npr)}</td></tr>)}
-              {!loading && parties.length === 0 && <tr><td colSpan={6}><EmptyState title={`No ${partyType} accounts yet`} description={`Add your first ${partyType} to track udharo, advances and history.`} action={<button type="button" className="primary-action" onClick={() => setPartyModalOpen(true)}>Add {partyType}</button>} /></td></tr>}
+        <div className="party-page list-page">
+          <div className="list-kpis">
+            <div className="list-kpi"><span className="list-kpi-icon"><Users size={20} /></span><div><span>Total {partyLabel}s</span><strong>{parties.length}</strong></div></div>
+            <div className="list-kpi"><span className="list-kpi-icon"><ShoppingCart size={20} /></span><div><span>{partyType === 'supplier' ? 'Total Purchases' : 'Total Sales'}</span><strong>{formatNpr(String(partyTotalNpr))}</strong></div></div>
+            <div className="list-kpi"><span className="list-kpi-icon"><Wallet size={20} /></span><div><span>{partyType === 'supplier' ? 'Total Paid' : 'Total Collected'}</span><strong>{formatNpr(String(partyPaidNpr))}</strong></div></div>
+            <div className="list-kpi"><span className="list-kpi-icon"><Coins size={20} /></span><div><span>Outstanding</span><strong className={partyOutstandingNpr > 0 ? 'list-outstanding' : ''}>{formatNpr(String(partyOutstandingNpr))}</strong></div></div>
+          </div>
+          <section className="preview-table-panel panel list-panel">
+            <div className="list-toolbar">
+              <div className="list-tabs" role="tablist" aria-label={`${partyLabel} filter`}>
+                <button type="button" role="tab" aria-selected={partyTab === 'all'} className={partyTab === 'all' ? 'active' : ''} onClick={() => { setPartyTab('all'); setPartyPage(1); }}>All {partyLabel}s ({parties.length})</button>
+                <button type="button" role="tab" aria-selected={partyTab === 'balance'} className={partyTab === 'balance' ? 'active' : ''} onClick={() => { setPartyTab('balance'); setPartyPage(1); }}>With balance ({parties.filter((party) => Number(party.balance_npr) > 0).length})</button>
+                <button type="button" role="tab" aria-selected={partyTab === 'settled'} className={partyTab === 'settled' ? 'active' : ''} onClick={() => { setPartyTab('settled'); setPartyPage(1); }}>Settled ({parties.filter((party) => !(Number(party.balance_npr) > 0)).length})</button>
+              </div>
+              <div className="list-toolbar-actions">
+                <label className="list-search"><Search size={16} /><input aria-label={`Search ${partyType}s`} placeholder={`Search ${partyType}s...`} value={partySearch} onChange={(event) => { setPartySearch(event.target.value); setPartyPage(1); }} /></label>
+                <div className="list-filter-wrap">
+                  <button type="button" className="secondary-action" aria-expanded={partyFilterOpen} onClick={() => setPartyFilterOpen((open) => !open)}><Filter size={15} /> Filter</button>
+                  {partyFilterOpen && (
+                    <div className="list-filter-pop">
+                      <label>Sort by<CustomSelect aria-label="Sort parties" value={partySort} onChange={(event) => { setPartySort(event.target.value); setPartyPage(1); }}>
+                        <option value="name">Name (A–Z)</option>
+                        <option value="outstanding">Outstanding (high first)</option>
+                        <option value="total">{partyType === 'supplier' ? 'Total purchases' : 'Total sales'} (high first)</option>
+                        <option value="recent">Most recent transaction</option>
+                      </CustomSelect></label>
+                    </div>
+                  )}
+                </div>
+                <button type="button" className="secondary-action" onClick={() => exportPartiesCsv(selectedParties.size > 0 ? visibleParties.filter((party) => selectedParties.has(party.id)) : visibleParties)}><Download size={15} /> {selectedParties.size > 0 ? `Export (${selectedParties.size})` : 'Export'}</button>
+              </div>
+            </div>
+            <div className="preview-table-scroll"><table className="preview-table list-table"><thead><tr>
+              <th><input type="checkbox" aria-label="Select all on this page" checked={pagedParties.length > 0 && pagedParties.every((party) => selectedParties.has(party.id))} onChange={(event) => setSelectedParties((current) => { const next = new Set(current); pagedParties.forEach((party) => event.target.checked ? next.add(party.id) : next.delete(party.id)); return next; })} /></th>
+              <th>{partyLabel} Name</th><th>Phone</th><th>Email</th><th>Address / PAN</th><th>{partyType === 'supplier' ? 'Total Purchases' : 'Total Sales'}</th><th>Outstanding</th><th>Status</th><th>Actions</th>
+            </tr></thead><tbody>
+              {pagedParties.map((party) => {
+                const outstanding = Number(party.balance_npr) > 0;
+                return <tr key={party.id}>
+                  <td><input type="checkbox" aria-label={`Select ${party.name}`} checked={selectedParties.has(party.id)} onChange={(event) => setSelectedParties((current) => { const next = new Set(current); if (event.target.checked) next.add(party.id); else next.delete(party.id); return next; })} /></td>
+                  <td><span className="list-party-cell"><span className="list-party-icon">{partyType === 'supplier' ? <Store size={16} /> : <Users size={16} />}</span><span><strong className="record-primary">{party.name}</strong><small className="record-sub">{party.transaction_count > 0 ? `${party.transaction_count} record${party.transaction_count === 1 ? '' : 's'}${party.last_transaction_at ? ` · last ${new Date(party.last_transaction_at).toLocaleDateString('en-NP')}` : ''}` : 'No records yet'}</small></span></span></td>
+                  <td>{party.phone || '—'}</td>
+                  <td>{party.email || '—'}</td>
+                  <td>{party.address || (party.pan ? `PAN ${party.pan}` : '—')}{party.address && party.pan ? <small className="record-sub">PAN {party.pan}</small> : null}</td>
+                  <td>{formatNpr(party.total_npr)}</td>
+                  <td><strong className={outstanding ? 'list-outstanding' : ''}>{formatNpr(party.balance_npr)}</strong></td>
+                  <td><span className={`list-status ${outstanding ? 'due' : 'settled'}`}>{outstanding ? 'Outstanding' : 'Settled'}</span></td>
+                  <td><span className="list-row-actions">
+                    <button type="button" className="row-action" aria-label={`Edit ${party.name}`} title="Edit" onClick={() => openEditParty(party)}><Pencil size={15} /></button>
+                    <span className="list-menu-wrap">
+                      <button type="button" className="row-action" aria-label={`More actions for ${party.name}`} aria-expanded={partyMenuId === party.id} onClick={() => setPartyMenuId((current) => current === party.id ? '' : party.id)}><MoreVertical size={15} /></button>
+                      {partyMenuId === party.id && (
+                        <span className="list-menu">
+                          <button type="button" onClick={() => openEditParty(party)}>Edit details</button>
+                          {party.phone && <a href={`tel:${party.phone}`}><Phone size={13} /> Call {party.phone}</a>}
+                          {outstanding && <a href={`/payments?tab=${partyType}`}>{partyType === 'supplier' ? 'Settle in Payments' : 'Collect in Payments'}</a>}
+                          <button type="button" onClick={() => { exportPartiesCsv([party]); setPartyMenuId(''); }}>Export this {partyType}</button>
+                        </span>
+                      )}
+                    </span>
+                  </span></td>
+                </tr>;
+              })}
+              {!loading && visibleParties.length === 0 && <tr><td colSpan={9}><EmptyState title={parties.length === 0 ? `No ${partyType} accounts yet` : `No ${partyType}s match`} description={parties.length === 0 ? `Add your first ${partyType} to track udharo, advances and history.` : 'Try a different search or tab.'} action={parties.length === 0 ? <button type="button" className="primary-action" onClick={openAddParty}>Add {partyLabel}</button> : undefined} /></td></tr>}
             </tbody></table></div>
+            <div className="list-pagination">
+              <span>{visibleParties.length === 0 ? `Showing 0 of 0 ${partyType}s` : `Showing ${(safePartyPage - 1) * partyRows + 1}–${Math.min(safePartyPage * partyRows, visibleParties.length)} of ${visibleParties.length} ${partyType}s`}</span>
+              <div className="list-pagination-controls">
+                <label>Rows per page:<CustomSelect aria-label="Rows per page" value={String(partyRows)} onChange={(event) => { setPartyRows(Number(event.target.value)); setPartyPage(1); }}>
+                  <option value="10">10</option><option value="25">25</option><option value="50">50</option>
+                </CustomSelect></label>
+                <button type="button" className="row-action" aria-label="Previous page" disabled={safePartyPage <= 1} onClick={() => setPartyPage(safePartyPage - 1)}><ChevronLeft size={16} /></button>
+                {Array.from({ length: partyPageCount }, (_, index) => index + 1).filter((page) => page === 1 || page === partyPageCount || Math.abs(page - safePartyPage) <= 1).map((page) => (
+                  <button key={page} type="button" className={`list-page-btn ${page === safePartyPage ? 'active' : ''}`} aria-label={`Page ${page}`} aria-current={page === safePartyPage ? 'page' : undefined} onClick={() => setPartyPage(page)}>{page}</button>
+                ))}
+                <button type="button" className="row-action" aria-label="Next page" disabled={safePartyPage >= partyPageCount} onClick={() => setPartyPage(safePartyPage + 1)}><ChevronRight size={16} /></button>
+              </div>
+            </div>
           </section>
           {partyModalOpen && (
-            <ModalShell title={`Add ${partyType}`} size="md" busy={submitting} noValidate
+            <ModalShell title={editingParty ? `Edit ${partyLabel}` : `Add ${partyLabel}`} size="md" busy={submitting} noValidate
               icon={<BriefcaseBusiness size={18} />}
               subtitle={partyType === 'supplier' ? 'Supplier account for purchases and payable balance.' : 'Customer account for udharo, advances and history.'}
-              onClose={() => setPartyModalOpen(false)} onSubmit={(event) => void createParty(event)}
+              onClose={() => { setPartyModalOpen(false); setEditingParty(null); }} onSubmit={(event) => void createParty(event)}
               footer={<>
-                <button type="button" className="secondary-action" disabled={submitting} onClick={() => setPartyModalOpen(false)}>Cancel</button>
-                <button className="primary-action" type="submit" disabled={submitting}>{submitting ? 'Saving…' : `Save ${partyType}`}</button>
+                <button type="button" className="secondary-action" disabled={submitting} onClick={() => { setPartyModalOpen(false); setEditingParty(null); }}>Cancel</button>
+                <button className="primary-action" type="submit" disabled={submitting}>{submitting ? 'Saving…' : editingParty ? 'Save changes' : `Save ${partyLabel}`}</button>
               </>}>
               <div className="live-form-grid">
                   <label>Name<input id="party-name" placeholder="e.g. Ram Sharma" maxLength={160} value={name} aria-invalid={partyFieldErrors.name ? true : undefined} onChange={(event) => setName(event.target.value)} /><small className="field-hint">As on invoice.</small><FieldError id="party-name-error">{partyFieldErrors.name}</FieldError></label>
@@ -841,6 +981,7 @@ function readParties(value: unknown): Party[] {
       email: typeof item.email === 'string' ? item.email : '',
       pan: typeof item.pan === 'string' ? item.pan : '',
       address: typeof item.address === 'string' ? item.address : '',
+      total_npr: typeof item.total_npr === 'string' ? item.total_npr : '0.00',
       transaction_count: typeof item.transaction_count === 'number' ? item.transaction_count : 0,
       last_transaction_at: typeof item.last_transaction_at === 'string' ? item.last_transaction_at : null,
       balance_npr: item.balance_npr,
@@ -869,6 +1010,7 @@ function readCreatedParty(value: unknown): Party {
     email: typeof party.email === 'string' ? party.email : '',
     pan: typeof party.pan === 'string' ? party.pan : '',
     address: typeof party.address === 'string' ? party.address : '',
+    total_npr: typeof party.total_npr === 'string' ? party.total_npr : '0.00',
     transaction_count: 0,
     last_transaction_at: null,
     balance_npr: party.balance_npr,
