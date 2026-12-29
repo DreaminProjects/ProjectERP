@@ -32,7 +32,10 @@ export function installAuthRefresh(): void {
     const isBusinessApi = url.includes('/api/') && !url.includes('/api/v1/auth/');
     if (response.status !== 401 || !isBusinessApi) return response;
     const token = await refresh();
-    if (!token) return response;
+    if (!token) {
+      window.dispatchEvent(new CustomEvent('projecterp:session-expired'));
+      return response;
+    }
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
     headers.set('authorization', `Bearer ${token}`);
     if (input instanceof Request) {

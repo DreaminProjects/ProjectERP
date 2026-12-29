@@ -249,7 +249,7 @@ describe('industry dashboard review', () => {
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
     expect(await screen.findByText('Too many sign-in attempts. Please wait 42 seconds before trying again.')).toBeInTheDocument();
   });
-  it('deep-links by hash, hides Feature review from staff, and back hash restores the page', async () => {
+  it('migrates legacy hash deep-links to clean routes and hides Feature review from staff', async () => {
     window.history.replaceState({}, '', '/login#/sales');
     render(<App />);
     await screen.findByRole('heading', { name: 'Welcome back' });
@@ -278,16 +278,15 @@ describe('industry dashboard review', () => {
     expect((await screen.findAllByRole('heading', { name: 'Sales receipts' })).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: /Feature review/ })).not.toBeInTheDocument();
 
-    // Navigating writes the hash; a hash change (back button) restores pages.
+    expect(window.location.pathname).toBe('/sales');
     fireEvent.click(screen.getByRole('button', { name: 'Dashboard' }));
-    expect(window.location.hash).toBe('#/overview');
-    window.location.hash = '#/sales';
-    fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(window.location.pathname).toBe('/dashboard');
+    window.history.back();
+    fireEvent(window, new PopStateEvent('popstate'));
     expect((await screen.findAllByRole('heading', { name: 'Sales receipts' })).length).toBeGreaterThan(0);
 
-    // Unknown hash falls back to overview.
-    window.location.hash = '#/no-such-page';
-    fireEvent(window, new HashChangeEvent('hashchange'));
-    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+    window.history.pushState({}, '', '/no-such-page');
+    fireEvent(window, new PopStateEvent('popstate'));
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
   });
 });

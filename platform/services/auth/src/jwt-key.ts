@@ -1,3 +1,4 @@
+import { createPrivateKey, createPublicKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 /**
@@ -19,8 +20,22 @@ export function decodeKeyMaterial(value: string): string {
 
 export function readJwtKey(envName: string, pathEnvName: string): string {
   const fromEnv = process.env[envName];
-  if (fromEnv) return decodeKeyMaterial(fromEnv);
+  if (fromEnv) return assertStrongRsaKey(decodeKeyMaterial(fromEnv));
   const keyPath = process.env[pathEnvName];
-  if (keyPath) return readFileSync(keyPath, 'utf8');
+  if (keyPath) return assertStrongRsaKey(readFileSync(keyPath, 'utf8'));
   throw new Error(`${envName} (PEM or base64) or ${pathEnvName} (file path) is required`);
+}
+
+/** Fail closed on missing/weak signing material; never log key values. */
+export function assertStrongRsaKey(pem: string): string {
+  let details: { modulusLength?: number } | undefined;
+  try {
+    details = (pem.includes('PRIVATE KEY') ? createPrivateKey(pem) : createPublicKey(pem)).asymmetricKeyDetails;
+  } catch {
+    throw new Error('JWT RSA key is invalid');
+  }
+  if (!details?.modulusLength || details.modulusLength < 2048) {
+    throw new Error('JWT RSA key must be at least 2048 bits');
+  }
+  return pem;
 }
