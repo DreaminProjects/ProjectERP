@@ -1,0 +1,62 @@
+/* Sales/Purchases item alignment (Krishna 2026-12-29 screenshot):
+   one shared fixed-column grid for header + rows so large numbers never
+   shift columns; every control on the same baseline at the same height. */
+@media (min-width: 901px) {
+  .txn-workspace .transaction-table-head,
+  .txn-workspace .transaction-form .transaction-line {
+    display: grid;
+    grid-template-columns: minmax(180px, 1fr) 76px 104px 148px 172px 44px;
+    column-gap: 10px;
+    align-items: start;
+  }
+  .txn-workspace .transaction-table-head { padding: 8px 0 7px; }
+  .txn-workspace .transaction-table-head span:nth-child(5) { text-align: right; }
+  .txn-workspace .transaction-form .transaction-line { padding: 10px 0; }
+  .transaction-line > label,
+  .transaction-line .transaction-product-picker { min-width: 0; margin: 0; }
+  .transaction-line input,
+  .transaction-line .custom-select-button {
+    width: 100%; height: 44px; min-height: 44px; box-sizing: border-box;
+    font-variant-numeric: tabular-nums;
+  }
+  .transaction-line-total {
+    display: flex; align-items: center; justify-content: flex-end;
+    height: 44px; padding: 0; text-align: right; white-space: nowrap;
+    font-variant-numeric: tabular-nums; overflow: hidden;
+  }
+  .transaction-line .remove-line {
+    width: 44px; height: 44px; min-height: 44px; align-self: start;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+}
+/* Totals footer: fixed-width blocks, right-aligned tabular amounts,
+   actions kept separate so big NPR values cannot overlap or shift. */
+.txn-footer-totals { display: flex; gap: 20px; flex-wrap: wrap; }
+.txn-footer-totals > div { flex: 0 0 192px; width: 192px; text-align: right; }
+.txn-footer-totals span { text-align: right; }
+.txn-footer-totals strong {
+  display: block; text-align: right; white-space: nowrap;
+  font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis;
+}
+.txn-footer-actions { flex: 0 0 auto; }
+@media (max-width: 900px) {
+  .transaction-form .transaction-line {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 12px; row-gap: 10px; align-items: start; padding: 10px 0;
+  }
+  .transaction-form .transaction-product-picker { grid-column: 1 / -1; }
+  .transaction-line input,
+  .transaction-line .custom-select-button { width: 100%; height: 44px; min-height: 44px; box-sizing: border-box; font-variant-numeric: tabular-nums; }
+  .transaction-line-total {
+    display: flex; align-items: center; justify-content: flex-end; height: 44px;
+    text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums;
+  }
+  .transaction-line .remove-line { width: 44px; height: 44px; justify-self: end; }
+  .txn-footer-totals > div { flex: 1 1 0; width: auto; min-width: 0; }
+  .txn-footer-totals strong { font-size: 16px; }
+}
+.txn-footer-totals > div { flex-basis: 208px; width: 208px; }
+.txn-footer-totals strong { font-size: 18px; }
+.txn-preview-table td, .txn-preview-table th { font-variant-numeric: tabular-nums; }
+.txn-preview-table td:last-child, .txn-preview-table th:last-child { text-align: right; white-space: nowrap; }
+@media (max-width: 900px) { .txn-footer-totals > div { flex-basis: 0; width: auto; } }
