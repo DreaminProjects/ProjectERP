@@ -129,7 +129,7 @@ describe('industry dashboard review', () => {
 
     const pages = [
       ['Sales', 'Sales'],
-      ['Inventory', 'Inventory'],
+      ['Inventory', 'Products'],
       ['Custom Orders', 'Custom orders'],
       ['Returns', 'Returns'],
       ['Customers', 'Customers'],
