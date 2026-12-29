@@ -2,12 +2,11 @@ import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 
-async function bootstrap(): Promise<void> {
+export async function bootstrap(port = Number(process.env.PORT ?? 3003), host = process.env.HOST ?? '0.0.0.0'): Promise<void> {
   const app = await NestFactory.create(AppModule);
   app.enableShutdownHooks();
 
-  const port = Number(process.env.PORT ?? 3003);
-  await app.listen(port, process.env.HOST ?? '0.0.0.0');
+  await app.listen(port, host);
 }
 
-void bootstrap();
+if (require.main === module) void bootstrap();

@@ -42,4 +42,4 @@ COPY --from=build /workspace/services/sales/package.json ./services/sales/packag
 COPY infra/render/supervisor.cjs ./infra/render/supervisor.cjs
 USER node
 # Render sets $PORT; gateway binds it. Internal services use 3001-3004.
-CMD ["node", "--max-old-space-size=32", "--max-semi-space-size=1", "--optimize-for-size", "infra/render/supervisor.cjs"]
+CMD ["node", "--max-old-space-size=256", "--max-semi-space-size=4", "--optimize-for-size", "infra/render/supervisor.cjs"]

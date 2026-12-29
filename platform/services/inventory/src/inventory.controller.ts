@@ -67,7 +67,7 @@ interface ResolvedLine extends TransactionLineInput {
 
 @Injectable()
 export class InventoryDatabase {
-  private readonly pool = createPool('smart-business-inventory');
+  private readonly pool = createPool('smart-business-inventory', process.env.INVENTORY_PGDATABASE || 'inventory');
 
   query(text: string, values: unknown[] = []) {
     return this.pool.query(text, values);
