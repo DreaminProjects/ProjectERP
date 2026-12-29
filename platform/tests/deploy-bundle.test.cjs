@@ -91,3 +91,14 @@ test('Dockerfile.render: builds all backends, non-root, supervisor entry', () =>
   assert.match(dockerfile, /USER node/);
   assert.match(dockerfile, /supervisor\.cjs/);
 });
+
+test('supervisor: gateway binds $PORT before migrations/services (Render port scan)', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const source = fs.readFileSync(path.join(__dirname, '..', 'infra', 'render', 'supervisor.cjs'), 'utf8');
+  const gatewayStart = source.indexOf("supervise('gateway'");
+  const migrations = source.indexOf('await runMigrations');
+  const services = source.indexOf('supervise(service.name');
+  assert.ok(gatewayStart > -1 && migrations > gatewayStart, 'gateway must start before migrations');
+  assert.ok(services > migrations, 'services start after migrations');
+});
