@@ -39,6 +39,7 @@ import './inventory.css';
 import './txn-alignment.css';
 import './notifications.css';
 import './payments.css';
+import './employees.css';
 import { prewarmApi } from './prewarm';
 
 // Wake the sleeping free-tier API while the owner reads the landing/login page.

@@ -113,6 +113,7 @@ export function resolvePageForPath(pathname: string, role: string | null | undef
   const page = pageFromPath(pathname);
   // Reports removed from the workspace sidebar; the route redirects to the dashboard.
   if (page === 'reports') return DEFAULT_PAGE;
+  if (page === 'attendance') return 'employees';
   if (page === 'review' && !canSeeFeatureReview(role)) return DEFAULT_PAGE;
   return page;
 }
@@ -138,6 +139,7 @@ export function safeReturnTo(value: string | null | undefined): string {
   if (!page) return DEFAULT_PATH;
   const cleanQuery = query && !/(^|&)(token|password|accessToken|refreshToken)=/i.test(query)
     ? `?${query}` : '';
+  if (page === 'attendance') return '/employees?tab=attendance';
   return `${pathForPage(page)}${cleanQuery}`;
 }
 

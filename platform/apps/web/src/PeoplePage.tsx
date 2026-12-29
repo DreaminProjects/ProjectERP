@@ -3,6 +3,7 @@ import { addDaysIso, CustomSelect, DateField, formatDateLabel, todayIso } from '
 import { apiFetch, errorMessage, errorMessageFromBody } from './api-client';
 import { EmptyState, ErrorState, showToast } from './ui-states';
 import { ModalShell } from './modal';
+import { CalendarCheck2, Check, Clock3, Search, Users, UserPlus } from 'lucide-react';
 
 type Mode = 'employees' | 'payroll';
 type Person = {
@@ -14,9 +15,12 @@ type Person = {
   employment_type: 'full_time' | 'part_time' | 'daily_wage' | null;
   pay_basis: 'monthly' | 'hourly' | 'daily' | 'manual';
   base_rate_npr: string;
+  department_name?: string | null;
+  designation_name?: string | null;
 };
-type Employee = { person_id: string; name: string; employment_type: string | null };
-type Entry = { person_id: string; date: string; status: 'present' | 'absent' | 'leave'; hours_worked: string; note: string };
+type Employee = { person_id: string; name: string; employment_type: string | null; department_name?: string | null; designation_name?: string | null };
+type AttendanceStatus = 'present' | 'absent' | 'leave' | 'half_day';
+type Entry = { person_id: string; date: string; status: AttendanceStatus; hours_worked: string; note: string; check_in?: string; check_out?: string; source?: string };
 type Obligation = {
   id: string; person_id: string; name: string; record_type: string;
   period_start: string; period_end: string;
@@ -30,7 +34,7 @@ type SupplierDue = {
 
 const cellKey = (personId: string, date: string) => `${personId}|${date}`;
 
-export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: Mode }) {
+export function PeoplePage({ accessToken, mode, onNavigate }: { accessToken: string; mode: Mode; onNavigate?: (page: string) => void }) {
   const [records, setRecords] = useState<Person[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [entries, setEntries] = useState<Record<string, Entry>>({});
@@ -42,6 +46,15 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
   const [employeeModalOpen, setEmployeeModalOpen] = useState(false);
   const [cellState, setCellState] = useState<Record<string, 'saving' | 'saved'>>({});
   const today = todayIso();
+  const [tab, setTab] = useState<'directory' | 'attendance'>(() => new URLSearchParams(window.location.search).get('tab') === 'attendance' ? 'attendance' : 'directory');
+  const [search, setSearch] = useState('');
+  const [workFilter, setWorkFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [scope, setScope] = useState<'all' | 'selected'>('all');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [kiosk, setKiosk] = useState<{ token: string; expiresAt: string } | null>(null);
+  const [selectedDate, setSelectedDate] = useState(today);
   const [windowEnd, setWindowEnd] = useState(today);
   const days = useMemo(() => [4, 3, 2, 1, 0].map((back) => addDaysIso(windowEnd, -back)), [windowEnd]);
 
@@ -71,7 +84,7 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
 
   useEffect(() => { void load(); }, [accessToken, mode, windowEnd]);
 
-  async function post(path: string, body: unknown): Promise<void> {
+  async function post(path: string, body: unknown): Promise<Record<string, unknown>> {
     const response = await apiFetch(path, {
       method: 'POST',
       headers: { ...authHeaders(accessToken), 'content-type': 'application/json' },
@@ -79,6 +92,7 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
     });
     const result: unknown = await response.json().catch(() => null);
     if (!response.ok) throw new Error(readError(result));
+    return (result && typeof result === 'object' ? result : {}) as Record<string, unknown>;
   }
 
   async function saveForm(path: string, body: unknown, message: string): Promise<boolean> {
@@ -94,22 +108,24 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
     } finally { setBusy(false); }
   }
 
-  async function saveAttendance(employee: Employee, date: string, status: Entry['status'], hours: string): Promise<void> {
+  async function saveAttendance(employee: Employee, date: string, status: AttendanceStatus, hours: string, checkIn = '', checkOut = '', quiet = false): Promise<boolean> {
     const key = cellKey(employee.person_id, date);
     const previous = entries[key];
-    const optimistic: Entry = { person_id: employee.person_id, date, status, hours_worked: status === 'present' ? hours : '0', note: previous?.note ?? '' };
+    const optimistic: Entry = { person_id: employee.person_id, date, status, hours_worked: status === 'present' || status === 'half_day' ? hours : '0', note: previous?.note ?? '', check_in: checkIn, check_out: checkOut };
     setEntries((current) => ({ ...current, [key]: optimistic }));
     setCellState((current) => ({ ...current, [key]: 'saving' }));
     setError('');
     try {
       await post('/api/v1/inventory/people/attendance', {
         personId: employee.person_id, date, status,
-        hoursWorked: status === 'present' ? hours : '0', note: previous?.note ?? '',
+        hoursWorked: status === 'present' || status === 'half_day' ? hours : '0', note: previous?.note ?? '',
+        checkIn, checkOut,
       });
       setCellState((current) => ({ ...current, [key]: 'saved' }));
       window.setTimeout(() => setCellState((current) => {
         const next = { ...current }; delete next[key]; return next;
       }), 2500);
+      return true;
     } catch (saveError) {
       setEntries((current) => {
         const next = { ...current };
@@ -117,11 +133,58 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
         return next;
       });
       setCellState((current) => { const next = { ...current }; delete next[key]; return next; });
-      showToast('error', errorMessage(saveError, 'Attendance could not be saved.'));
+      if (!quiet) showToast('error', errorMessage(saveError, 'Attendance could not be saved.'));
+      return false;
     }
   }
 
+  function chooseTab(next: 'directory' | 'attendance') {
+    setTab(next);
+    window.history.replaceState(null, '', next === 'attendance' ? '/employees?tab=attendance' : '/employees');
+  }
+  async function bulkMark(status: AttendanceStatus) {
+    const targets = visibleEmployees.filter((employee) => scope === 'all' || selectedIds.has(employee.person_id));
+    if (!targets.length) { showToast('info', 'Select at least one employee first.'); return; }
+    setBulkBusy(true);
+    const results = await Promise.all(targets.map((employee) => {
+      const entry = entries[cellKey(employee.person_id, selectedDate)];
+      const hours = status === 'present' ? (entry?.hours_worked && entry.hours_worked !== '0' ? entry.hours_worked : defaultHoursFor(employee)) : status === 'half_day' ? '4' : '0';
+      return saveAttendance(employee, selectedDate, status, hours, entry?.check_in ?? '', entry?.check_out ?? '', true);
+    }));
+    setBulkBusy(false);
+    const saved = results.filter(Boolean).length;
+    if (saved === targets.length) showToast('success', `${saved} ${saved === 1 ? 'employee' : 'employees'} marked ${statusLabel(status).toLowerCase()}.`);
+    else showToast('error', `${saved} of ${targets.length} attendance records saved. Try the rest again.`);
+  }
+  async function generateKiosk() {
+    try {
+      const result = await post('/api/v1/inventory/hr/kiosk-token', {});
+      setKiosk({ token: String(result.token ?? ''), expiresAt: String(result.expiresAt ?? '') });
+      showToast('success', 'Kiosk code generated for 60 seconds.');
+    } catch (cause) { showToast('error', errorMessage(cause, 'Kiosk code could not be generated.')); }
+  }
+
   const employeeRecords = records.filter((record) => record.record_type === 'employee');
+  const recordById = new Map(employeeRecords.map((record) => [record.id, record]));
+  const matchesSearch = (name: string, extra = '') => `${name} ${extra}`.toLowerCase().includes(search.trim().toLowerCase());
+  const visibleRecords = employeeRecords.filter((record) =>
+    matchesSearch(record.name, `${record.phone} ${record.email} ${record.designation_name ?? ''} ${record.department_name ?? ''}`)
+    && (workFilter === 'all' || record.employment_type === workFilter)
+    && (statusFilter === 'all' || (entries[cellKey(record.id, selectedDate)]?.status ?? 'not_marked') === statusFilter));
+  const visibleEmployees = employees.filter((employee) => {
+    const record = recordById.get(employee.person_id);
+    return matchesSearch(employee.name, `${record?.phone ?? ''} ${employee.designation_name ?? ''} ${employee.department_name ?? ''}`)
+      && (workFilter === 'all' || employee.employment_type === workFilter)
+      && (statusFilter === 'all' || (entries[cellKey(employee.person_id, selectedDate)]?.status ?? 'not_marked') === statusFilter)
+      && (scope === 'all' || selectedIds.has(employee.person_id));
+  });
+  const attendanceCounts = {
+    present: employees.filter((e) => entries[cellKey(e.person_id, selectedDate)]?.status === 'present').length,
+    absent: employees.filter((e) => entries[cellKey(e.person_id, selectedDate)]?.status === 'absent').length,
+    leave: employees.filter((e) => entries[cellKey(e.person_id, selectedDate)]?.status === 'leave').length,
+    half_day: employees.filter((e) => entries[cellKey(e.person_id, selectedDate)]?.status === 'half_day').length,
+  };
+  const allVisibleSelected = visibleEmployees.length > 0 && visibleEmployees.every((e) => selectedIds.has(e.person_id));
   const salaryDueTotal = obligations.reduce((sum, item) => sum + Number(item.balance_npr || 0), 0);
   const supplierDueTotal = supplierDues.reduce((sum, item) => sum + Number(item.balance_npr || 0), 0);
 
@@ -163,13 +226,13 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
     event.currentTarget.reset();
   };
 
-  return <section className="live-inventory-page" aria-label={mode === 'employees' ? 'Employee attendance' : 'Payments due'}>
+  return <section className="live-inventory-page employees-page" aria-label={mode === 'employees' ? 'Employees and attendance' : 'Payments due'}>
     <header className="page-title-row"><div>
       <h1>{mode === 'employees' ? 'Employees' : 'Payments due'}</h1>
       <p>{mode === 'employees'
-        ? 'Tick a day — saves automatically.'
+        ? 'Directory and attendance in one place — tick Present and it saves automatically.'
         : 'Salary and supplier dues in one place.'}</p>
-    </div>{mode === 'employees' && <button type="button" className="primary-action" onClick={() => setEmployeeModalOpen(true)}>+ Add employee</button>}</header>
+    </div>{mode === 'employees' && <button type="button" className="primary-action" onClick={() => setEmployeeModalOpen(true)}><UserPlus size={17} /> Add employee</button>}</header>
     {error && <ErrorState title="This needs attention" description={error} onRetry={() => void load()} />}
 
     {mode === 'employees' ? <>
@@ -186,67 +249,115 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
           <label>Base rate (NPR)<input placeholder="e.g. 30000" name="baseRateNpr" required min="0.01" inputMode="decimal" pattern="(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?" /></label>
         </div>
       </ModalShell>}
-      <section className="preview-table-panel panel list-panel" aria-label="Employees list">
-        <div className="preview-table-toolbar"><div className="preview-table-title"><h2>Employee directory</h2><p>{employeeRecords.length} {employeeRecords.length === 1 ? 'employee' : 'employees'}</p></div></div>
-        <div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Name</th><th>Phone</th><th>Work type</th><th>Pay</th><th>Rate (NPR)</th><th>Status today</th></tr></thead><tbody>
-          {employeeRecords.map((person) => { const todayEntry = entries[cellKey(person.id, today)]; return <tr key={person.id}><td><strong>{person.name}</strong>{person.email && <small>{person.email}</small>}</td><td>{person.phone || '—'}</td><td>{(person.employment_type ?? '—').replace('_', ' ')}</td><td>{person.pay_basis}</td><td>{formatNpr(Number(person.base_rate_npr || 0))}</td><td><span className={`record-status ${todayEntry?.status === 'present' ? 'status-positive' : todayEntry?.status === 'leave' ? 'status-warning' : 'status-neutral'}`}>{todayEntry ? todayEntry.status : 'Not marked'}</span></td></tr>; })}
-          {!employeeRecords.length && <tr><td colSpan={6}><EmptyState title="No employees yet" description="Add your first employee." action={<button type="button" className="primary-action" onClick={() => setEmployeeModalOpen(true)}>Add employee</button>} /></td></tr>}
-        </tbody></table></div>
-      </section>
-      <section className="preview-table-panel panel">
-        <div className="page-title-row"><div><h2>Attendance — last 5 days</h2>
-          <p>{formatDateLabel(days[0])} to {formatDateLabel(windowEnd)}{windowEnd === today ? ' (today)' : ''}. Previous days stay editable; ticking saves instantly.</p></div>
-          <div>
-            <label>Show 5 days ending<DateField aria-label="Attendance window end" value={windowEnd} onChange={(event) => setWindowEnd(event.target.value || today)} /></label>
-            {windowEnd !== today && <button type="button" className="secondary-action" onClick={() => setWindowEnd(today)}>Back to today</button>}
+      <nav className="employees-tabs" aria-label="Employees sections">
+        <button type="button" aria-pressed={tab === 'directory'} className={tab === 'directory' ? 'active' : ''} onClick={() => chooseTab('directory')}><Users size={18} /> Directory</button>
+        <button type="button" aria-pressed={tab === 'attendance'} className={tab === 'attendance' ? 'active' : ''} onClick={() => chooseTab('attendance')}><CalendarCheck2 size={18} /> Attendance</button>
+      </nav>
+      <div className="employees-summary" aria-label="Employee attendance summary">
+        <div><small>Total employees</small><strong>{employeeRecords.length}</strong></div>
+        <div className="present"><small>Present</small><strong>{attendanceCounts.present}</strong></div>
+        <div className="absent"><small>Absent</small><strong>{attendanceCounts.absent}</strong></div>
+        <div className="leave"><small>On leave</small><strong>{attendanceCounts.leave}</strong></div>
+        <div className="half"><small>Half day</small><strong>{attendanceCounts.half_day}</strong></div>
+      </div>
+      <div className="employees-toolbar">
+        <label className="employees-search"><Search size={17} /><input aria-label="Search employees" placeholder="Search name, phone, designation…" value={search} onChange={(e) => setSearch(e.target.value)} /></label>
+        <label>Work type<CustomSelect aria-label="Filter by work type" value={workFilter} onChange={(e) => setWorkFilter(e.target.value)}><option value="all">All work types</option><option value="full_time">Full-time</option><option value="part_time">Part-time</option><option value="daily_wage">Daily wage</option></CustomSelect></label>
+        <label>Status<CustomSelect aria-label="Filter by attendance status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}><option value="all">All statuses</option><option value="present">Present</option><option value="absent">Absent</option><option value="leave">Leave</option><option value="half_day">Half day</option><option value="not_marked">Not marked</option></CustomSelect></label>
+      </div>
+
+      {tab === 'directory' ? (
+      <section className="panel employees-directory" aria-label="Employees list">
+        <div className="employees-section-head"><div><h2>Employee directory</h2><p>{visibleRecords.length} of {employeeRecords.length} employees · attendance for {formatDateLabel(selectedDate)}</p></div>
+          <button type="button" className="primary-action" onClick={() => chooseTab('attendance')}><CalendarCheck2 size={17} /> Mark attendance</button></div>
+        <div className="employee-card-grid">
+          {visibleRecords.map((person) => { const entry = entries[cellKey(person.id, selectedDate)]; return (
+            <article className="employee-card" key={person.id}>
+              <span className="employee-avatar" aria-hidden="true">{initials(person.name)}</span>
+              <div className="employee-card-main"><strong>{person.name}</strong>
+                <small>{person.designation_name || (person.employment_type ?? 'Employee').replace('_', ' ')}{person.department_name ? ` · ${person.department_name}` : ''}</small>
+                <small>{person.phone || person.email || 'No contact saved'}</small></div>
+              <span className={`attendance-status-pill ${entry?.status ?? 'not_marked'}`}>{entry ? statusLabel(entry.status) : 'Not marked'}</span>
+              <div className="employee-card-meta"><span>{person.pay_basis} pay</span><strong>{formatNpr(Number(person.base_rate_npr || 0))}</strong></div>
+            </article>); })}
+          {!visibleRecords.length && <EmptyState title={employeeRecords.length ? 'No employees match' : 'No employees yet'} description={employeeRecords.length ? 'Try another search or filter.' : 'Add your first employee.'} action={<button type="button" className="primary-action" onClick={() => setEmployeeModalOpen(true)}>Add employee</button>} />}
+        </div>
+      </section>) : (<>
+      <section className="panel attendance-panel" aria-label="Attendance">
+        <div className="employees-section-head"><div><h2>Attendance</h2><p>Select employees, tick Present, or use bulk actions. Every change saves automatically.</p></div>
+          <label className="attendance-date">Date<DateField aria-label="Attendance date" value={selectedDate} onChange={(e) => { const next = e.target.value || today; setSelectedDate(next); setWindowEnd(next); }} /></label></div>
+        <div className="attendance-controls">
+          <label>Employees<CustomSelect aria-label="Attendance employee scope" value={scope} onChange={(e) => setScope(e.target.value as 'all' | 'selected')}>
+            <option value="all">All employees</option><option value="selected">Selected employees</option></CustomSelect></label>
+          <label className="attendance-select-all"><input type="checkbox" aria-label="Select all employees" checked={allVisibleSelected}
+            onChange={(e) => setSelectedIds(e.target.checked ? new Set(visibleEmployees.map((employee) => employee.person_id)) : new Set())} />
+            <span>Select all ({selectedIds.size} selected)</span></label>
+          <div className="attendance-bulk" aria-label="Bulk attendance actions">
+            <button type="button" disabled={bulkBusy} onClick={() => void bulkMark('present')}><Check size={16} /> Mark present</button>
+            <button type="button" disabled={bulkBusy} onClick={() => void bulkMark('absent')}>Mark absent</button>
+            <button type="button" disabled={bulkBusy} onClick={() => void bulkMark('leave')}>Mark leave</button>
+            <button type="button" disabled={bulkBusy} onClick={() => void bulkMark('half_day')}>Mark half day</button>
           </div>
         </div>
-        <div className="attendance-grid-wrap"><table className="preview-table attendance-grid">
-          <thead><tr><th>Employee</th>{days.map((day) => (
-            <th key={day} className="attendance-day-head">{dayName(day)}<small>{formatDateLabel(day)}{day === today ? ' · Today' : ''}</small></th>
-          ))}</tr></thead>
-          <tbody>
-            {employees.map((employee) => <tr key={employee.person_id}>
-              <td><strong>{employee.name}</strong><br /><small>{(employee.employment_type ?? '').replace('_', ' ')}</small></td>
-              {days.map((day) => {
-                const key = cellKey(employee.person_id, day);
-                const entry = entries[key];
-                const present = entry?.status === 'present';
-                const defaultHours = employee.employment_type === 'full_time' ? fullTimeDefaultHours() : (entry?.hours_worked && entry.hours_worked !== '0' ? entry.hours_worked : '8');
-                return <td key={day} className="attendance-cell">
-                  <label className="attendance-check">
-                    <input
-                      type="checkbox"
-                      aria-label={`${employee.name} present on ${formatDateLabel(day)}`}
-                      checked={present}
-                      onChange={(event) => void saveAttendance(employee, day, event.target.checked ? 'present' : 'absent', defaultHours)}
-                    />
-                    <span>{present ? 'Present' : entry?.status === 'leave' ? 'Leave' : entry ? 'Absent' : 'Mark'}</span>
-                  </label>
-                  {present && <input placeholder="e.g. 8"
-                    className="attendance-hours"
-                    aria-label={`Hours for ${employee.name} on ${formatDateLabel(day)}`}
-                    type="number" min="0" max="24" step="0.25"
-                    key={`${key}-${entry.hours_worked}`}
-                    defaultValue={entry.hours_worked === '0' ? defaultHours : entry.hours_worked}
-                    onBlur={(event) => {
-                      const hours = event.target.value || defaultHours;
-                      if (hours !== entry.hours_worked) void saveAttendance(employee, day, 'present', hours);
-                    }}
-                    onKeyDown={(event) => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur(); }}
-                  />}
-                  {present && <small> hrs</small>}
-                  {!present && entry?.status !== 'leave' && (
-                    <button type="button" className="attendance-leave" onClick={() => void saveAttendance(employee, day, 'leave', '0')}>Leave</button>
-                  )}
-                  {cellState[key] === 'saving' && <div className="attendance-saving">Saving…</div>}
-                  {cellState[key] === 'saved' && <div className="attendance-saved">Saved ✓</div>}
-                </td>;
-              })}
-            </tr>)}
-            {!employees.length && <tr><td colSpan={6}><EmptyState title="No employees yet" description="Add an employee to start recording attendance." action={<button type="button" className="primary-action" onClick={() => setEmployeeModalOpen(true)}>Add your first employee</button>} /></td></tr>}
-          </tbody></table></div>
+        <div className="attendance-row-list">
+          {visibleEmployees.map((employee) => {
+            const key = cellKey(employee.person_id, selectedDate);
+            const entry = entries[key];
+            const status = entry?.status;
+            const hours = entry?.hours_worked && entry.hours_worked !== '0' ? entry.hours_worked : status === 'half_day' ? '4' : defaultHoursFor(employee);
+            return <article className={`attendance-row ${status ?? 'not_marked'}`} key={employee.person_id}>
+              <label className="attendance-row-select"><input type="checkbox" aria-label={`Select ${employee.name}`} checked={selectedIds.has(employee.person_id)}
+                onChange={(e) => setSelectedIds((current) => { const next = new Set(current); if (e.target.checked) next.add(employee.person_id); else next.delete(employee.person_id); return next; })} /></label>
+              <span className="employee-avatar" aria-hidden="true">{initials(employee.name)}</span>
+              <div className="attendance-person"><strong>{employee.name}</strong>
+                <small>{employee.designation_name || (employee.employment_type ?? 'Employee').replace('_', ' ')}{employee.department_name ? ` · ${employee.department_name}` : ''}</small>
+                <span className={`attendance-status-pill ${status ?? 'not_marked'}`}>{status ? statusLabel(status) : 'Not marked'}</span></div>
+              <label className="attendance-present-check"><input type="checkbox" aria-label={`${employee.name} present on ${formatDateLabel(selectedDate)}`} checked={status === 'present'}
+                onChange={(e) => void saveAttendance(employee, selectedDate, e.target.checked ? 'present' : 'absent', hours, entry?.check_in ?? '', entry?.check_out ?? '')} /><span>Present</span></label>
+              <div className="attendance-status-controls" role="group" aria-label={`Attendance status for ${employee.name}`}>
+                {(['present', 'absent', 'leave', 'half_day'] as AttendanceStatus[]).map((option) => (
+                  <button key={option} type="button" aria-pressed={status === option} className={status === option ? 'active' : ''}
+                    onClick={() => void saveAttendance(employee, selectedDate, option, option === 'present' ? hours : option === 'half_day' ? '4' : '0', entry?.check_in ?? '', entry?.check_out ?? '')}>{statusLabel(option)}</button>))}
+              </div>
+              <div className="attendance-time-fields">
+                <label>Hours<input aria-label={`Hours for ${employee.name} on ${formatDateLabel(selectedDate)}`} type="number" min="0" max="24" step="0.25"
+                  key={`${key}-${entry?.hours_worked ?? ''}`} defaultValue={status === 'present' || status === 'half_day' ? hours : ''}
+                  placeholder="e.g. 8" disabled={status !== 'present' && status !== 'half_day'}
+                  onBlur={(e) => { if (status && e.target.value && e.target.value !== entry?.hours_worked) void saveAttendance(employee, selectedDate, status, e.target.value, entry?.check_in ?? '', entry?.check_out ?? ''); }} /></label>
+                <label>Check in<input aria-label={`Check in for ${employee.name}`} placeholder="09:00" maxLength={5} key={`${key}-in-${entry?.check_in ?? ''}`} defaultValue={entry?.check_in ?? ''}
+                  onBlur={(e) => { if (status && e.target.value !== (entry?.check_in ?? '')) void saveAttendance(employee, selectedDate, status, hours, e.target.value, entry?.check_out ?? ''); }} /></label>
+                <label>Check out<input aria-label={`Check out for ${employee.name}`} placeholder="17:00" maxLength={5} key={`${key}-out-${entry?.check_out ?? ''}`} defaultValue={entry?.check_out ?? ''}
+                  onBlur={(e) => { if (status && e.target.value !== (entry?.check_out ?? '')) void saveAttendance(employee, selectedDate, status, hours, entry?.check_in ?? '', e.target.value); }} /></label>
+              </div>
+              <span className="attendance-save-state">{cellState[key] === 'saving' ? 'Saving…' : cellState[key] === 'saved' ? 'Saved ✓' : ''}</span>
+            </article>;
+          })}
+          {!visibleEmployees.length && <EmptyState title={employees.length ? 'No employees to show' : 'No employees yet'} description={scope === 'selected' ? 'Select employees in All employees view first.' : 'Add an employee to start recording attendance.'} action={<button type="button" className="primary-action" onClick={() => setEmployeeModalOpen(true)}>Add employee</button>} />}
+        </div>
       </section>
+      <div className="attendance-secondary-grid">
+        <section className="panel attendance-history" aria-label="Attendance history">
+          <div className="employees-section-head"><div><h2>Attendance history</h2><p>{formatDateLabel(days[0])} to {formatDateLabel(windowEnd)} · previous days stay editable from the date picker.</p></div>
+            <label>Show 5 days ending<DateField aria-label="Attendance window end" value={windowEnd} onChange={(e) => setWindowEnd(e.target.value || today)} /></label></div>
+          <div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Employee</th><th>Date</th><th>Status</th><th>Hours</th><th>In–Out</th><th>Source</th></tr></thead><tbody>
+            {Object.values(entries).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 50).map((entry) => (
+              <tr key={cellKey(entry.person_id, entry.date)}><td><strong>{employees.find((e) => e.person_id === entry.person_id)?.name ?? 'Employee'}</strong></td>
+              <td>{formatDateLabel(entry.date)}</td><td><span className={`attendance-status-pill ${entry.status}`}>{statusLabel(entry.status)}</span></td>
+              <td>{entry.hours_worked}</td><td>{entry.check_in || '—'}–{entry.check_out || '—'}</td><td>{entry.source || 'manual'}</td></tr>))}
+            {!Object.keys(entries).length && <tr><td colSpan={6}><EmptyState title="No attendance history yet" description="Marked attendance will appear here." /></td></tr>}
+          </tbody></table></div>
+        </section>
+        <aside className="panel attendance-kiosk" aria-label="QR kiosk and leave">
+          <h2><Clock3 size={19} /> QR kiosk</h2>
+          <p>Generate a 60-second rotating code for employee check-in.</p>
+          <button type="button" className="primary-action" onClick={() => void generateKiosk()}>Generate kiosk code</button>
+          {kiosk && <div className="kiosk-box" role="status"><strong>{kiosk.token}</strong><small>Expires {new Date(kiosk.expiresAt).toLocaleTimeString()}</small></div>}
+          <hr />
+          <h2>Leave</h2><p>Approved leave automatically appears as Leave in attendance.</p>
+          <button type="button" className="secondary-action" onClick={() => onNavigate ? onNavigate('leave') : window.location.assign('/leave')}>Open Leave Management</button>
+        </aside>
+      </div>
+      </>)}
     </> : <>
       <div className="payments-due-cards">
         <div className="reports-stat"><small>Salary due (employees)</small><strong>{formatNpr(salaryDueTotal)}</strong></div>
@@ -285,6 +396,15 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
   </section>;
 }
 
+function statusLabel(status: AttendanceStatus): string {
+  return status === 'half_day' ? 'Half day' : status.charAt(0).toUpperCase() + status.slice(1);
+}
+function initials(name: string): string {
+  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || 'E';
+}
+function defaultHoursFor(employee: Employee): string {
+  return employee.employment_type === 'full_time' ? fullTimeDefaultHours() : '8';
+}
 function fullTimeDefaultHours(): string {
   try { return localStorage.getItem('projecterp.defaultFullTimeHours') || '8'; } catch { return '8'; }
 }

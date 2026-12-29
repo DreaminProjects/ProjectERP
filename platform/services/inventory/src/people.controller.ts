@@ -28,10 +28,14 @@ export class PeopleController {
   ) {
     const context = getContext(tenant, user, permissions, 'people:read');
     const result = await this.database.query(
-      `SELECT id, record_type, name, phone, email, employment_type, pay_basis,
-              base_rate_npr::text, active, created_at
-       FROM people_records WHERE tenant_id = $1 AND active = true
-       ORDER BY record_type, lower(name)`,
+      `SELECT p.id, p.record_type, p.name, p.phone, p.email, p.employment_type, p.pay_basis,
+              p.base_rate_npr::text, p.active, p.created_at,
+              d.name AS department_name, g.name AS designation_name
+       FROM people_records p
+       LEFT JOIN hr_departments d ON d.tenant_id = p.tenant_id AND d.id = p.department_id
+       LEFT JOIN hr_designations g ON g.tenant_id = p.tenant_id AND g.id = p.designation_id
+       WHERE p.tenant_id = $1 AND p.active = true
+       ORDER BY p.record_type, lower(p.name)`,
       [context.tenantId],
     );
     return { records: result.rows };
@@ -96,14 +100,20 @@ export class PeopleController {
     const spanDays = (Date.parse(end) - Date.parse(start)) / 86400000;
     if (spanDays > 62) throw new BadRequestException('Attendance range is limited to 62 days.');
     const employees = await this.database.query(
-      `SELECT id AS person_id, name, employment_type FROM people_records
-       WHERE tenant_id = $1 AND record_type = 'employee' AND active = true
-       ORDER BY lower(name)`,
+      `SELECT p.id AS person_id, p.name, p.employment_type,
+              d.name AS department_name, g.name AS designation_name
+       FROM people_records p
+       LEFT JOIN hr_departments d ON d.tenant_id = p.tenant_id AND d.id = p.department_id
+       LEFT JOIN hr_designations g ON g.tenant_id = p.tenant_id AND g.id = p.designation_id
+       WHERE p.tenant_id = $1 AND p.record_type = 'employee' AND p.active = true
+       ORDER BY lower(p.name)`,
       [context.tenantId],
     );
     const entries = await this.database.query(
       `SELECT a.person_id, a.attendance_date::text AS date, a.status,
-              a.hours_worked::text AS hours_worked, COALESCE(a.note, '') AS note
+              a.hours_worked::text AS hours_worked, COALESCE(a.note, '') AS note,
+              COALESCE(a.check_in, '') AS check_in, COALESCE(a.check_out, '') AS check_out,
+              COALESCE(a.source, 'manual') AS source
        FROM attendance_entries a
        JOIN people_records p ON p.tenant_id = a.tenant_id AND p.id = a.person_id
        WHERE a.tenant_id = $1 AND p.record_type = 'employee' AND p.active = true
@@ -167,15 +177,16 @@ export class PeopleController {
     const input = parseAttendance(body);
     const result = await this.database.query(
       `INSERT INTO attendance_entries
-         (id, tenant_id, person_id, attendance_date, status, hours_worked, note, created_by)
-       SELECT $1, $2, id, $4::date, $5, $6, $7, $8
+         (id, tenant_id, person_id, attendance_date, status, hours_worked, note, check_in, check_out, source, created_by)
+       SELECT $1, $2, id, $4::date, $5, $6, $7, $8, $9, 'manual', $10
        FROM people_records WHERE tenant_id = $2 AND id = $3
          AND record_type = 'employee' AND active = true
        ON CONFLICT (tenant_id, person_id, attendance_date)
        DO UPDATE SET status = EXCLUDED.status, hours_worked = EXCLUDED.hours_worked,
-                     note = EXCLUDED.note, created_by = EXCLUDED.created_by
-       RETURNING id, person_id, attendance_date, status, hours_worked::text, note`,
-      [randomUUID(), context.tenantId, input.personId, input.date, input.status, input.hours, input.note, context.userId],
+                     note = EXCLUDED.note, check_in = EXCLUDED.check_in,
+                     check_out = EXCLUDED.check_out, source = 'manual', created_by = EXCLUDED.created_by
+       RETURNING id, person_id, attendance_date, status, hours_worked::text, note, check_in, check_out`,
+      [randomUUID(), context.tenantId, input.personId, input.date, input.status, input.hours, input.note, input.checkIn, input.checkOut, context.userId],
     );
     if (!result.rowCount) throw new ConflictException('Active employee not found in this workspace.');
     return { attendance: result.rows[0] };
@@ -362,15 +373,17 @@ function parseRecord(value: unknown) {
 function parseAttendance(value: unknown) {
   const body = asObject(value);
   if (!isUuid(body.personId)) throw new BadRequestException('Select a valid employee.');
-  if (!['present', 'absent', 'leave'].includes(String(body.status))) throw new BadRequestException('Invalid attendance status.');
+  if (!['present', 'absent', 'leave', 'half_day'].includes(String(body.status))) throw new BadRequestException('Invalid attendance status.');
   const hours = readDecimal(body.hoursWorked ?? '0', 'Hours worked', 2, true);
-  if (body.status !== 'present' && hours !== '0') throw new BadRequestException('Only present employees can have worked hours.');
+  if (!['present', 'half_day'].includes(String(body.status)) && hours !== '0') throw new BadRequestException('Only present or half-day employees can have worked hours.');
   return {
     personId: body.personId,
     date: readDate(body.date, 'Attendance date'),
     status: body.status,
     hours,
     note: readText(body.note ?? '', 'Note', 240, true),
+    checkIn: readTime(body.checkIn ?? '', 'Check in'),
+    checkOut: readTime(body.checkOut ?? '', 'Check out'),
   };
 }
 
@@ -426,6 +439,11 @@ function readDecimal(value: unknown, label: string, precision: number, allowZero
   return value;
 }
 
+function readTime(value: unknown, label: string): string {
+  const time = readText(value, label, 5, true);
+  if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new BadRequestException(`${label} must use HH:MM.`);
+  return time;
+}
 function readDate(value: unknown, label: string): string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     throw new BadRequestException(`${label} must be a valid date.`);
