@@ -277,7 +277,7 @@ export function HrPage({ accessToken, section }: { accessToken: string; section:
 
       {(section === 'whatsapp' || section === 'sms') && <>
         <div className="panel live-form-card"><h2>Provider status: not configured</h2>
-          <p>{section === 'whatsapp' ? 'Messages are saved to the outbox. Use the WhatsApp share link to send from your own WhatsApp until a provider is configured.' : 'Messages are saved to the outbox only. No SMS is sent until an SMS provider is configured.'}</p>
+          <p>{section === 'whatsapp' ? 'Messages are saved to the outbox. For customer lead links and QR campaigns, open CRM Pipeline → WhatsApp lead links. Manual capture only.' : 'Messages are saved to the outbox only. No SMS is sent until an SMS provider is configured.'}</p>
           {shareUrl && <a className="primary-action" href={shareUrl} target="_blank" rel="noreferrer">Open WhatsApp share link</a>}
         </div>
         <div className="hr-grid-2">

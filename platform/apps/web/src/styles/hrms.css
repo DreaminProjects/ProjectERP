@@ -148,3 +148,6 @@
   .ops-day-name{font-size:9.5px}.ops-day.large{min-height:96px}
   .ops-weekdays span{font-size:9.5px;padding:9px 1px}
 }
+
+.sidebar .nav-group{margin-bottom:14px}.sidebar .nav-item{min-height:44px;margin:2px 0;white-space:nowrap}
+.sidebar .nav-item span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

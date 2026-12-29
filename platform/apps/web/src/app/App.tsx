@@ -738,7 +738,7 @@ export function App() {
           {activePage === 'customers' && <BusinessTransactionsPage key="customers" accessToken={accessToken} mode="customer" title="Customers" />}
           {activePage === 'employees' && <PeoplePage key="employees" accessToken={accessToken} mode="employees" onNavigate={(page) => navigateTo(page as PageId)} />}
           {activePage === 'payroll' && <PaymentsPage key="payments" accessToken={accessToken} businessName={user.tenantName || user.displayName} />}
-          {activePage === 'crm' && <CrmPage accessToken={accessToken} onNavigate={(page) => navigateTo(page as PageId)} />}
+          {activePage === 'crm' && <CrmPage accessToken={accessToken} businessName={currentDashboard.label} onNavigate={(page) => navigateTo(page as PageId)} />}
           {isHrPage(activePage) && activePage !== 'crm' && <HrPage key={activePage} accessToken={accessToken} section={activePage as never} />}
 
           {activePage !== 'overview' && activePage !== 'orders' && activePage !== 'review' && !isTransactionPage(activePage) && !isPeoplePage(activePage) && !isHrPage(activePage) && (
