@@ -576,7 +576,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
 
       {isDocument ? (
         <>
-        {mode === 'sale' && !loading && availableProducts.length === 0 && (
+        {mode === 'sale' && !loading && !error && availableProducts.length === 0 && (
           <div className="live-form-message error" role="status">
             No products are in stock at {warehouseCode}. Receive or add stock before recording a sale.
           </div>
@@ -597,6 +597,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
             onInlineDraftChange={setInlineNewParty}
             fieldId="txn-party"
             fieldError={fieldErrors.party}
+            unavailable={Boolean(error)}
           />
           </section>
           <section className="ledger-section ledger-meta-row" aria-label="Reference and warehouse">

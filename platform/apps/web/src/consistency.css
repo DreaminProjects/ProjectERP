@@ -55,6 +55,11 @@ strong, .record-primary { color: var(--hrms-text); font-variant-numeric: tabular
 .txn-preview-table th:nth-child(5), .txn-preview-table td:nth-child(5) { width: 18%; }
 .txn-preview-table th:nth-child(6), .txn-preview-table td:nth-child(6) { width: 18%; }
 .txn-preview-table td { height: 40px; }
+.page-wrap .txn-preview table.preview-table.txn-preview-table { min-width: 0; }
+.txn-preview-table th, .txn-preview-table td { padding: 8px 4px; overflow: hidden; text-overflow: ellipsis; }
+.txn-preview-table th:first-child, .txn-preview-table td:first-child { padding-left: 6px; }
+.txn-preview-table th:last-child, .txn-preview-table td:last-child { padding-right: 6px; text-align: right; }
+.txn-preview-table th:nth-child(5), .txn-preview-table td:nth-child(5) { text-align: right; }
 
 /* Integrated totals footer: inside the form panel, below Payment/Notes,
    same width/padding, hairline divider only — no separate floating bar. */

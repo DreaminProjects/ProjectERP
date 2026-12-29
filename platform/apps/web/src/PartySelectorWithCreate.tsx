@@ -34,6 +34,8 @@ interface Props {
   fieldError?: string;
   /** One searchable select + small create link/modal; details live on the party page. */
   compact?: boolean;
+  /** Parent load failed: never claim no contacts exist. */
+  unavailable?: boolean;
 }
 
 export function PartySelectorWithCreate({
@@ -49,6 +51,7 @@ export function PartySelectorWithCreate({
   fieldId,
   fieldError,
   compact = false,
+  unavailable = false,
 }: Props) {
   const [search, setSearch] = useState('');
   const [quickOpen, setQuickOpen] = useState(false);
@@ -192,7 +195,12 @@ export function PartySelectorWithCreate({
         </label>}
       </div>
 
-      {noContactsFound && !quickOpen && (
+      {unavailable && parties.length === 0 && !quickOpen && (
+        <div className="party-empty-banner" role="status">
+          <span>{label} contacts could not be loaded. Use Try again above.</span>
+        </div>
+      )}
+      {!unavailable && noContactsFound && !quickOpen && (
         <div className="party-empty-banner" role="status">
           <span>
             {parties.length === 0

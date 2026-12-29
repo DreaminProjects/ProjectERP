@@ -102,3 +102,12 @@ test('supervisor: gateway binds $PORT before migrations/services (Render port sc
   assert.ok(gatewayStart > -1 && migrations > gatewayStart, 'gateway must start before migrations');
   assert.ok(services > migrations, 'services start after migrations');
 });
+
+test('supervisor: downstream not-ready is non-fatal; notifications pool is @Optional', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const supervisor = fs.readFileSync(path.join(__dirname, '..', 'infra', 'render', 'supervisor.cjs'), 'utf8');
+  assert.match(supervisor, /not ready yet, continuing/);
+  const notifications = fs.readFileSync(path.join(__dirname, '..', 'services', 'inventory', 'src', 'notifications.controller.ts'), 'utf8');
+  assert.match(notifications, /constructor\(@Optional\(\) pool\?: Pool\)/);
+});

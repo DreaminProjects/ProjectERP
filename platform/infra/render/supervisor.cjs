@@ -191,8 +191,16 @@ async function main() {
     supervise(service.name, serviceEntry(service), childEnv(service, process.env));
   }
   for (const service of SERVICES) {
-    await waitReady(service.name, `http://127.0.0.1:${service.port}/health/ready`);
-    console.info(`[supervisor] ${service.name} ready`);
+    try {
+      await waitReady(service.name, `http://127.0.0.1:${service.port}/health/ready`);
+      console.info(`[supervisor] ${service.name} ready`);
+    } catch (error) {
+      // Never kill the whole container because one downstream is slow/crashing:
+      // supervise() keeps restarting it and gateway /health/ready stays honest
+      // 503 until it recovers. Fatal shutdown here looped every ~90s and took
+      // login down with it (2026-12-29).
+      console.error(`[supervisor] ${service.name} not ready yet, continuing: ${error instanceof Error ? error.message : error}`);
+    }
   }
   console.info('[supervisor] all services ready');
 }
