@@ -1,4 +1,5 @@
 import { BrandLogo } from './brand';
+import { AdminControlCenter } from './AdminControl';
 import { useEffect, useState } from 'react';
 import { ArrowLeft, BadgeCheck, Building2, CheckCircle, Clock3, CreditCard, Inbox, LockKeyhole, LogOut, ReceiptText, ShieldCheck, Store, TimerOff, Users } from 'lucide-react';
 import { TurnstileWidget, turnstileSiteKey } from './Turnstile';
@@ -647,75 +648,7 @@ export function AdminPortal() {
     );
   }
 
-  return (
-    <main className="admin-page">
-      <header className="admin-header">
-        <div className="admin-header-brand"><BrandLogo className="brand-logo-admin" /><div><strong>Platform control center</strong><small>Signed in as {adminName}</small></div></div>
-        <button className="portal-secondary" type="button" onClick={() => void logout()}><LogOut size={15} /> Sign out</button>
-      </header>
-      {error && <p className="portal-error admin-error" role="alert">{error}</p>}
-      {activationUrl && <section className="admin-alert"><strong>Owner activation link created</strong><p>Workspace slug: <b>{activationSlug}</b>. {notice || 'Share this one-time link securely if email did not arrive.'} It expires in 48 hours.</p><a href={activationUrl}>{activationUrl}</a><button type="button" onClick={() => setActivationUrl('')}>Dismiss</button></section>}
-      {busy && !data ? <p className="portal-loading">Loading administrator data…</p> : data && <>
-        <section className="admin-metrics" aria-label="Platform summary">
-          {[
-            { label: 'Clients', value: data.dashboard.totalClients, Icon: Building2 },
-            { label: 'Trial requests', value: data.dashboard.pendingTrials, Icon: Inbox },
-            { label: 'Active trials', value: data.dashboard.activeTrials, Icon: Clock3 },
-            { label: 'Expired trials', value: data.dashboard.expiredTrials, Icon: TimerOff },
-            { label: 'Paid subscriptions', value: data.dashboard.activeSubscriptions, Icon: BadgeCheck },
-            { label: 'Payments to verify', value: data.dashboard.pendingPayments, Icon: ReceiptText },
-          ].map(({ label, value, Icon }) => (
-            <article key={label}>
-              <span className="admin-metric-icon"><Icon size={16} /></span>
-              <span className="admin-metric-label">{label}</span>
-              <strong>{value}</strong>
-            </article>
-          ))}
-        </section>
-        <section className="admin-section">
-          <div className="admin-section-head"><div><h2>Email delivery</h2><p>{data.emailStatus?.configured ? `Resend configured · From ${data.emailStatus.from}` : 'Not configured — add RESEND_API_KEY and EMAIL_FROM in Render, then redeploy.'}</p></div><button type="button" onClick={() => void sendEmailTest()}>Send test email</button></div>
-        </section>
-        <section className="admin-section">
-          <div className="admin-section-head"><div><h2>Trial requests</h2><p>Approve a business to start its 15-day free trial.</p></div></div>
-          {data.trials.filter((trial) => trial.status === 'pending').length === 0 && <div className="admin-empty"><Inbox size={20} /><p>No pending requests.</p><small>New trial requests from the website will appear here.</small></div>}
-          {data.trials.filter((trial) => trial.status === 'pending').map((trial) => (
-            <article className="admin-row" key={trial.id}>
-              <div><strong>{trial.company_name}</strong><p>{trial.business_type.replace('_', ' ')} · {trial.location} · {trial.owner_name} ({trial.owner_email})</p><small>{trial.plan_name} · NPR {formatMoney(trial.monthly_price_npr)}/month {trial.company_domain ? `· ${trial.company_domain}` : ''}</small></div>
-              <div className="admin-actions"><button type="button" onClick={() => void decideTrial(trial.id, true)}>Approve 15-day trial</button><ConfirmButton confirmLabel="Confirm reject?" onConfirm={() => void decideTrial(trial.id, false)}>Reject</ConfirmButton></div>
-            </article>
-          ))}
-        </section>
-        <section className="admin-section">
-          <div className="admin-section-head"><div><h2>Plan configuration</h2><p>Pricing, user limits and included features for each plan. Changes apply when you save a plan.</p></div></div>
-          {data.plans.map((plan) => (
-            <PlanEditor key={plan.code} plan={plan} onSave={() => void savePlan(plan)} onChange={(updated) => setData((current) => current ? { ...current, plans: current.plans.map((item) => item.code === plan.code ? updated : item) } : current)} />
-          ))}
-        </section>
-        <section className="admin-section">
-          <div className="admin-section-head"><div><h2>Clients and discounts</h2><p>Workspaces on the platform, their plan and any discount.</p></div></div>
-          {data.clients.map((client) => (
-            <ClientRow key={client.id} client={client} onSaveDiscount={saveDiscount} onIssueInvite={issueOwnerInvite} />
-          ))}
-        </section>
-        <section className="admin-section">
-          <div className="admin-section-head"><div><h2>Manual payments</h2><p>Verify payment proof submitted by workspace owners.</p></div></div>
-          {data.payments.map((payment) => (
-            <article className="admin-row" key={payment.id}>
-              <div><strong>{payment.company_name} · NPR {formatMoney(payment.payable_amount_npr)}</strong><p>{payment.plan_code} · Transaction {payment.transaction_reference}</p><small>{payment.status} · {new Date(payment.submitted_at).toLocaleString()}</small></div>
-              <div className="admin-actions">
-                <button type="button" onClick={() => void downloadReceipt(payment.id, payment.receipt_file_name)}>Download receipt</button>
-                {payment.status === 'pending' && <>
-                  <button type="button" onClick={() => void decidePayment(payment.id, true)}>Verify</button>
-                  <ConfirmButton confirmLabel="Confirm reject?" onConfirm={() => void decidePayment(payment.id, false)}>Reject</ConfirmButton>
-                </>}
-              </div>
-            </article>
-          ))}
-          {data.payments.length === 0 && <div className="admin-empty"><CreditCard size={20} /><p>No payment submissions yet.</p><small>Free trials do not create payment records.</small></div>}
-        </section>
-      </>}
-    </main>
-  );
+  return <AdminControlCenter accessToken={accessToken} adminName={adminName} onLogout={() => void logout()} />;
 }
 
 export function OwnerBillingPage({ accessToken, displayName, onBack, onLogout }: OwnerBillingProps) {
@@ -780,6 +713,7 @@ export function OwnerBillingPage({ accessToken, displayName, onBack, onLogout }:
         },
         body: JSON.stringify({
           transactionReference: form.get('transactionReference'),
+          ...(String(form.get('discountCode') ?? '').trim() ? { discountCode: String(form.get('discountCode')).trim() } : {}),
           receiptContentType: file.type,
           receiptFileName: file.name,
           receiptBase64,
@@ -823,6 +757,7 @@ export function OwnerBillingPage({ accessToken, displayName, onBack, onLogout }:
         {billing && billing.effectiveStatus !== 'trialing' && <form className="portal-form" noValidate onSubmit={(event) => void submitPayment(event)}>
           <h2>Submit a bank or wallet payment</h2>
           <label>Transaction reference<FieldHint id="pay-ref-hint">The reference from your bank/wallet payment, e.g. TXN-884120.</FieldHint><input name="transactionReference" placeholder="e.g. TXN-884120" maxLength={160} aria-describedby="pay-ref-hint" /></label>
+          <label>Discount code (optional)<FieldHint id="pay-discount-hint">If the platform gave you a code, e.g. NEWYEAR50. It replaces any account discount for this payment.</FieldHint><input name="discountCode" placeholder="e.g. NEWYEAR50" maxLength={32} aria-describedby="pay-discount-hint" /></label>
           <label>Receipt<FieldHint id="pay-receipt-hint">JPG, PNG or PDF screenshot of the payment, up to 5 MB.</FieldHint><input name="receipt" type="file" accept="image/jpeg,image/png,application/pdf" aria-describedby="pay-receipt-hint" /></label>
           <button className="portal-primary" type="submit" disabled={submitting}>{submitting ? 'Submitting…' : 'Submit payment for verification'}</button>
         </form>}

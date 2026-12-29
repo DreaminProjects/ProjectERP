@@ -1,12 +1,14 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpException,
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Query,
   Patch,
   Post,
   Req,
@@ -26,6 +28,12 @@ import {
   AdminForgotPasswordDto,
   AdminResetPasswordDto,
   ApplyDiscountDto,
+  ChangePlanDto,
+  ConvertPaidDto,
+  CreateClientDto,
+  DiscountCodeDto,
+  ExtendTrialDto,
+  PlatformSettingsDto,
   OwnerForgotPasswordDto,
   OwnerResetPasswordDto,
   PaymentDecisionDto,
@@ -369,6 +377,121 @@ export class BillingController {
     const adminId = await this.requireAdmin(request);
     const result = await this.billing.decidePayment(paymentId, 'reject', input.note, adminId);
     return { status: 'rejected', deliveryStatus: result.deliveryStatus };
+  }
+
+
+  @Get('admin/overview')
+  async adminOverview(@Query('days') days: string | undefined, @Req() request: Request): Promise<unknown> {
+    await this.requireAdmin(request);
+    return this.billing.getAdminOverview(Number(days) || 30);
+  }
+
+  @Get('admin/settings')
+  async platformSettings(@Req() request: Request): Promise<unknown> {
+    await this.requireAdmin(request);
+    return this.billing.getPlatformSettings();
+  }
+
+  @Patch('admin/settings')
+  async updatePlatformSettings(@Body() input: PlatformSettingsDto, @Req() request: Request): Promise<unknown> {
+    const adminId = await this.requireAdmin(request);
+    return this.billing.updatePlatformSettings(
+      { platformName: input.platformName, supportEmail: input.supportEmail ?? '', trialDays: input.trialDays, activationExpiryHours: input.activationExpiryHours },
+      adminId,
+    );
+  }
+
+  @Post('admin/clients')
+  @HttpCode(201)
+  async createClient(@Body() input: CreateClientDto, @Req() request: Request): Promise<unknown> {
+    const adminId = await this.requireAdmin(request);
+    return this.billing.createClient(input, adminId);
+  }
+
+  @Get('admin/clients/:tenantId')
+  async clientDetail(@Param('tenantId', new ParseUUIDPipe()) tenantId: string, @Req() request: Request): Promise<unknown> {
+    await this.requireAdmin(request);
+    return this.billing.getClientDetail(tenantId);
+  }
+
+  @Post('admin/clients/:tenantId/suspend')
+  async suspendClient(@Param('tenantId', new ParseUUIDPipe()) tenantId: string, @Req() request: Request): Promise<{ status: string }> {
+    const adminId = await this.requireAdmin(request);
+    await this.billing.setClientSuspended(tenantId, true, adminId);
+    return { status: 'suspended' };
+  }
+
+  @Post('admin/clients/:tenantId/reactivate')
+  async reactivateClient(@Param('tenantId', new ParseUUIDPipe()) tenantId: string, @Req() request: Request): Promise<{ status: string }> {
+    const adminId = await this.requireAdmin(request);
+    await this.billing.setClientSuspended(tenantId, false, adminId);
+    return { status: 'active' };
+  }
+
+  @Patch('admin/clients/:tenantId/plan')
+  async changeClientPlan(@Param('tenantId', new ParseUUIDPipe()) tenantId: string, @Body() input: ChangePlanDto, @Req() request: Request): Promise<{ status: string }> {
+    const adminId = await this.requireAdmin(request);
+    await this.billing.changeClientPlan(tenantId, input.planCode, adminId);
+    return { status: 'updated' };
+  }
+
+  @Post('admin/clients/:tenantId/extend-trial')
+  async extendTrial(@Param('tenantId', new ParseUUIDPipe()) tenantId: string, @Body() input: ExtendTrialDto, @Req() request: Request): Promise<{ status: string }> {
+    const adminId = await this.requireAdmin(request);
+    await this.billing.extendTrial(tenantId, input.days, adminId);
+    return { status: 'extended' };
+  }
+
+  @Post('admin/clients/:tenantId/convert-paid')
+  async convertPaid(@Param('tenantId', new ParseUUIDPipe()) tenantId: string, @Body() input: ConvertPaidDto, @Req() request: Request): Promise<{ status: string }> {
+    const adminId = await this.requireAdmin(request);
+    await this.billing.convertToPaid(tenantId, input.months, adminId);
+    return { status: 'active' };
+  }
+
+  @Get('admin/activations')
+  async activations(@Req() request: Request): Promise<unknown[]> {
+    await this.requireAdmin(request);
+    return this.billing.listActivations();
+  }
+
+  @Post('admin/activations/:id/revoke')
+  async revokeActivation(@Param('id', new ParseUUIDPipe()) id: string, @Req() request: Request): Promise<{ status: string }> {
+    const adminId = await this.requireAdmin(request);
+    await this.billing.revokeActivation(id, adminId);
+    return { status: 'revoked' };
+  }
+
+  @Get('admin/discount-codes')
+  async discountCodes(@Req() request: Request): Promise<unknown[]> {
+    await this.requireAdmin(request);
+    return this.billing.listDiscountCodes();
+  }
+
+  @Post('admin/discount-codes')
+  @HttpCode(201)
+  async createDiscountCode(@Body() input: DiscountCodeDto, @Req() request: Request): Promise<unknown> {
+    const adminId = await this.requireAdmin(request);
+    return this.billing.saveDiscountCode(input, adminId);
+  }
+
+  @Patch('admin/discount-codes/:id')
+  async updateDiscountCode(@Param('id', new ParseUUIDPipe()) id: string, @Body() input: DiscountCodeDto, @Req() request: Request): Promise<unknown> {
+    const adminId = await this.requireAdmin(request);
+    return this.billing.saveDiscountCode(input, adminId, id);
+  }
+
+  @Delete('admin/discount-codes/:id')
+  async deleteDiscountCode(@Param('id', new ParseUUIDPipe()) id: string, @Req() request: Request): Promise<{ status: string }> {
+    const adminId = await this.requireAdmin(request);
+    await this.billing.deleteDiscountCode(id, adminId);
+    return { status: 'deleted' };
+  }
+
+  @Get('admin/email-log')
+  async emailLog(@Req() request: Request): Promise<unknown[]> {
+    await this.requireAdmin(request);
+    return this.billing.listEmailLog();
   }
 
   @Get('me')

@@ -32,6 +32,7 @@ import './receipt-preview.css';
 import './crm.css';
 import './consistency.css';
 import './list-shell.css';
+import './admin.css';
 import './modal.css';
 import { prewarmApi } from './prewarm';
 

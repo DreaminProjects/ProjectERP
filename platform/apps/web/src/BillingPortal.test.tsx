@@ -69,9 +69,24 @@ describe('billing onboarding pages', () => {
 });
 
 describe('platform admin dashboard', () => {
-  it('renders plan features as labelled checkbox rows grouped by category', async () => {
+  it('renders control center and plan features as labelled checkbox rows', async () => {
     const { AdminPortal } = await import('./BillingPortal');
-    const dashboard = { totalClients: 1, pendingTrials: 0, activeTrials: 0, expiredTrials: 0, activeSubscriptions: 0, pendingPayments: 0 };
+    const overview = {
+      days: 30,
+      kpis: {
+        clients: { value: 1, period: 1, previous: 0, percent: null },
+        trialRequests: { value: 0, period: 0, previous: 0, percent: null },
+        activeTrials: { value: 1, period: 1, previous: 0, percent: null },
+        expiredTrials: { value: 0, period: 0, previous: 0, percent: null },
+        paidSubscriptions: { value: 0, period: 0, previous: 0, percent: null },
+      },
+      pendingPayments: 0,
+      revenue: { periodNpr: '0.00', totalNpr: '0.00', pendingNpr: '0.00' },
+      trialStatus: { activeTrials: 1, avgDaysLeft: 12 },
+      series: [{ day: '2026-12-29', clients: 1, trials: 1, subscriptions: 0 }],
+      planDistribution: [{ code: 'starter', name: 'Starter', clients: 1 }],
+      activity: [],
+    };
     const plans = [{
       code: 'starter', name: 'Starter', monthly_price_npr: '900.00', max_users: 1,
       features: [
@@ -81,23 +96,23 @@ describe('platform admin dashboard', () => {
     }];
     const fetchMock = vi.fn((url: string) => {
       if (url.endsWith('/admin/refresh')) return Promise.resolve(response({ accessToken: 'token', admin: { displayName: 'Krishna' } }));
-      if (url.endsWith('/admin/dashboard')) return Promise.resolve(response(dashboard));
+      if (url.includes('/admin/overview')) return Promise.resolve(response(overview));
       if (url.endsWith('/admin/plans')) return Promise.resolve(response(plans));
+      if (url.endsWith('/admin/settings')) return Promise.resolve(response({ platform_name: 'Softvisory', support_email: '', trial_days: 15, activation_expiry_hours: 48 }));
+      if (url.endsWith('/admin/email-status')) return Promise.resolve(response({ configured: false, from: null, appUrl: 'https://example.com' }));
       return Promise.resolve(response([]));
     });
     vi.stubGlobal('fetch', fetchMock);
     render(<AdminPortal />);
 
+    expect(await screen.findByText('Platform Control Center')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Plans & Pricing/ }));
     const inventory = await screen.findByLabelText('Inventory & stock');
     expect(inventory).toBeChecked();
     expect(screen.getByLabelText('AI business assistant')).not.toBeChecked();
-    expect(screen.getByRole('heading', { name: 'Operations' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Intelligence' })).toBeInTheDocument();
-    expect(screen.getByText('1 of 2 features included')).toBeInTheDocument();
-    expect(screen.getByLabelText('Starter monthly price in NPR')).toHaveValue('900.00');
+    expect(screen.getByLabelText('Starter monthly price')).toHaveValue('900.00');
     fireEvent.click(screen.getByLabelText('AI business assistant'));
     expect(screen.getByLabelText('AI business assistant')).toBeChecked();
-    expect(screen.getByText('2 of 2 features included')).toBeInTheDocument();
   });
 });
 
