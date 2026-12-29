@@ -3,6 +3,7 @@ import { CustomSelect, DateField, todayIso } from './controls';
 import { apiFetch, errorMessage, errorMessageFromBody } from './api-client';
 import { EmptyState, ErrorState } from './ui-states';
 import { showToast } from './ui-states';
+import { HolidayCalendar } from './HolidayCalendar';
 
 export type HrSection =
   | 'crm' | 'designations' | 'attendance' | 'leave' | 'holidays' | 'shifts'
@@ -84,7 +85,7 @@ export function HrPage({ accessToken, section }: { accessToken: string; section:
     <div className="panel live-form-card"><h2>Coming soon</h2><p>Leads, follow-ups and pipeline stages are not active yet, so no fake pipeline is shown. Use Customers for real customer records and Sales for quotes/orders today.</p></div></section>;
 
   return <section className="live-inventory-page" aria-label={title}>
-    <header className="page-title-row"><div><h1>{title}</h1><p>{subtitle}</p></div></header>
+    {section !== 'holidays' && <header className="page-title-row"><div><h1>{title}</h1><p>{subtitle}</p></div></header>}
     {error && <ErrorState title="This needs attention" description={error} onRetry={() => void load()} />}
     {!data && !error && <p role="status">Loading HR records…</p>}
     {data && <>
@@ -163,7 +164,7 @@ export function HrPage({ accessToken, section }: { accessToken: string; section:
         <Table title="Leave balances" heads={['Employee', 'Policy', 'Entitled', 'Used', 'Balance']} rows={(data.leaveBalances as Row[]).flatMap((b) => (b.policies as Row[]).map((p) => [b.name, p.policy, p.entitled, p.used, p.balance]))} empty="Add a leave policy to see balances." />
       </>}
 
-      {section === 'holidays' && <Holidays data={data} busy={busy} submit={submit} post={post} />}
+      {section === 'holidays' && <HolidayCalendar holidays={data.holidays as Row[]} busy={busy} post={post} />}
 
       {section === 'shifts' && <>
         <div className="hr-grid-2">
@@ -319,50 +320,6 @@ function EmployeeProfiles({ data, busy, post }: { data: Data; busy: boolean; pos
       <label>Bank account (stored masked)<input name="bankAccount" placeholder={employee?.bank_account_masked || 'e.g. account number'} /></label>
     </div><button className="primary-action" disabled={busy || !personId}>Save profile</button>
   </form>;
-}
-
-function Holidays({ data, busy, submit, post }: { data: Data; busy: boolean; submit: any; post: any }) {
-  const [month, setMonth] = useState(todayIso().slice(0, 7));
-  const holidays = data.holidays as Row[];
-  const [year, mon] = month.split('-').map(Number);
-  const first = new Date(Date.UTC(year, mon - 1, 1));
-  const daysInMonth = new Date(Date.UTC(year, mon, 0)).getUTCDate();
-  const cells = [...Array(first.getUTCDay()).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
-  const byDate = useMemo(() => Object.fromEntries(holidays.map((h) => [String(h.holiday_date).slice(0, 10), h])), [holidays]);
-  return <>
-    <div className="hr-grid-2">
-      <form className="panel live-form-card" onSubmit={submit('/api/v1/inventory/hr/holidays', 'Holiday saved.')}>
-        <h2>Add holiday</h2><div className="live-form-grid">
-          <label>Name<input name="name" required placeholder="e.g. Dashain" /></label>
-          <label>Date (AD)<DateField name="holidayDate" required /></label>
-          <label>BS label<input name="bsLabel" placeholder="e.g. 2083 Ashwin 15" /></label>
-          <label>Source<input name="source" placeholder="e.g. manual" defaultValue="manual" /></label>
-        </div><button className="primary-action" disabled={busy}>Save holiday</button>
-      </form>
-      <form className="panel live-form-card" onSubmit={async (event) => {
-        event.preventDefault();
-        const raw = String(new FormData(event.currentTarget).get('csv') ?? '');
-        for (const line of raw.split('\n').map((l) => l.trim()).filter(Boolean)) {
-          const [name, holidayDate, bsLabel] = line.split(',').map((x) => x?.trim());
-          if (name && holidayDate) await post('/api/v1/inventory/hr/holidays', { name, holidayDate, bsLabel: bsLabel ?? '', source: 'user-import' }, `Imported ${name}.`);
-        }
-      }}>
-        <h2>Import holidays (your list)</h2><p>One per line: Name, YYYY-MM-DD, BS label. Imported rows are labelled user-import — verify dates from an official source.</p>
-        <label>Holidays<textarea name="csv" placeholder={'Dashain, 2026-10-20, 2083 Ashwin 15'} /></label>
-        <button className="primary-action" disabled={busy}>Import list</button>
-      </form>
-    </div>
-    <section className="panel live-form-card"><div className="page-title-row"><h2>Calendar</h2>
-      <label>Month<input type="month" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Holiday month" /></label></div>
-      <div className="holiday-calendar">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <strong key={d}>{d}</strong>)}
-        {cells.map((d, i) => {
-          const iso = d ? `${month}-${String(d).padStart(2, '0')}` : '';
-          const h = iso ? byDate[iso] : null;
-          return <div key={i} className={`holiday-cell ${h ? 'has-holiday' : ''}`}>{d ?? ''}{h && <small>{h.name}{h.bs_label ? ` · ${h.bs_label}` : ''}</small>}</div>;
-        })}
-      </div></section>
-    <Table title="Holidays" heads={['Name', 'Date (AD)', 'BS label', 'Source']} rows={holidays.map((h) => [h.name, day(h.holiday_date), h.bs_label || '—', h.source])} empty="No holidays added yet." />
-  </>;
 }
 
 function SettingsForm({ data, busy, submit }: { data: Data; busy: boolean; submit: any }) {

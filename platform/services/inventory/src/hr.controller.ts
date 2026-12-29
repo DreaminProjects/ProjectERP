@@ -118,6 +118,9 @@ export class HrController {
     if (resource === 'kiosk-token') return this.kioskToken(t, u, p);
     if (resource === 'kiosk-checkin') return this.kioskCheckin(b, t, u, p);
     if (resource === 'payroll-run') return this.payrollRun(b, t, u, p);
+    if (resource === 'holidays-save') return this.saveHoliday(b, t, u, p);
+    if (resource === 'holidays-delete') return this.deleteHoliday(b, t, u, p);
+    if (resource === 'holidays-import') return this.importHolidays(b, t, u, p);
     const spec = RESOURCES[resource];
     if (!spec) throw new BadRequestException('Unknown HR resource.');
     const c = context(t, u, p, spec.permission);
@@ -191,6 +194,90 @@ export class HrController {
     return { record: result.rows[0] };
   }
 
+  private holidayFields(b: Record<string, unknown>) {
+    const classification = text(b.classification ?? 'holiday', 'Event classification', 30);
+    if (!['holiday', 'observance', 'government-locked'].includes(classification)) {
+      throw new BadRequestException('Event classification must be holiday, observance or government-locked.');
+    }
+    return {
+      name: text(b.name, 'Occasion / details', 160),
+      holidayDate: date(b.holidayDate, 'Holiday date'),
+      bsLabel: text(b.bsLabel ?? '', 'BS label', 80, true),
+      classification,
+      locked: classification === 'government-locked',
+    };
+  }
+  private async saveHoliday(b: Record<string, unknown>, t?: string, u?: string, p?: string) {
+    const c = context(t, u, p, 'people:write');
+    const f = this.holidayFields(b);
+    try {
+      if (b.id) {
+        if (!uuid(b.id)) throw new BadRequestException('Holiday is invalid.');
+        const result = await this.database.query(
+          `UPDATE hr_holidays SET name=$3,holiday_date=$4,bs_label=$5,classification=$6,locked=$7
+           WHERE tenant_id=$1 AND id=$2 AND locked=false RETURNING *`,
+          [c.tenantId, b.id, f.name, f.holidayDate, f.bsLabel, f.classification, f.locked],
+        );
+        if (!result.rowCount) throw new ConflictException('Holiday not found, or it is a government locked entry.');
+        return { record: result.rows[0] };
+      }
+      const result = await this.database.query(
+        `INSERT INTO hr_holidays (id,tenant_id,name,holiday_date,bs_label,source,classification,locked,created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+         ON CONFLICT (tenant_id,holiday_date,name) DO UPDATE
+           SET bs_label=EXCLUDED.bs_label,classification=EXCLUDED.classification,locked=EXCLUDED.locked
+           WHERE hr_holidays.locked=false RETURNING *`,
+        [randomUUID(), c.tenantId, f.name, f.holidayDate, f.bsLabel,
+         text(b.source ?? 'manual', 'Source', 80, true) || 'manual', f.classification, f.locked, c.userId],
+      );
+      if (!result.rowCount) throw new ConflictException('That date already has a government locked entry with this name.');
+      return { record: result.rows[0] };
+    } catch (e: any) {
+      if (e?.code === '23505') throw new ConflictException('A holiday with this name already exists on that date.');
+      throw e;
+    }
+  }
+  private async deleteHoliday(b: Record<string, unknown>, t?: string, u?: string, p?: string) {
+    const c = context(t, u, p, 'people:write');
+    if (!uuid(b.id)) throw new BadRequestException('Holiday is invalid.');
+    const result = await this.database.query(
+      `DELETE FROM hr_holidays WHERE tenant_id=$1 AND id=$2 AND locked=false RETURNING id`, [c.tenantId, b.id]);
+    if (!result.rowCount) throw new ConflictException('Holiday not found, or it is a government locked entry.');
+    return { deleted: true };
+  }
+  private async importHolidays(b: Record<string, unknown>, t?: string, u?: string, p?: string) {
+    const c = context(t, u, p, 'people:write');
+    const csv = text(b.csv, 'Holiday list', 20000);
+    const rows = csv.split('\n').map((line) => line.trim()).filter(Boolean).map((line, index) => {
+      const [name, holidayDate, classification] = line.split(',').map((x) => x?.trim());
+      if (!name || !holidayDate) throw new BadRequestException(`Line ${index + 1}: use Name, YYYY-MM-DD, classification.`);
+      return this.holidayFields({ name, holidayDate, classification: classification || 'holiday' });
+    });
+    if (!rows.length) throw new BadRequestException('Add at least one holiday line.');
+    const client = await this.database.connect();
+    try {
+      await client.query('BEGIN');
+      let replaced = 0;
+      if (bool(b.overwrite)) {
+        const from = date(b.replaceFrom, 'Replace from'), to = date(b.replaceTo, 'Replace to');
+        const deleted = await client.query(
+          `DELETE FROM hr_holidays WHERE tenant_id=$1 AND locked=false AND holiday_date BETWEEN $2 AND $3`,
+          [c.tenantId, from, to]);
+        replaced = deleted.rowCount ?? 0;
+      }
+      for (const f of rows) {
+        await client.query(
+          `INSERT INTO hr_holidays (id,tenant_id,name,holiday_date,bs_label,source,classification,locked,created_by)
+           VALUES ($1,$2,$3,$4,$5,'user-import',$6,$7,$8)
+           ON CONFLICT (tenant_id,holiday_date,name) DO UPDATE
+             SET classification=EXCLUDED.classification,locked=EXCLUDED.locked,source='user-import'
+             WHERE hr_holidays.locked=false`,
+          [randomUUID(), c.tenantId, f.name, f.holidayDate, f.bsLabel, f.classification, f.locked, c.userId]);
+      }
+      await client.query('COMMIT');
+      return { imported: rows.length, replaced, source: 'user-import' };
+    } catch (e) { await client.query('ROLLBACK').catch(() => undefined); throw e; } finally { client.release(); }
+  }
   private async saveSettings(b: Record<string, unknown>, t?: string, u?: string, p?: string) {
     const c = context(t, u, p, 'people:write');
     const settings = { ...defaultSettings(), ...b };
