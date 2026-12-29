@@ -4,6 +4,7 @@ import { apiFetch, errorMessage } from '../../lib/api-client';
 import { CustomSelect, DateTimeField } from '../../components/controls';
 import { ModalSection, ModalShell } from '../../components/modal';
 import { EmptyState, ErrorState, showToast } from '../../components/ui-states';
+import { WhatsAppLeadPanel } from './WhatsAppLeadPanel';
 
 export const CRM_STAGES = [
   { id: 'new', label: 'New' }, { id: 'contacted', label: 'Contacted' },
@@ -24,8 +25,8 @@ const localInput = (v?: string) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
-export function CrmPage({ accessToken, onNavigate }: {
-  accessToken: string; onNavigate?: (page: string) => void;
+export function CrmPage({ accessToken, businessName, onNavigate }: {
+  accessToken: string; businessName?: string; onNavigate?: (page: string) => void;
 }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
@@ -39,6 +40,7 @@ export function CrmPage({ accessToken, onNavigate }: {
   const [selected, setSelected] = useState<Lead | null>(null);
   const [duplicates, setDuplicates] = useState<Lead[] | null>(null);
   const [pendingBody, setPendingBody] = useState<Record<string, unknown> | null>(null);
+  const [prefill, setPrefill] = useState<Lead | null>(null);
 
   async function load() {
     setError('');
@@ -88,10 +90,10 @@ export function CrmPage({ accessToken, onNavigate }: {
     const form = Object.fromEntries(new FormData(event.currentTarget).entries());
     const body = { ...form, probability: Number(form.probability || 0),
       nextFollowUpAt: form.nextFollowUpAt ? new Date(String(form.nextFollowUpAt)).toISOString() : '' };
-    const result = editing === 'new'
+    const result = editing === 'new' || prefill
       ? await request('/api/v1/inventory/crm/leads', 'POST', body, 'Lead saved.')
       : await request(`/api/v1/inventory/crm/leads/${(editing as Lead).id}`, 'PATCH', body, 'Lead updated.');
-    if (result && !result.duplicateWarning) setEditing(null);
+    if (result && !result.duplicateWarning) { setEditing(null); setPrefill(null); }
   }
 
   async function moveStage(lead: Lead, stage: string) {
@@ -127,12 +129,12 @@ export function CrmPage({ accessToken, onNavigate }: {
     {!data && !error && <p role="status">Loading CRM pipeline…</p>}
     {data && <>
       <div className="crm-kpis">
-        <Kpi label="Open leads" value={kpis.openLeads ?? 0} />
-        <Kpi label="Pipeline value" value={npr(kpis.pipelineValueNpr)} />
-        <Kpi label="Follow-ups today" value={kpis.followUpsToday ?? 0} />
-        <Kpi label="Overdue" value={kpis.overdue ?? 0} danger={Number(kpis.overdue) > 0} />
-        <Kpi label="Won this month" value={kpis.wonThisMonth ?? 0} />
-        <Kpi label="Conversion" value={`${kpis.conversionRate ?? 0}%`} />
+        <Kpi icon={<Target size={19} />} label="Open leads" value={kpis.openLeads ?? 0} />
+        <Kpi icon={<Wallet size={19} />} label="Pipeline value" value={npr(kpis.pipelineValueNpr)} />
+        <Kpi icon={<CalendarClock size={19} />} label="Follow-ups today" value={kpis.followUpsToday ?? 0} />
+        <Kpi icon={<CalendarClock size={19} />} label="Overdue" value={kpis.overdue ?? 0} danger={Number(kpis.overdue) > 0} />
+        <Kpi icon={<Target size={19} />} label="Won this month" value={kpis.wonThisMonth ?? 0} />
+        <Kpi icon={<Package size={19} />} label="Conversion" value={`${kpis.conversionRate ?? 0}%`} />
       </div>
       <div className="panel crm-filters">
         <label className="crm-search"><Search size={15} /><input value={search} onChange={(e) => setSearch(e.target.value)}
@@ -172,6 +174,7 @@ export function CrmPage({ accessToken, onNavigate }: {
             <td>{lead.assigned_employee_name || 'Unassigned'}</td></tr>)}</tbody></table>
           : <EmptyState title="No leads match" description="Add a lead or clear the filters." />}
       </div>}
+      <WhatsAppLeadPanel accessToken={accessToken} businessName={businessName} onAddLead={(p) => { setPrefill(p); setEditing(p); }} />
       <div className="crm-reports">
         <Report title="By source" rows={data.reports?.bySource ?? []} />
         <Report title="By stage" rows={data.reports?.byStage ?? []} />
@@ -199,8 +202,8 @@ export function CrmPage({ accessToken, onNavigate }: {
   </section>;
 }
 
-function Kpi({ label: text, value, danger }: { label: string; value: unknown; danger?: boolean }) {
-  return <article className={`panel crm-kpi${danger ? ' danger' : ''}`}><span>{text}</span><strong>{String(value)}</strong></article>;
+function Kpi({ icon, label: text, value, danger }: { icon?: React.ReactNode; label: string; value: unknown; danger?: boolean }) {
+  return <article className={`panel crm-kpi${danger ? ' danger' : ''}`}><span className="crm-kpi-icon">{icon}</span><span>{text}</span><strong>{String(value)}</strong></article>;
 }
 function Report({ title, rows }: { title: string; rows: Lead[] }) {
   return <article className="panel crm-report"><h2>{title}</h2>

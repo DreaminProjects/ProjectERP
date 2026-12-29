@@ -88,3 +88,21 @@ Move off the free bridge when any one happens: 10 paying clients, repeated
 daytime 503s, p95 API over 800 ms in normal use, Neon storage/compute limits,
 or a client requires uptime/backup guarantees. First upgrade is one paid
 always-on host with at least 2 GB RAM; splitting services comes after that.
+
+
+## Performance roadmap
+
+1. **Now (free pilot):** keep gateway + services in one container; heap caps,
+   singleton DB pools (max 2/service), readiness cache, notification backoff,
+   stale-chunk recovery, code-split feature pages.
+2. **Next:** add tenant/date indexes for hot queries, paginate every list
+   (leads, parties, receipts, notifications), cache plan/settings/read-only
+   reference data for 30–60s, move product images to Cloudflare R2 + CDN and
+   store only URLs/keys in Postgres.
+3. **Paid host:** 2 GB always-on host first; raise pools gradually (5–10),
+   add structured logs, uptime/error alerts, daily Postgres backups and a
+   restore test. Observability before micro-optimisation.
+4. **Scale split:** only when one service is proven hot, split inventory/auth
+   from catalog/sales; keep gateway contract and tenant checks unchanged.
+   Consolidating into a monolith is not recommended now—the boundaries are
+   useful; the deployment packaging is what changes.

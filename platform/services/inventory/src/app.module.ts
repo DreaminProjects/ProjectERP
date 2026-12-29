@@ -12,6 +12,7 @@ import { AccountingController } from './accounting.controller';
 import { DraftActionsController } from './draft-actions.controller';
 import { HrController } from './hr.controller';
 import { CrmController } from './crm.controller';
+import { WhatsAppLeadsController } from './whatsapp-leads.controller';
 import { NotificationsController } from './notifications.controller';
 
 @Injectable()
@@ -87,6 +88,7 @@ class HealthController {
     DraftActionsController,
     HrController,
     CrmController,
+    WhatsAppLeadsController,
     NotificationsController,
   ],
   providers: [DatabaseHealthService, InventoryDatabase, InventoryController, FinanceController],
