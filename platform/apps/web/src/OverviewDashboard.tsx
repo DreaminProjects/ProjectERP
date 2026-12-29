@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Activity,
+  CalendarCheck,
   ArrowDownLeft,
   ArrowRight,
   ArrowUpRight,
@@ -111,6 +111,7 @@ export function OverviewDashboard({
 }: OverviewDashboardProps) {
   const [summary, setSummary] = useState<SummaryData>(emptySummary);
   const [recentTransactions, setRecentTransactions] = useState<RecentTransaction[]>([]);
+  const [chartTransactions, setChartTransactions] = useState<RecentTransaction[]>([]);
   const [openOrdersCount, setOpenOrdersCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -181,6 +182,7 @@ export function OverviewDashboard({
       }
     }
     merged.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    setChartTransactions(merged);
     setRecentTransactions(merged.slice(0, 6));
 
     // 3. Open custom/workshop orders
@@ -244,6 +246,29 @@ export function OverviewDashboard({
     };
   }, [summary]);
 
+  // Real daily sales/purchase totals for the last 14 days, from the same
+  // saved transaction records as Recent activity. No sample data.
+  const dailyFlow = useMemo(() => {
+    const days: { label: string; sales: number; purchases: number }[] = [];
+    const now = new Date();
+    for (let offset = 13; offset >= 0; offset -= 1) {
+      const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
+      const key = day.toDateString();
+      let sales = 0; let purchases = 0;
+      for (const tx of chartTransactions) {
+        if (new Date(tx.createdAt).toDateString() !== key) continue;
+        if (tx.type === 'sale') sales += toNumber(tx.totalNpr);
+        else purchases += toNumber(tx.totalNpr);
+      }
+      days.push({ label: formatCompactDate(day.toISOString()), sales, purchases });
+    }
+    const max = Math.max(1, ...days.flatMap((d) => [d.sales, d.purchases]));
+    const points = (pick: (d: typeof days[number]) => number) => days.map((d, i) =>
+      `${(i / (days.length - 1)) * 560 + 20},${170 - (pick(d) / max) * 140}`).join(' ');
+    return { days, salesPoints: points((d) => d.sales), purchasePoints: points((d) => d.purchases),
+      hasData: days.some((d) => d.sales > 0 || d.purchases > 0) };
+  }, [chartTransactions]);
+
   const firstName = displayName.trim().split(/\s+/)[0] || displayName;
   const checklistSteps = setupCounts ? setupSteps(setupCounts) : [];
   const checklistNext = setupCounts ? nextSetupStep(setupCounts) : null;
@@ -253,7 +278,7 @@ export function OverviewDashboard({
     <div className="overview-stack">
       <section className="welcome-row" id="overview">
         <div>
-          <h1>Overview</h1>
+          <h1>Dashboard</h1>
           <p className="welcome-subtitle">Welcome, {firstName}. {profile.description}</p>
         </div>
         <div className="overview-header-actions">
@@ -363,16 +388,6 @@ export function OverviewDashboard({
           </button>
         </article>
 
-        <article className="metric-card">
-          <div className="metric-top">
-            <span className="metric-icon metric-icon-work"><BriefcaseBusiness size={16} /></span>
-          </div>
-          <p className="metric-label">Purchases this month</p>
-          <strong className="metric-value">{loading ? <span className="ui-skeleton-line metric-skeleton" role="status" aria-label="Loading" /> : formatNpr(summary.purchases_month_npr)}</strong>
-          <button type="button" className="metric-link" onClick={() => onNavigate('suppliers')}>
-            View purchases <ArrowRight size={12} />
-          </button>
-        </article>
 
         <article className="metric-card">
           <div className="metric-top">
@@ -417,76 +432,47 @@ export function OverviewDashboard({
         </article>
       </section>
 
-      <section className="dashboard-grid">
-        <article className="panel overview-panel">
+      <section className="hrms-panels" aria-label="Business overview panels">
+        <article className="panel overview-panel hrms-chart-panel">
           <div className="panel-heading">
-            <div>
-              <h3>Cashflow & credit balance</h3>
-              <p>Sales, purchases and balances</p>
-            </div>
+            <div><h3>Sales overview</h3><p>Daily sales and purchases, last 14 days</p></div>
           </div>
-
-          <div className="ratio-bars">
-            <div className="ratio-group">
-              <div className="ratio-header">
-                <span>Sales this month</span>
-                <strong>{formatNpr(financialBars.sales)}</strong>
-              </div>
-              <div className="ratio-track">
-                <div className="ratio-fill fill-primary" style={{ width: `${financialBars.sales > 0 ? Math.max(financialBars.salesPct, 4) : 0}%` }} />
-              </div>
-            </div>
-
-            <div className="ratio-group">
-              <div className="ratio-header">
-                <span>Purchases this month</span>
-                <strong>{formatNpr(financialBars.purchases)}</strong>
-              </div>
-              <div className="ratio-track">
-                <div className="ratio-fill fill-secondary" style={{ width: `${financialBars.purchases > 0 ? Math.max(financialBars.purchasesPct, 4) : 0}%` }} />
-              </div>
-            </div>
-
-            <div className="ratio-divider" />
-
-            <div className="ratio-group">
-              <div className="ratio-header">
-                <span>Customer receivables</span>
-                <strong>{formatNpr(financialBars.receivables)}</strong>
-              </div>
-              <div className="ratio-track">
-                <div className="ratio-fill fill-amber" style={{ width: `${financialBars.receivables > 0 ? Math.max(financialBars.receivablesPct, 4) : 0}%` }} />
-              </div>
-            </div>
-
-            <div className="ratio-group">
-              <div className="ratio-header">
-                <span>Supplier payables</span>
-                <strong>{formatNpr(financialBars.payables)}</strong>
-              </div>
-              <div className="ratio-track">
-                <div className="ratio-fill fill-rose" style={{ width: `${financialBars.payables > 0 ? Math.max(financialBars.payablesPct, 4) : 0}%` }} />
-              </div>
-            </div>
-          </div>
-
+          <div className="hrms-legend"><span><i className="dot-sales" /> Sales</span><span><i className="dot-purchases" /> Purchases</span></div>
+          {dailyFlow.hasData ? (
+            <svg className="hrms-chart" viewBox="0 0 600 190" role="img" aria-label="Daily sales and purchases chart">
+              <polyline points={dailyFlow.salesPoints} fill="none" stroke="#166534" strokeWidth="3" strokeLinejoin="round" />
+              <polyline points={dailyFlow.purchasePoints} fill="none" stroke="#d97706" strokeWidth="3" strokeLinejoin="round" />
+            </svg>
+          ) : (
+            <EmptyState title="No sales or purchases in the last 14 days" description="Saved sale and purchase receipts will draw this chart automatically." />
+          )}
           <div className="chart-footer">
-            <span>
-              Monthly sales minus purchases:{' '}
-              <strong className={financialBars.netPosition >= 0 ? 'text-positive' : 'text-negative'}>
-                {formatNpr(financialBars.netPosition)}
-              </strong>
-            </span>
-            <button type="button" className="inline-link-btn" onClick={() => onNavigate('accounting')}>
-              <CreditCard size={13} /> Open cashbook
-            </button>
+            <span>Monthly sales minus purchases: <strong className={financialBars.netPosition >= 0 ? 'text-positive' : 'text-negative'}>{formatNpr(financialBars.netPosition)}</strong></span>
+            <button type="button" className="inline-link-btn" onClick={() => onNavigate('accounting')}><CreditCard size={13} /> Open cashbook</button>
           </div>
         </article>
 
         <article className="panel overview-panel">
+          <div className="panel-heading"><div><h3>Needs attention</h3><p>Real balances and open work</p></div></div>
+          <div className="attention-list">
+            <button type="button" onClick={() => onNavigate('customers')}><span>Customer udharo due</span><strong>{formatNpr(summary.customer_credit_npr)}</strong></button>
+            <button type="button" onClick={() => onNavigate('suppliers')}><span>Supplier payable due</span><strong>{formatNpr(summary.supplier_credit_npr)}</strong></button>
+            <button type="button" onClick={() => onNavigate('workflow')}><span>Active custom orders</span><strong>{openOrdersCount === null ? '—' : openOrdersCount}</strong></button>
+            <button type="button" onClick={() => onNavigate('inventory')}><span>Stocked products</span><strong>{summary.stocked_products}</strong></button>
+          </div>
+        </article>
+
+        <article className="panel overview-panel">
+          <div className="panel-heading"><div><h3>CRM pipeline</h3><p>Leads and follow-ups</p></div><span className="coming-soon-pill">Coming soon</span></div>
+          <EmptyState title="CRM is not active yet" description="No sample leads are shown. When CRM launches, new enquiries, follow-ups and won deals will appear here and convert into sales." />
+        </article>
+      </section>
+
+      <section className="hrms-bottom" aria-label="Activity and quick actions">
+        <article className="panel overview-panel">
           <div className="panel-heading">
             <div>
-              <h3>Recent transactions</h3>
+              <h3>Recent activity</h3>
               <p>Latest saved sales receipts and purchase receipts</p>
             </div>
             <span className="queue-count">{recentTransactions.length}</span>
@@ -537,6 +523,23 @@ export function OverviewDashboard({
               })}
             </div>
           )}
+        </article>
+
+        <article className="panel overview-panel">
+          <div className="panel-heading"><div><h3>Announcements</h3><p>Workspace updates</p></div><span className="coming-soon-pill">Coming soon</span></div>
+          <EmptyState title="No announcements yet" description="Team announcements will appear here when this module is active. Nothing is posted automatically." />
+        </article>
+
+        <article className="panel overview-panel">
+          <div className="panel-heading"><div><h3>Quick actions</h3><p>Start common work</p></div></div>
+          <div className="quick-action-grid">
+            <button type="button" onClick={() => onNavigate('sales')}><Plus size={18} /> New sale</button>
+            <button type="button" onClick={() => onNavigate('purchases')}><ShoppingCart size={18} /> New purchase</button>
+            <button type="button" onClick={() => onNavigate('customers')}><Users size={18} /> Customers</button>
+            <button type="button" onClick={() => onNavigate('inventory')}><Boxes size={18} /> Inventory</button>
+            <button type="button" onClick={() => onNavigate('employees')}><CalendarCheck size={18} /> Attendance</button>
+            <button type="button" onClick={() => onNavigate('accounting')}><Wallet size={18} /> Accounting</button>
+          </div>
         </article>
       </section>
 
