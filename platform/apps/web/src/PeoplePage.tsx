@@ -169,12 +169,11 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
       <p>{mode === 'employees'
         ? 'Tick a day — saves automatically.'
         : 'Salary and supplier dues in one place.'}</p>
-    </div></header>
+    </div>{mode === 'employees' && <button type="button" className="primary-action" onClick={() => setEmployeeModalOpen(true)}>+ Add employee</button>}</header>
     {error && <ErrorState title="This needs attention" description={error} onRetry={() => void load()} />}
     {notice && <div role="status" className="live-form-message success">{notice}</div>}
 
     {mode === 'employees' ? <>
-      <div className="party-page-actions"><span /><button type="button" className="primary-action" onClick={() => setEmployeeModalOpen(true)}>+ Add employee</button></div>
       {employeeModalOpen && <div className="party-modal-backdrop" onClick={() => setEmployeeModalOpen(false)}>
       <form className="live-form-card panel employee-modal" role="dialog" aria-modal="true" aria-label="Add employee" onSubmit={employeeForm} onClick={(event) => event.stopPropagation()}>
         <div className="party-quick-drawer-head"><h2>Add employee</h2><button type="button" className="row-action" aria-label="Close add employee" onClick={() => setEmployeeModalOpen(false)}>×</button></div><div className="live-form-grid">
@@ -186,7 +185,7 @@ export function PeoplePage({ accessToken, mode }: { accessToken: string; mode: M
         </div><button className="primary-action" disabled={busy}>{busy ? 'Saving…' : 'Save employee'}</button>
       </form></div>}
       <section className="preview-table-panel panel" aria-label="Employees list">
-        <div className="preview-table-toolbar"><div className="preview-table-title"><h2>Employees</h2><p>{employeeRecords.length} {employeeRecords.length === 1 ? 'employee' : 'employees'}</p></div></div>
+        <div className="preview-table-toolbar"><div className="preview-table-title"><h2>Employee directory</h2><p>{employeeRecords.length} {employeeRecords.length === 1 ? 'employee' : 'employees'}</p></div></div>
         <div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Name</th><th>Phone</th><th>Work type</th><th>Pay</th><th>Rate (NPR)</th><th>Status today</th></tr></thead><tbody>
           {employeeRecords.map((person) => { const todayEntry = entries[cellKey(person.id, today)]; return <tr key={person.id}><td><strong>{person.name}</strong>{person.email && <small>{person.email}</small>}</td><td>{person.phone || '—'}</td><td>{(person.employment_type ?? '—').replace('_', ' ')}</td><td>{person.pay_basis}</td><td>{formatNpr(Number(person.base_rate_npr || 0))}</td><td><span className={`record-status ${todayEntry?.status === 'present' ? 'status-positive' : todayEntry?.status === 'leave' ? 'status-warning' : 'status-neutral'}`}>{todayEntry ? todayEntry.status : 'Not marked'}</span></td></tr>; })}
           {!employeeRecords.length && <tr><td colSpan={6}><EmptyState title="No employees yet" description="Add your first employee." action={<button type="button" className="primary-action" onClick={() => setEmployeeModalOpen(true)}>Add employee</button>} /></td></tr>}
