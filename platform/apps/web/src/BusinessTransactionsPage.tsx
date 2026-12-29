@@ -139,6 +139,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
   const [reference, setReference] = useState('');
   const [warehouseCode, setWarehouseCode] = useState('MAIN');
   const [paidNpr, setPaidNpr] = useState('0');
+  const [paymentMethod, setPaymentMethod] = useState('cash');
   const [notes, setNotes] = useState('');
   const [previewExpanded, setPreviewExpanded] = useState(false);
   const [lines, setLines] = useState<Line[]>([emptyLine()]);
@@ -385,6 +386,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
         reference,
         warehouseCode,
         paidNpr,
+        paymentMethod,
         idempotencyKey: crypto.randomUUID(),
         lines,
       };
@@ -487,7 +489,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
   const dueCents = totalCents - paidCents;
   const totalQty = lines.reduce((sum, line) => sum + (Number(line.quantity) || 0), 0);
   function clearForm(): void {
-    setReference(''); setPaidNpr('0'); setNotes(''); setInlineNewParty(null);
+    setReference(''); setPaidNpr('0'); setPaymentMethod('cash'); setNotes(''); setInlineNewParty(null);
     setLines([emptyLine()]); setFieldErrors({ lines: {} });
     document.getElementById('txn-party')?.focus();
   }
@@ -495,18 +497,8 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
   return (
     <section className="preview-page live-inventory-page" aria-label={`${title} live page`}>
       {isDocument ? (
-        <header className="txn-banner">
-          <div className="txn-banner-icon" aria-hidden="true">{mode === 'sale' ? <ShoppingCart size={26} /> : <Truck size={26} />}</div>
-          <div className="txn-banner-text">
-            <h1>{title}</h1>
-            <p>{mode === 'sale' ? 'Create a new sales receipt' : 'Receive stock from a supplier'}</p>
-          </div>
-          <svg className="txn-banner-art" viewBox="0 0 220 90" aria-hidden="true"><rect x="118" y="52" width="18" height="38" rx="3"/><rect x="144" y="38" width="18" height="52" rx="3"/><rect x="170" y="24" width="18" height="66" rx="3"/><path d="M0 78 Q60 48 120 66 T220 58 V90 H0 Z"/></svg>
-          <div className="txn-banner-actions">
-            <button type="button" className="txn-banner-primary" onClick={clearForm}><Plus size={16} /> {mode === 'sale' ? 'New Sale' : 'New Purchase'}</button>
-            <button type="button" className="txn-banner-action" onClick={() => document.getElementById('txn-history')?.scrollIntoView({ behavior: 'smooth' })}><ReceiptText size={16} /> {mode === 'sale' ? 'Sales Receipts' : 'Purchase Receipts'}</button>
-            <a className="txn-banner-action" href="/reports"><BarChart3 size={16} /> Analytics</a>
-          </div>
+        <header className="page-title-row">
+          <div><h1>{title}</h1><p>{mode === 'sale' ? 'Record sales to customers' : 'Record stock purchases from suppliers'}</p></div>
         </header>
       ) : (
         <header className="page-title-row">
@@ -620,8 +612,11 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
             <section className="txn-subpanel" aria-label="Payment">
               <h3><span className="txn-section-icon"><ReceiptText size={15} /></span> Payment</h3>
               <div className="txn-payment-grid">
-                <label>Paid now (NPR)<input placeholder="e.g. 10000" id="txn-paid" inputMode="decimal" value={paidNpr} aria-invalid={fieldErrors.paidNpr ? true : undefined} aria-describedby={fieldErrors.paidNpr ? 'txn-paid-error' : undefined} onChange={(event) => { setPaidNpr(event.target.value); setFieldErrors((c) => ({ ...c, paidNpr: undefined })); }} /><FieldError id="txn-paid-error">{fieldErrors.paidNpr}</FieldError></label>
-                <div className="txn-due-box"><span>{mode === 'sale' ? 'Due Amount (Udharo)' : 'Payable Amount'}</span><strong>{formatNprCents(dueCents)}</strong></div>
+                <label>Payment Method<CustomSelect aria-label="Payment Method" value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}>
+                  <option value="cash">Cash</option><option value="bank">Bank</option><option value="esewa">eSewa</option>
+                  <option value="khalti">Khalti</option><option value="cheque">Cheque</option><option value="other">Other</option>
+                </CustomSelect></label>
+                <label>Paid Now (NPR)<input placeholder="e.g. 10000" id="txn-paid" inputMode="decimal" value={paidNpr} aria-invalid={fieldErrors.paidNpr ? true : undefined} aria-describedby={fieldErrors.paidNpr ? 'txn-paid-error' : undefined} onChange={(event) => { setPaidNpr(event.target.value); setFieldErrors((c) => ({ ...c, paidNpr: undefined })); }} /><FieldError id="txn-paid-error">{fieldErrors.paidNpr}</FieldError></label>
               </div>
             </section>
             <section className="txn-subpanel" aria-label="Notes">
@@ -629,16 +624,6 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
               <label className="txn-notes-label">Note<textarea placeholder="Add a note..." maxLength={300} value={notes} onChange={(event) => setNotes(event.target.value)} /></label>
               <small className="field-hint">Shown on the preview.</small>
             </section>
-          </div>
-          <div className="txn-green-summary">
-            <div><span>Total Items</span><strong>{totalQty}</strong></div>
-            <div><span>Total Amount</span><strong>{formatNprCents(totalCents)}</strong></div>
-          </div>
-          <div className="txn-form-actions">
-            <button type="button" className="secondary-action" onClick={clearForm}><RotateCcw size={15} /> Clear Form</button>
-            <span className="txn-actions-spacer" />
-            <button type="button" className="secondary-action" onClick={() => document.getElementById('txn-preview')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}><Eye size={15} /> Preview Receipt</button>
-            <button className="primary-action" type="submit" disabled={submitting}>{submitting ? 'Saving…' : mode === 'purchase' ? 'Receive purchase' : 'Save Sales Receipt'}</button>
           </div>
         </form>
         <aside id="txn-preview" className={`txn-preview panel${previewExpanded ? ' expanded' : ''}`} aria-label="Live receipt preview">
@@ -674,8 +659,8 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
               })}</tbody>
             </table></div>
             <dl className="txn-preview-totals">
-              <div><dt>Total Amount</dt><dd>{formatNprCents(totalCents)}</dd></div>
-              <div><dt>Paid Now</dt><dd>{formatNprCents(paidCents)}</dd></div>
+              <div><dt>Subtotal</dt><dd>{formatNprCents(totalCents)}</dd></div>
+              <div><dt>Paid Now ({paymentMethod})</dt><dd>{formatNprCents(paidCents)}</dd></div>
               <div className="txn-preview-due"><dt>{mode === 'sale' ? 'Due Amount' : 'Payable'}</dt><dd>{formatNprCents(dueCents)}</dd></div>
             </dl>
             {notes.trim() && <p className="txn-preview-notes">{notes.trim()}</p>}
@@ -683,6 +668,14 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
             <small className="field-hint">Draft — receipt number is assigned when you save. Print/download from the saved receipt below.</small>
           </div>
         </aside>
+        </div>
+        <div className="txn-summary-bar panel">
+          <div><span>Subtotal</span><strong>{formatNprCents(totalCents)}</strong></div>
+          <div><span>Paid Now</span><strong>{formatNprCents(paidCents)}</strong></div>
+          <div><span>{mode === 'sale' ? 'Due Amount' : 'Payable Amount'}</span><strong className="txn-summary-due">{formatNprCents(dueCents)}</strong></div>
+          <span className="txn-actions-spacer" />
+          <button type="button" className="secondary-action" onClick={clearForm}><RotateCcw size={15} /> Clear</button>
+          <button className="primary-action" type="submit" form="txn-form" disabled={submitting}>{submitting ? 'Saving…' : mode === 'purchase' ? 'Save Purchase' : 'Save Sale'}</button>
         </div>
         </>
       ) : (

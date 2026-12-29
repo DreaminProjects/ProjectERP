@@ -1,0 +1,64 @@
+/* Final HRMS consistency layer: one canvas, one type scale, plain headers.
+   Canvas #F8FAFC, surfaces white, text #0F172A, secondary #475569,
+   muted #64748B, border #E2E8F0. Green only for primary/active/subtle summary. */
+:root {
+  --hrms-canvas: #f8fafc; --hrms-surface: #ffffff; --hrms-text: #0f172a;
+  --hrms-secondary: #475569; --hrms-muted: #64748b; --hrms-border: #e2e8f0;
+  --hrms-green: #166534;
+}
+body { background: var(--hrms-canvas); color: var(--hrms-text); font-size: 14.5px; line-height: 1.5; }
+.app-shell, .preview-page, .live-inventory-page, main { background: var(--hrms-canvas); }
+.panel, .live-form-card, .preview-table-panel, .txn-preview, .crm-kpi, .crm-column,
+.crm-report, .crm-filters, .party-modal-card { background: var(--hrms-surface); border-color: var(--hrms-border); }
+
+/* One plain page header everywhere: title + subtitle, actions right. */
+.page-title-row { display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 16px; flex-wrap: wrap; margin: 0 0 18px; padding: 0; background: transparent; border: 0; }
+.page-title-row h1, .preview-page > h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.01em;
+  color: var(--hrms-text); margin: 0; line-height: 1.2; }
+.page-title-row p { font-size: 14.5px; color: var(--hrms-secondary); margin: 4px 0 0; }
+h2 { font-size: 17px; font-weight: 650; color: var(--hrms-text); }
+h3 { font-size: 15px; font-weight: 650; color: var(--hrms-text); }
+label { font-size: 13.5px; font-weight: 600; color: var(--hrms-text); }
+.field-hint, small { color: var(--hrms-muted); }
+input, select, textarea, button { font-size: 14.5px; }
+table, .preview-table { font-size: 14px; font-variant-numeric: tabular-nums; }
+.preview-table th { font-size: 12.5px; font-weight: 650; color: var(--hrms-secondary);
+  background: var(--hrms-canvas); border-color: var(--hrms-border); }
+.preview-table td { color: var(--hrms-text); border-color: var(--hrms-border); }
+strong, .record-primary { color: var(--hrms-text); font-variant-numeric: tabular-nums; }
+
+/* Kill cream / green-tinted generic surfaces; keep subtle summary + active. */
+.ledger-section, .txn-subpanel, .transaction-lines, .product-quick-create,
+.crm-lead-card, .attention-list button, .setup-checklist { background: var(--hrms-surface); border-color: var(--hrms-border); }
+.txn-green-summary { display: none; }
+
+/* Sales/Purchases identical flow: form left, receipt preview right. */
+.txn-workspace { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
+  gap: 18px; align-items: start; }
+.txn-preview { position: sticky; top: 84px; }
+.txn-payment-notes { display: grid; grid-template-columns: 1.2fr 1fr; gap: 14px; }
+.txn-payment-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.txn-summary-bar { display: flex; align-items: center; gap: 28px; flex-wrap: wrap;
+  margin-top: 18px; padding: 16px 20px; background: #f0fdf4; border: 1px solid var(--hrms-border);
+  border-radius: 14px; }
+.txn-summary-bar span { display: block; font-size: 12.5px; font-weight: 600; color: var(--hrms-secondary); }
+.txn-summary-bar strong { font-size: 20px; font-weight: 750; }
+.txn-summary-bar .txn-summary-due { color: var(--hrms-green); }
+.txn-actions-spacer { flex: 1; }
+@media (max-width: 1100px) {
+  .txn-workspace { grid-template-columns: 1fr; }
+  .txn-preview { position: static; }
+}
+@media (max-width: 640px) {
+  .page-title-row h1 { font-size: 22px; }
+  .txn-payment-notes, .txn-payment-grid { grid-template-columns: 1fr; }
+  .txn-summary-bar { gap: 16px; }
+  .txn-summary-bar .primary-action, .txn-summary-bar .secondary-action { flex: 1; min-height: 46px; }
+}
+.txn-summary-bar.panel { background: #f0fdf4; }
+@media (min-width: 1101px) {
+  .transaction-line { display: grid; grid-template-columns: minmax(220px,2.2fr) 90px 120px 150px 110px 40px;
+    gap: 10px; align-items: start; }
+  .transaction-table-head { display: grid; grid-template-columns: minmax(220px,2.2fr) 90px 120px 150px 110px 40px; gap: 10px; }
+}
