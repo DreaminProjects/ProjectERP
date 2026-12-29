@@ -74,3 +74,77 @@
 @media(max-width:760px){.hr-grid-2{grid-template-columns:1fr}.holiday-cell{min-height:48px;padding:4px;font-size:11px}}
 
 .nav-label-text{white-space:normal;line-height:1.25}
+
+/* Company Operations Calendar (HRMS reference, Softvisory green) */
+.ops-calendar-layout{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:16px;align-items:start}
+.ops-calendar-panel,.ops-controls,.ops-upcoming{padding:22px}
+.ops-calendar-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.ops-calendar-head h1{font-size:26px;margin:0 0 6px;letter-spacing:-.02em}
+.ops-calendar-head p,.ops-controls>p{margin:0;color:#687368;font-size:13.5px}
+.ops-import-button{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.ops-calendar-toolbar{display:flex;justify-content:space-between;align-items:center;gap:14px;margin:26px 0 14px;flex-wrap:wrap}
+.ops-calendar-toolbar h2{font-size:20px;margin:0}
+.ops-toolbar-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ops-segmented{display:flex;background:#f1f4f1;border:1px solid #e3e8e3;border-radius:10px;padding:3px}
+.ops-segmented button{border:0;background:transparent;font:inherit;font-size:13px;font-weight:650;color:#687368;padding:8px 16px;border-radius:8px;cursor:pointer;min-height:38px}
+.ops-segmented button.active{background:#fff;color:#14532d;box-shadow:0 1px 4px rgba(20,40,25,.12)}
+.ops-nav-button{width:40px;height:40px;border:1px solid #e3e8e3;background:#fff;border-radius:10px;display:grid;place-items:center;cursor:pointer;color:#334155}
+.ops-weekdays,.ops-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.ops-weekdays{background:#f7faf7;border:1px solid #e7ede7;border-bottom:0;border-radius:12px 12px 0 0}
+.ops-weekdays span{text-align:center;font-size:11px;font-weight:800;letter-spacing:.1em;color:#7c877c;padding:12px 4px}
+.ops-grid{border:1px solid #e7ede7;border-radius:0 0 12px 12px;overflow:hidden;background:#fff}
+.ops-day{position:relative;min-height:112px;border:0;border-right:1px solid #eef2ee;border-bottom:1px solid #eef2ee;background:#fff;font:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:10px 6px 22px;color:#1c2520}
+.ops-day:nth-child(7n){border-right:0}
+.ops-day:hover{background:#f7faf7}
+.ops-day.blank{background:#fafcfa;cursor:default}
+.ops-bs-day{font-size:25px;font-weight:750;line-height:1}
+.ops-ad-day{position:absolute;right:10px;bottom:8px;font-size:11.5px;color:#9aa79c}
+.ops-day-name{display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:700;color:#b91c1c;text-align:center;line-height:1.25;overflow-wrap:anywhere}
+.ops-day.holiday{background:#fff5f5}.ops-day.holiday .ops-bs-day{color:#b91c1c}
+.ops-day.observance{background:#f0fdf4}.ops-day.observance .ops-day-name{color:#166534}
+.ops-day.locked{background:#fff7ed}.ops-day.locked .ops-bs-day,.ops-day.locked .ops-day-name{color:#9a3412}
+.ops-day.saturday .ops-bs-day{color:#b91c1c}
+.ops-day.today{box-shadow:inset 0 0 0 2px #166534;background:#eaf4ee}
+.ops-day.selected{box-shadow:inset 0 0 0 2px #14532d}
+.ops-day.large{min-height:150px}
+.ops-week-note,.ops-empty{color:#687368;font-size:13px}
+.ops-legend{display:flex;gap:20px;flex-wrap:wrap;margin-top:16px;font-size:12.5px;color:#5b665b;align-items:center}
+.ops-legend span{display:inline-flex;align-items:center;gap:7px}
+.ops-legend i{width:14px;height:14px;border-radius:4px;display:inline-block}
+.legend-holiday{background:#fee2e2;border:1px solid #fecaca}.legend-observance{background:#dcfce7;border:1px solid #bbf7d0}.legend-today{background:#eaf4ee;border:2px solid #166534}
+.ops-rail{display:grid;gap:16px;min-width:0}
+.ops-controls h2,.ops-upcoming h2{font-size:18px;margin:0 0 5px}
+.ops-overwrite{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:16px 0;border-bottom:1px solid #edf0ed;margin-bottom:16px}
+.ops-overwrite strong{display:block;font-size:14px}.ops-overwrite small{color:#7c877c;font-size:12px}
+.ops-switch{width:52px;height:30px;border-radius:999px;border:0;background:#d6ddd6;cursor:pointer;padding:3px;flex:none}
+.ops-switch span{display:block;width:24px;height:24px;border-radius:50%;background:#fff;transition:transform .15s}
+.ops-switch.on{background:#166534}.ops-switch.on span{transform:translateX(22px)}
+.ops-details,.ops-import{display:grid;gap:14px}
+.ops-details h3{margin:2px 0 0;font-size:16px}
+.ops-details label,.ops-import label{display:grid;gap:7px;font-size:13px;font-weight:650}
+.ops-details input,.ops-import textarea{width:100%}
+.ops-save{width:100%;min-height:48px;font-size:15px}
+.ops-delete{border:0;background:none;color:#b91c1c;font:inherit;font-weight:700;cursor:pointer;padding:6px}
+.ops-import{border:1px solid #dbe7dd;background:#f7faf7;border-radius:12px;padding:14px;margin-bottom:16px}
+.ops-import p{margin:0;color:#687368;font-size:12.5px;line-height:1.5}
+.ops-upcoming header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.ops-upcoming header button{border:0;background:none;color:#166534;font:inherit;font-size:13px;font-weight:750;cursor:pointer}
+.ops-upcoming-row,.ops-list-row{width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;border:0;border-bottom:1px solid #edf0ed;background:none;font:inherit;text-align:left;padding:13px 2px;cursor:pointer}
+.ops-upcoming-row strong,.ops-list-row strong{display:block;font-size:14px}
+.ops-upcoming-row small,.ops-list-row small{color:#7c877c;font-size:12px}
+.ops-pill{font-size:11px;font-weight:800;border-radius:999px;padding:3px 9px;background:#fee2e2;color:#991b1b;white-space:nowrap;text-transform:capitalize}
+.ops-pill.observance{background:#dcfce7;color:#14532d}.ops-pill.government-locked{background:#ffedd5;color:#9a3412}
+.ops-full-list{width:100%;margin-top:14px;min-height:44px}
+.ops-list{display:grid}
+@media(max-width:1180px){.ops-calendar-layout{grid-template-columns:minmax(0,1fr) 320px}}
+@media(max-width:980px){.ops-calendar-layout{grid-template-columns:minmax(0,1fr)}.ops-rail{grid-template-columns:1fr 1fr;align-items:start}}
+@media(max-width:760px){
+  .ops-rail{grid-template-columns:minmax(0,1fr)}
+  .ops-calendar-panel,.ops-controls,.ops-upcoming{padding:16px}
+  .ops-calendar-head{flex-direction:column}.ops-import-button{width:100%;justify-content:center;min-height:44px}
+  .ops-calendar-toolbar{align-items:flex-start}.ops-toolbar-actions{width:100%}
+  .ops-segmented{flex:1}.ops-segmented button{flex:1;padding:8px 6px}
+  .ops-day{min-height:74px;padding:8px 2px 18px}.ops-bs-day{font-size:19px}.ops-ad-day{right:5px;bottom:5px;font-size:10px}
+  .ops-day-name{font-size:9.5px}.ops-day.large{min-height:96px}
+  .ops-weekdays span{font-size:9.5px;padding:9px 1px}
+}
