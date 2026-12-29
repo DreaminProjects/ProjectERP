@@ -887,11 +887,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
           }} />
         </section>
       )}
-      <section className="live-form-card panel transaction-collection">
-        <h2>{partyType === 'customer' ? 'Customer collections' : 'Supplier payments'}</h2>
-        <p>Record {partyType === 'customer' ? 'collections against udharo' : 'payments against supplier dues'}, see dues and print payment receipts in Payments.</p>
-        <a className="primary-action" href={`/payments?tab=${partyType}`}>Open Payments · {partyType === 'customer' ? 'Customers' : 'Suppliers'}</a>
-      </section></div>)}
+</div>)}
     </section>
   );
 }

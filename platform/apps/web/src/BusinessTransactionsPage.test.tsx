@@ -361,21 +361,24 @@ describe('persisted business transactions', () => {
     });
   });
 
-  it('links customer collections to Payments instead of duplicating the form', async () => {
+  it.each([
+    { mode: 'sale', title: 'Sales', receipts: 'Sales receipts', heading: 'Customer collections' },
+    { mode: 'purchase', title: 'Purchases', receipts: 'Purchase receipts', heading: 'Supplier payments' },
+  ] as const)('does not duplicate Payments collections panel on $title', async ({ mode, title, receipts, heading }) => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.endsWith('/catalog/products')) return response({ products: [] });
       if (url.endsWith('/inventory/parties')) return response({ parties: [] });
       if (url.endsWith('/inventory/balances')) return response({ balances: [] });
-      if (url.endsWith('/inventory/transactions/sale')) return response({ transactions: [] });
+      if (url.endsWith(`/inventory/transactions/${mode}`)) return response({ transactions: [] });
       if (url.endsWith('/inventory/business-identity')) return response({ identity: { legalName: 'Daunne Furniture', registrationNumber: '601234567', ownerName: 'Ram Gaihre' } });
       return response({ message: 'Unexpected request.' }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<><ToastHost /><BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales" businessName="Daunne Furniture" /></>);
-    const link = await screen.findByRole('link', { name: /Open Payments/ });
-    expect(link).toHaveAttribute('href', '/payments?tab=customer');
-    expect(screen.queryByRole('heading', { name: 'Record customer collection' })).toBeNull();
+    render(<><ToastHost /><BusinessTransactionsPage accessToken="test-token" mode={mode} title={title} businessName="Daunne Furniture" /></>);
+    expect(await screen.findByRole('heading', { name: receipts })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: heading })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Open Payments/ })).toBeNull();
     expect(await screen.findByText(/Regd\/PAN: 601234567/)).toBeInTheDocument();
     expect(screen.queryByText(/Softvisory/)).toBeNull();
   });
