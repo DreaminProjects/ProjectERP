@@ -1,4 +1,5 @@
 import { BrandLogo } from './brand';
+import { NotificationsBell } from './NotificationsBell';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
@@ -595,6 +596,7 @@ export function App() {
             <div className="topbar-date" aria-label="Today">
               {new Intl.DateTimeFormat('en-NP', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kathmandu' }).format(new Date())}
             </div>
+            <NotificationsBell accessToken={accessToken} currentUserId={user.id} />
             <div className="profile-menu-wrap" ref={profileMenuRef}>
               <button
                 className="top-profile"

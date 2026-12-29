@@ -8,6 +8,7 @@ import { AppModule } from './app.module';
 import { getAccessFailure, getRequiredFeatures, getSeatLimitFailure, type SubscriptionStatus } from './access-policy';
 import { rewriteServicePath } from './proxy-path';
 import { readJwtKey } from './jwt-key';
+import { emitNotification, notificationFor } from './notifications';
 
 async function bootstrap(): Promise<void> {
   const verificationKey = await importSPKI(readJwtKey('GATEWAY_JWT_PUBLIC_KEY', 'GATEWAY_JWT_PUBLIC_KEY_PATH'), 'RS256');
@@ -99,6 +100,9 @@ async function bootstrap(): Promise<void> {
         return;
       }
 
+      (request as Request & { authContext?: { tenantId: string; actorId: string } }).authContext = {
+        tenantId: payload.tid, actorId: payload.sub,
+      };
       request.headers['x-user-id'] = payload.sub;
       request.headers['x-tenant-id'] = payload.tid;
       request.headers['x-user-role'] = payload.role;
@@ -146,6 +150,22 @@ async function bootstrap(): Promise<void> {
         changeOrigin: true,
         pathRewrite: (path) => rewriteServicePath(service, path),
         on: {
+          proxyRes: (proxyResponse, request) => {
+            const status = proxyResponse.statusCode ?? 0;
+            const path = (request as Request).originalUrl.split('?', 1)[0];
+            const event = status >= 200 && status < 300
+              ? notificationFor((request as Request).method, path)
+              : null;
+            const inventoryUrl = process.env.INVENTORY_SERVICE_URL;
+            if (event && inventoryUrl) {
+              const auth = (request as Request & { authContext?: { tenantId: string; actorId: string } }).authContext;
+              void emitNotification(inventoryUrl, event, {
+                tenantId: auth?.tenantId,
+                actorId: auth?.actorId,
+                requestId: request.headers['x-request-id'] as string | undefined,
+              });
+            }
+          },
           proxyReq: (proxyRequest, request) => {
             const requestId = request.headers['x-request-id'];
             if (typeof requestId === 'string') {
