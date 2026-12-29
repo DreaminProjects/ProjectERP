@@ -402,12 +402,12 @@ export class HrController {
   private async manualAttendance(b: Record<string, unknown>, t?: string, u?: string, p?: string) {
     const c = context(t, u, p, 'people:write');
     const status = text(b.status, 'Status', 20);
-    if (!['present', 'absent', 'leave'].includes(status)) throw new BadRequestException('Invalid attendance status.');
+    if (!['present', 'absent', 'leave', 'half_day'].includes(status)) throw new BadRequestException('Invalid attendance status.');
     const result = await this.database.query(
       `INSERT INTO attendance_entries (id,tenant_id,person_id,attendance_date,status,hours_worked,note,check_in,check_out,source,created_by)
        SELECT $1,$2,id,$4,$5,$6,$7,$8,$9,'manual',$10 FROM people_records WHERE tenant_id=$2 AND id=$3 AND record_type='employee' AND active=true
        ON CONFLICT (tenant_id,person_id,attendance_date) DO UPDATE SET status=EXCLUDED.status,hours_worked=EXCLUDED.hours_worked,note=EXCLUDED.note,check_in=EXCLUDED.check_in,check_out=EXCLUDED.check_out,source='manual' RETURNING *`,
-      [randomUUID(), c.tenantId, reqUuid(b.personId, 'Employee'), date(b.date, 'Date'), status, status === 'present' ? attendanceHours(b) : '0', text(b.note ?? '', 'Note', 300, true), text(b.checkIn ?? '', 'Check in', 5, true), text(b.checkOut ?? '', 'Check out', 5, true), c.userId],
+      [randomUUID(), c.tenantId, reqUuid(b.personId, 'Employee'), date(b.date, 'Date'), status, ['present', 'half_day'].includes(status) ? attendanceHours(b) : '0', text(b.note ?? '', 'Note', 300, true), text(b.checkIn ?? '', 'Check in', 5, true), text(b.checkOut ?? '', 'Check out', 5, true), c.userId],
     );
     if (!result.rowCount) throw new ConflictException('Employee not found.');
     return { record: result.rows[0] };
@@ -418,7 +418,7 @@ export class HrController {
     const hash = createHash('sha256').update(token).digest('hex');
     const expires = new Date(Date.now() + 60000);
     await this.database.query(`INSERT INTO hr_attendance_tokens (id,tenant_id,token_hash,expires_at,created_by) VALUES ($1,$2,$3,$4,$5)`, [randomUUID(), c.tenantId, hash, expires, c.userId]);
-    return { token, expiresAt: expires.toISOString(), checkinPath: `#/attendance?kiosk=${token}` };
+    return { token, expiresAt: expires.toISOString(), checkinPath: `/employees?tab=attendance&kiosk=${token}` };
   }
   private async kioskCheckin(b: Record<string, unknown>, t?: string, u?: string, p?: string) {
     const c = context(t, u, p, 'people:write');

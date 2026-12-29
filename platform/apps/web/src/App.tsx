@@ -120,7 +120,6 @@ const navigationGroups: {
   { label: 'PEOPLE / HRMS', items: [
     { id: 'employees', label: 'Employees', icon: Users, tone: 'lime' },
     { id: 'designations', label: 'Designations & Departments', icon: BriefcaseBusiness, tone: 'green' },
-    { id: 'attendance', label: 'Attendance', icon: CalendarCheck2, tone: 'emerald' },
     { id: 'leave', label: 'Leave Management', icon: CalendarDays, tone: 'amber' },
     { id: 'holidays', label: 'Holidays', icon: CalendarDays, tone: 'gold' },
     { id: 'shifts', label: 'Shift & Schedule', icon: Clock3, tone: 'teal' },
@@ -201,6 +200,11 @@ export function App() {
       if (pathname === '/reports') {
         window.history.replaceState(null, '', pathForPage('overview'));
         pathname = pathForPage('overview');
+      }
+      // Attendance merged into Employees (2026-12-30).
+      if (pathname === '/attendance') {
+        window.history.replaceState(null, '', '/employees?tab=attendance');
+        pathname = '/employees';
       }
       setRoutePath(pathname);
       const page = resolvePageForPath(pathname, user?.role);
@@ -731,7 +735,7 @@ export function App() {
           {activePage === 'purchases' && <BusinessTransactionsPage key="purchase" accessToken={accessToken} mode="purchase" title="Purchases" businessName={user.tenantName || user.displayName} />}
           {activePage === 'suppliers' && <BusinessTransactionsPage key="suppliers" accessToken={accessToken} mode="supplier" title="Suppliers" />}
           {activePage === 'customers' && <BusinessTransactionsPage key="customers" accessToken={accessToken} mode="customer" title="Customers" />}
-          {activePage === 'employees' && <PeoplePage key="employees" accessToken={accessToken} mode="employees" />}
+          {activePage === 'employees' && <PeoplePage key="employees" accessToken={accessToken} mode="employees" onNavigate={(page) => navigateTo(page as PageId)} />}
           {activePage === 'payroll' && <PaymentsPage key="payments" accessToken={accessToken} businessName={user.tenantName || user.displayName} />}
           {activePage === 'crm' && <CrmPage accessToken={accessToken} onNavigate={(page) => navigateTo(page as PageId)} />}
           {isHrPage(activePage) && activePage !== 'crm' && <HrPage key={activePage} accessToken={accessToken} section={activePage as never} />}
@@ -826,7 +830,7 @@ function isPeoplePage(page: PageId): boolean {
   return page === 'employees' || page === 'payroll';
 }
 function isHrPage(page: PageId): boolean {
-  return ['crm','designations','attendance','leave','holidays','shifts','hr-payroll','salary','reimbursements','messages','whatsapp','sms','announcements','reports','hr-settings'].includes(page);
+  return ['crm','designations','leave','holidays','shifts','hr-payroll','salary','reimbursements','messages','whatsapp','sms','announcements','reports','hr-settings'].includes(page);
 }
 
 function LoginScreen({

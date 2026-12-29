@@ -24,6 +24,11 @@ describe('clean pathname routing', () => {
     expect(resolvePageForPath('/reports', 'owner')).toBe('overview');
   });
 
+  it('merged Attendance route resolves to Employees attendance tab', () => {
+    expect(resolvePageForPath('/attendance', 'owner')).toBe('employees');
+    expect(safeReturnTo('/attendance')).toBe('/employees?tab=attendance');
+  });
+
   it('keeps public routes separate and unknown routes unknown', () => {
     for (const path of ['/', '/login', '/request-trial', '/activate', '/admin']) {
       expect(isPublicPath(path), path).toBe(true);

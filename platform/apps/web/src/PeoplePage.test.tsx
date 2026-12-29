@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PeoplePage } from './PeoplePage';
 import { todayIso, addDaysIso, formatDateLabel } from './controls';
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/employees'); });
 
 function response(body: unknown, status = 200): Response {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as Response;
@@ -17,7 +17,7 @@ const employee = {
 };
 
 describe('people operations', () => {
-  it('shows last 5 days, auto-saves attendance on tick with 8h full-time default, editable previous day', async () => {
+  it('merged directory + attendance: select all, bulk, half-day, auto-save tick with 8h default', async () => {
     const saved: Record<string, unknown>[] = [];
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -39,31 +39,39 @@ describe('people operations', () => {
     expect(await screen.findByRole('region', { name: 'Employees list' })).toHaveTextContent('Anil Shrestha');
     expect(screen.getByRole('region', { name: 'Employees list' })).toHaveTextContent('9800000000');
     expect(screen.queryByText('DATABASE-BACKED')).not.toBeInTheDocument();
-    fireEvent.click(await screen.findByRole('button', { name: '+ Add employee' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add employee' }));
     expect(screen.getByRole('dialog', { name: 'Add employee' })).toBeInTheDocument();
     expect(screen.getByLabelText('Email')).toHaveAttribute('placeholder', 'e.g. ram@example.com');
     fireEvent.click(screen.getByRole('button', { name: 'Close add employee' }));
     const today = todayIso();
-    const yesterday = addDaysIso(today, -1);
-    // 5-day window ending today
+    fireEvent.click(screen.getByRole('button', { name: 'Attendance' }));
+    expect(window.location.search).toBe('?tab=attendance');
+    expect(await screen.findByLabelText('Select all employees')).toBeInTheDocument();
+    expect(screen.getByLabelText('Attendance employee scope')).toHaveTextContent('All employees');
     expect(await screen.findByLabelText(`${employee.name} present on ${formatDateLabel(today)}`)).toBeInTheDocument();
-    expect(screen.getByLabelText(`${employee.name} present on ${formatDateLabel(addDaysIso(today, -4))}`)).toBeInTheDocument();
-    expect(screen.queryByLabelText(`${employee.name} present on ${formatDateLabel(addDaysIso(today, -5))}`)).toBeNull();
 
     fireEvent.click(screen.getByLabelText(`${employee.name} present on ${formatDateLabel(today)}`));
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({ personId: employee.id, date: today, status: 'present', hoursWorked: '8' });
     expect(await screen.findByText('Saved ✓')).toBeInTheDocument();
 
-    // Previous day editable, hours editable
-    fireEvent.click(screen.getByLabelText(`${employee.name} present on ${formatDateLabel(yesterday)}`));
-    await waitFor(() => expect(saved).toHaveLength(2));
-    expect(saved[1]).toMatchObject({ date: yesterday, status: 'present', hoursWorked: '8' });
-    const hours = screen.getByLabelText(`Hours for ${employee.name} on ${formatDateLabel(yesterday)}`);
+    // Hours editable, half-day is a real status
+    const hours = screen.getByLabelText(`Hours for ${employee.name} on ${formatDateLabel(today)}`);
     fireEvent.change(hours, { target: { value: '6' } });
     fireEvent.blur(hours);
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(saved[1]).toMatchObject({ date: today, status: 'present', hoursWorked: '6' });
+    fireEvent.click(screen.getByRole('button', { name: 'Half day' }));
     await waitFor(() => expect(saved).toHaveLength(3));
-    expect(saved[2]).toMatchObject({ date: yesterday, status: 'present', hoursWorked: '6' });
+    expect(saved[2]).toMatchObject({ date: today, status: 'half_day', hoursWorked: '4' });
+    // Select all + bulk mark present
+    fireEvent.click(screen.getByLabelText('Select all employees'));
+    fireEvent.click(screen.getByRole('button', { name: /Mark present/ }));
+    await waitFor(() => expect(saved).toHaveLength(4));
+    expect(saved[3]).toMatchObject({ date: today, status: 'present' });
+    expect(await screen.findByText('1 employee marked present.')).toBeInTheDocument();
+    expect(screen.getByText('Attendance history')).toBeInTheDocument();
+    expect(screen.getByText('QR kiosk')).toBeInTheDocument();
   });
 
   it('payments due: salary on employee, supplier dues from purchases, no payee creation', async () => {
