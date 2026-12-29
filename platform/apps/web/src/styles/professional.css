@@ -1,0 +1,192 @@
+/* ==========================================================================
+   Professional finish layer — design tokens + the rules every page shares.
+   Loaded last so it wins over the two legacy sheets while they are retired
+   page by page. One type scale, one spacing rhythm, three radii, flat
+   colour (no gradients), visible focus, 40px targets, tabular numerals.
+   ========================================================================== */
+
+:root {
+  /* Type scale (Aesthetic-Usability: restrained, familiar sizes) */
+  --text-micro: 11px;   /* eyebrows, badges, table headers — the floor */
+  --text-small: 12px;   /* secondary / helper text */
+  --text-body: 13.5px;  /* default UI text */
+  --text-input: 14px;   /* form fields (also stops iOS focus zoom) */
+  --text-title: 20px;
+  --text-display: 28px;
+
+  /* Spacing rhythm (Proximity / Common Region: 4px base, grouped by gap) */
+  --space-1: 4px; --space-2: 8px; --space-3: 12px;
+  --space-4: 16px; --space-5: 24px; --space-6: 32px;
+
+  /* Shape + elevation: three radii, two shadows, nothing else */
+  --radius-sm: 8px; --radius-md: 10px; --radius-lg: 14px;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-pop: 0 12px 32px rgba(15, 23, 42, 0.12);
+
+  /* Semantic colour (Von Restorff: one accent stands out, rest is neutral) */
+  --ink: #173b22;
+  --ink-secondary: #436b4f;
+  --ink-muted: #80745d; /* ≥5.9:1 on white — WCAG AA for small text */
+  --line: #e2f0e6;
+  --danger: #b42318; --danger-soft: #fef3f2; --danger-line: #fecdca;
+  --success: #067647; --success-soft: #ecfdf3; --success-line: #abefc6;
+  --warning: #b54708; --warning-soft: #fffaeb; --warning-line: #fedf89;
+  --focus-ring: 0 0 0 3px rgba(30,91,51,.28);
+}
+
+/* Numbers line up in columns and never jitter while loading (Jakob: ledgers
+   look like ledgers). */
+.metric-value, .preview-table td, table td, .billing-summary strong {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Visible keyboard focus on everything interactive (Jakob: standard ring,
+   never outline:none without a replacement). */
+button:focus-visible, a:focus-visible, input:focus-visible,
+[role="combobox"]:focus-visible, [role="tab"]:focus-visible {
+  outline: 2px solid var(--accent, #54d77d);
+  outline-offset: 2px;
+}
+.input-wrap:focus-within {
+  border-color: var(--accent, #54d77d);
+  box-shadow: var(--focus-ring);
+}
+
+/* Fitts's law: primary targets ≥40px tall; disabled is visibly disabled and
+   cannot be double-submitted (Doherty: state changes immediately). */
+.sign-in-button, .portal-primary, .primary-action, .secondary-action {
+  min-height: 40px;
+  font-size: var(--text-body);
+  font-weight: 650;
+}
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+button { transition: background-color 120ms ease, border-color 120ms ease; }
+
+/* Flat primary action — no gradient, no glow (Aesthetic-Usability). */
+.sign-in-button {
+  background: var(--accent, #54d77d);
+  box-shadow: none;
+  border-radius: var(--radius-md);
+}
+.sign-in-button:hover:not(:disabled) { background: var(--accent-dark, #38ca65); }
+.brand-mark { background: var(--accent, #54d77d); box-shadow: none; }
+.bar-fill, .bar-column:nth-child(6) .bar-fill { background: var(--accent, #54d77d); }
+.login-backdrop, .portal-page { background: #f4faf6; }
+
+/* Forms: labelled, readable, forgiving (Postel). Errors sit under the field
+   they belong to and are wired with aria-describedby in markup. */
+.login-form label, .portal-card label {
+  font-size: var(--text-small);
+  font-weight: 650;
+  color: var(--ink-secondary);
+}
+.input-wrap input { font-size: var(--text-input); color: var(--ink); }
+.input-wrap { min-height: 44px; border-radius: var(--radius-md); }
+input[aria-invalid="true"], .input-wrap:has(input[aria-invalid="true"]) {
+  border-color: var(--danger);
+}
+.field-error {
+  display: flex; align-items: center; gap: 6px;
+  margin: 6px 0 0; font-size: var(--text-small); font-weight: 600; color: var(--danger);
+}
+.field-hint { margin: 6px 0 0; font-size: var(--text-small); color: var(--ink-muted); }
+
+/* Shared states (ui-states.tsx) */
+.ui-empty-state, .ui-error-state {
+  display: grid; justify-items: center; gap: 6px;
+  padding: var(--space-6) var(--space-4); text-align: center;
+}
+.ui-empty-icon, .ui-error-icon {
+  display: grid; place-items: center; width: 40px; height: 40px;
+  border-radius: 50%; background: #eef7f1; color: var(--ink-muted);
+}
+.ui-error-icon { background: var(--danger-soft); color: var(--danger); }
+.ui-empty-title { margin: 4px 0 0; font-size: 15px; font-weight: 700; color: var(--ink); }
+.ui-empty-description { margin: 0 0 8px; font-size: var(--text-body); color: var(--ink-muted); max-width: 42ch; }
+
+.ui-skeleton { display: grid; gap: 10px; padding: var(--space-4); }
+.ui-skeleton-line {
+  height: 14px; border-radius: 6px;
+  background: linear-gradient(90deg, #e8f4ec 25%, #f2f9f4 50%, #e8f4ec 75%);
+  background-size: 200% 100%;
+  animation: ui-skeleton-shimmer 1.2s ease-in-out infinite;
+}
+@keyframes ui-skeleton-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .ui-skeleton-line { animation: none; }
+  button { transition: none; }
+}
+
+/* Two-step destructive confirm (ConfirmButton) */
+.confirm-inline { display: inline-flex; gap: 6px; align-items: center; }
+.confirm-armed { background: var(--danger) !important; color: #fff !important; border-color: var(--danger) !important; }
+.confirm-cancel {
+  min-height: 34px; padding: 0 10px; border: 1px solid var(--line);
+  border-radius: var(--radius-sm); background: #fff; color: var(--ink-secondary);
+  font-size: var(--text-small); font-weight: 650; cursor: pointer;
+}
+
+/* Tables read like records, not dashboards */
+.preview-table th, table th {
+  font-size: var(--text-micro); letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--ink-muted);
+}
+.preview-table td, table td { font-size: var(--text-body); color: var(--ink); }
+
+.metric-skeleton { display: block; width: 130px; height: 26px; }
+
+.login-links { display: flex; flex-wrap: wrap; gap: 8px 18px; justify-content: center; }
+.login-links a { white-space: nowrap; font-size: 12.5px; }
+
+
+/* Success toast (ui-states SuccessToast) */
+.ui-toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+  z-index: 120; display: flex; align-items: center; gap: 10px;
+  max-width: min(92vw, 520px); padding: 12px 14px;
+  background: var(--ink); color: #fff; border-radius: var(--radius-md);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28);
+  font-size: var(--text-body); font-weight: 650;
+}
+.ui-toast svg { flex: none; color: #4ade80; }
+.ui-toast-close {
+  flex: none; display: grid; place-items: center; width: 32px; height: 32px;
+  border: 0; border-radius: var(--radius-sm); background: transparent;
+  color: #fff; cursor: pointer;
+}
+.ui-toast-close svg { color: #fff; }
+
+/* New-tenant setup checklist (Overview) */
+.setup-checklist { padding: var(--space-5); display: grid; gap: var(--space-4); }
+.setup-checklist-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); }
+.setup-checklist-head h2 { margin: 0; font-size: 17px; }
+.setup-checklist-head p { margin: 4px 0 0; color: var(--ink-muted); font-size: var(--text-body); }
+.setup-checklist-dismiss {
+  flex: none; min-height: 36px; padding: 0 12px; border: 1px solid var(--line);
+  border-radius: var(--radius-sm); background: #fff; color: var(--ink-secondary);
+  font-size: var(--text-small); font-weight: 650; cursor: pointer;
+}
+.setup-steps { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.setup-step {
+  display: flex; align-items: center; gap: 12px; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: var(--radius-md); background: #fff;
+}
+.setup-step.done { opacity: 0.72; }
+.setup-step-marker {
+  flex: none; display: grid; place-items: center; width: 28px; height: 28px;
+  border-radius: 50%; border: 2px solid var(--line); font-weight: 750; font-size: var(--text-small);
+  color: var(--ink-muted);
+}
+.setup-step.done .setup-step-marker { border-color: var(--success, #15803d); color: var(--success, #15803d); }
+.setup-step-copy { display: grid; gap: 2px; }
+.setup-step-copy strong { font-size: var(--text-body); }
+.setup-step-copy span { color: var(--ink-muted); font-size: var(--text-small); }
+.setup-checklist .primary-action { justify-self: start; }
+input[aria-invalid="true"], button[aria-invalid="true"] { border-color: var(--danger) !important; }
+
+/* Toast variants + hints inside grid labels */
+.ui-toast-error { background: #7a271a; }
+.ui-toast-error svg { color: #fecdca; }
+.portal-form label .field-hint { margin: 0; font-weight: 400; }
+.portal-form label .field-error { margin: 0; }
+input[aria-invalid="true"] { border-color: var(--danger, #b42318) !important; }

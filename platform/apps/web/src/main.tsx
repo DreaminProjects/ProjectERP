@@ -1,10 +1,10 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { App } from './App';
-import { installAuthRefresh } from './auth-refresh';
-import { ToastHost, installFormValidationGuard } from './ui-states';
-import { plainValidityMessage } from './validation';
-import { softvisoryLogoUrl } from './brand-logo-data';
+import { App } from './app/App';
+import { installAuthRefresh } from './lib/auth-refresh';
+import { ToastHost, installFormValidationGuard } from './components/ui-states';
+import { plainValidityMessage } from './components/validation';
+import { softvisoryLogoUrl } from './features/marketing/brand-logo-data';
 
 installAuthRefresh();
 installFormValidationGuard(plainValidityMessage);
@@ -16,38 +16,40 @@ installFormValidationGuard(plainValidityMessage);
   link.href = softvisoryLogoUrl;
   document.head.appendChild(link);
 }
-import './styles.css';
-import './clean-ui.css';
-import './marketing-site.css';
-import './professional.css';
-import './redesign.css';
-import './receipt.css';
-import './mobile.css';
-import './minimal.css';
-import './hrms.css';
-import './professional-layout.css';
-import './form-matrix.css';
-import './hrms-palette.css';
-import './receipt-preview.css';
-import './crm.css';
-import './consistency.css';
-import './list-shell.css';
-import './admin.css';
-import './modal.css';
-import './toast.css';
-import './inventory.css';
-import './txn-alignment.css';
-import './notifications.css';
-import './payments.css';
-import './employees.css';
-import { prewarmApi } from './prewarm';
+import './styles/styles.css';
+import './styles/clean-ui.css';
+import './styles/marketing-site.css';
+import './styles/professional.css';
+import './styles/redesign.css';
+import './styles/receipt.css';
+import './styles/mobile.css';
+import './styles/minimal.css';
+import './styles/hrms.css';
+import './styles/professional-layout.css';
+import './styles/form-matrix.css';
+import './styles/hrms-palette.css';
+import './styles/receipt-preview.css';
+import './styles/crm.css';
+import './styles/consistency.css';
+import './styles/list-shell.css';
+import './styles/admin.css';
+import './styles/modal.css';
+import './styles/toast.css';
+import './styles/inventory.css';
+import './styles/txn-alignment.css';
+import './styles/notifications.css';
+import './styles/payments.css';
+import './styles/employees.css';
+import { prewarmApi } from './lib/prewarm';
+import { installChunkRecovery, RouteErrorBoundary } from './lib/chunk-recovery';
 
 // Wake the sleeping free-tier API while the owner reads the landing/login page.
+installChunkRecovery();
 prewarmApi();
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    <RouteErrorBoundary><App /></RouteErrorBoundary>
     <ToastHost />
   </React.StrictMode>,
 );

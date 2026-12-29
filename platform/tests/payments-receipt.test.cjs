@@ -13,7 +13,7 @@ test('receipt numbers sequential, method validated, no fake regd', () => {
   const migration = read('services/inventory/migrations/018_payments_receipt_identity.sql');
   assert.match(migration, /receipt_sequences/);
   assert.match(migration, /payment_method/);
-  const receipt = read('apps/web/src/ReceiptDocument.tsx');
+  const receipt = read('apps/web/src/features/documents/ReceiptDocument.tsx');
   assert.doesNotMatch(receipt, /Softvisory/);
   assert.match(receipt, /Regd\/PAN: add in Settings/);
   assert.match(receipt, /Founder\/Owner/);
