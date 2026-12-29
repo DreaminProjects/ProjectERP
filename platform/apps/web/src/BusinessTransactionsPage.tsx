@@ -531,6 +531,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
           </div>
         )}
         <form id="txn-form" className="live-form-card panel transaction-form" noValidate onSubmit={(event) => void createTransaction(event)}>
+          <div className="transaction-top-matrix">
           <section className="ledger-section transaction-meta" aria-label="Party">
           <PartySelectorWithCreate
             compact
@@ -545,6 +546,13 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
             fieldError={fieldErrors.party}
           />
           </section>
+          <section className="ledger-section ledger-meta-row" aria-label="Reference and warehouse">
+            <div className="live-form-grid transaction-meta-grid">
+              <label>Reference<input aria-label="Reference" maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} placeholder="e.g. Bill 101" /></label>
+              <label>Warehouse<input placeholder="e.g. MAIN" required maxLength={40} value={warehouseCode} onChange={(event) => setWarehouseCode(event.target.value)} /></label>
+            </div>
+          </section>
+          </div>
           <section className="ledger-section" aria-label="Items">
           <div className="transaction-lines">
             <div className="transaction-lines-heading"><h2>Items</h2><button className="secondary-action" type="button" onClick={() => setLines((current) => [...current, emptyLine(products[0])])}><Plus size={14} /> Add item</button></div>
@@ -610,12 +618,6 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
             })}
           </div>
           </section>
-          <section className="ledger-section ledger-meta-row" aria-label="Reference and warehouse">
-            <div className="live-form-grid custom-order-grid">
-              <label>Reference<input aria-label="Reference" maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} placeholder="e.g. Bill 101" /></label>
-              <label>Warehouse<input placeholder="e.g. MAIN" required maxLength={40} value={warehouseCode} onChange={(event) => setWarehouseCode(event.target.value)} /></label>
-            </div>
-          </section>
           <div className="transaction-sticky-summary">
             <div><span>Total</span><strong>{formatNprCents(totalCents)}</strong></div>
             <label>Paid now (NPR)<input placeholder="e.g. 10000" id="txn-paid" inputMode="decimal" value={paidNpr} aria-invalid={fieldErrors.paidNpr ? true : undefined} aria-describedby={fieldErrors.paidNpr ? 'txn-paid-error' : undefined} onChange={(event) => { setPaidNpr(event.target.value); setFieldErrors((c) => ({ ...c, paidNpr: undefined })); }} /><FieldError id="txn-paid-error">{fieldErrors.paidNpr}</FieldError></label>
@@ -655,14 +657,14 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
         </div>
       )}
 
-      {isDocument && <section className="preview-table-panel panel transaction-history">
+      {isDocument && (<div className="transaction-bottom-matrix"><section className="preview-table-panel panel transaction-history">
         <div className="preview-table-toolbar"><div className="preview-table-title"><h2>{mode === 'purchase' ? 'Purchase receipts' : 'Sales receipts'}</h2></div><span className="live-record-pill">{loading ? 'Loading…' : `${transactions.length} receipts`}</span></div>
         <div className="preview-table-scroll"><table className="preview-table"><thead><tr><th>Reference</th><th>{partyType}</th><th>Items</th><th>Total</th><th>Paid</th><th>Outstanding</th><th>Date</th><th>Details</th></tr></thead><tbody>
           {transactions.map((transaction) => <tr key={transaction.id}><td><span className="record-id">{transaction.reference || transaction.id.slice(0, 8)}</span></td><td>{transaction.party_name}</td><td>{transaction.line_count}</td><td>{formatNpr(transaction.total_npr)}</td><td>{formatNpr(transaction.paid_npr)}</td><td>{formatNpr(transaction.balance_npr)}</td><td>{new Date(transaction.created_at).toLocaleDateString('en-NP')}</td><td><button type="button" className="row-action" aria-label={`Inspect ${transaction.reference || transaction.id.slice(0, 8)}`} title="View receipt items" disabled={loadingDetail} onClick={() => void inspectTransaction(transaction.id)}><Eye size={14} /></button></td></tr>)}
           {!loading && transactions.length === 0 && <tr><td colSpan={8}><EmptyState title="No receipts yet" /></td></tr>}
         </tbody></table></div>
-      </section>}
-      {isDocument && selectedDetail && (
+      </section>
+      {selectedDetail && (
         <section className="panel detail-drawer" aria-label="Receipt item breakdown">
           <div className="detail-drawer-head">
             <div>
@@ -696,7 +698,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
           }} />
         </section>
       )}
-      {isDocument && <section className="live-form-card panel">
+      <section className="live-form-card panel transaction-collection">
         <form onSubmit={(event) => void createSettlement(event)}>
           <h2>{partyType === 'customer' ? 'Record customer collection' : 'Record supplier payment'}</h2>
                     <div className="live-form-grid">
@@ -712,7 +714,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
           {settlements.map((settlement) => <tr key={settlement.id}><td>{settlement.payment_date}</td><td>{settlement.party_name}</td><td>{formatNpr(settlement.amount_npr)}</td><td>{settlement.reference || '—'}</td></tr>)}
           {!settlements.length && <tr><td colSpan={4}><EmptyState title="No payments recorded" description="Payments you record against open receipts will appear here." action={<button type="button" className="primary-action" onClick={() => document.getElementById('txn-form')?.scrollIntoView({ behavior: 'smooth' })}>Go to receipts</button>} /></td></tr>}
         </tbody></table></div>
-      </section>}
+      </section></div>)}
     </section>
   );
 }

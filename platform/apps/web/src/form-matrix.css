@@ -1,0 +1,115 @@
+/* Form matrix layout (Krishna 2026-12-29): balanced 2-column forms that
+   fill wide screens instead of long full-width fields and giant gaps.
+   Final screen layer; print/receipts untouched. */
+@media screen {
+  .page-wrap { padding-bottom: 104px; }
+
+  /* Shared form system: 2 columns desktop/tablet, 1 column phone. */
+  .page-wrap .live-form-grid,
+  .party-modal-card .live-form-grid,
+  .employee-modal .live-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 16px;
+    align-items: start;
+    margin-bottom: 16px;
+  }
+  .page-wrap .live-form-grid > label,
+  .party-modal-card .live-form-grid > label,
+  .employee-modal .live-form-grid > label { min-width: 0; }
+  .page-wrap .live-form-grid > label:has(textarea),
+  .page-wrap .live-form-grid > .inventory-description-field,
+  .page-wrap .live-form-grid > .inventory-image-field,
+  .party-modal-card .live-form-grid > label:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  .page-wrap .custom-order-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .page-wrap .custom-order-money { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .page-wrap .custom-order-wide { grid-column: 1 / -1; }
+  .page-wrap .product-quick-create-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px;
+  }
+  .party-modal-card, .employee-modal { width: min(820px, calc(100vw - 32px)); }
+  .party-quick-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+  .party-quick-grid > label:has(textarea) { grid-column: 1 / -1; }
+
+  /* Panels side-by-side where the page already groups related forms. */
+  .live-inventory-forms {
+    display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(340px, .75fr);
+    gap: 14px; align-items: start;
+  }
+  .hr-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+  .page-wrap .live-form-card > h2,
+  .page-wrap .live-form-card > form > h2 { margin: 0 0 14px; font-size: 16px; }
+  .page-wrap .live-form-card > h3 { margin: 18px 0 10px; font-size: 14px; }
+
+  /* Sales / Purchases: party beside reference + warehouse. */
+  .transaction-form { padding: 18px !important; }
+  .transaction-top-matrix {
+    display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(320px, .8fr);
+    gap: 18px; align-items: end; padding-bottom: 14px;
+    border-bottom: 1px solid var(--line, #e3e8e3);
+  }
+  .transaction-top-matrix .ledger-section { padding: 0; border: 0; min-width: 0; }
+  .transaction-meta-grid { margin: 0 !important; }
+  .transaction-form .ledger-section[aria-label="Items"] { padding: 14px 0 4px; border: 0; }
+  .transaction-lines-heading { margin-bottom: 4px; }
+  .transaction-table-head,
+  .transaction-form .transaction-line {
+    display: grid;
+    grid-template-columns: minmax(240px, 1.6fr) minmax(92px, .45fr) minmax(112px, .55fr) minmax(150px, .75fr) minmax(128px, .65fr) 36px;
+    gap: 12px; align-items: end;
+  }
+  .transaction-table-head { padding: 8px 0 7px; }
+  .transaction-form .transaction-line { padding: 10px 0; }
+  .transaction-line-total { text-align: right; padding-bottom: 10px; white-space: nowrap; }
+  .transaction-sticky-summary {
+    display: grid; grid-template-columns: minmax(130px, .7fr) minmax(200px, 1fr) minmax(130px, .7fr) auto;
+    gap: 16px; align-items: end; margin: 14px 76px 0 0; padding: 14px 0 2px;
+  }
+  .transaction-sticky-summary .primary-action { min-height: 44px; white-space: nowrap; }
+
+  /* Receipts beside collection on wide screens; compact stack below. */
+  .transaction-bottom-matrix { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+  .transaction-history { order: 1; min-width: 0; }
+  .transaction-collection { order: 2; min-width: 0; padding: 18px; }
+  .transaction-bottom-matrix .detail-drawer { order: 3; grid-column: 1 / -1; }
+  .transaction-collection .live-form-grid { margin-bottom: 12px; }
+  .transaction-collection form .primary-action { min-height: 44px; }
+  @media (min-width: 1500px) {
+    .transaction-bottom-matrix { grid-template-columns: minmax(0, 1.35fr) minmax(420px, .85fr); }
+    .transaction-history .preview-table { min-width: 620px; }
+    .transaction-collection .preview-table { min-width: 520px; }
+  }
+
+  @media (max-width: 1180px) {
+    .live-inventory-forms { grid-template-columns: minmax(0, 1fr); }
+    .transaction-top-matrix { grid-template-columns: minmax(0, 1fr) minmax(280px, .8fr); }
+  }
+  @media (max-width: 900px) {
+    .hr-grid-2 { grid-template-columns: minmax(0, 1fr); }
+    .transaction-table-head { display: none; }
+    .transaction-form .transaction-line { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .transaction-form .transaction-product-picker { grid-column: 1 / -1; }
+    .transaction-line-total { text-align: left; }
+    .transaction-sticky-summary { grid-template-columns: 1fr 1fr; margin-right: 64px; }
+    .transaction-sticky-summary .primary-action { grid-column: 1 / -1; }
+  }
+  @media (max-width: 720px) {
+    .page-wrap { padding-bottom: 112px; }
+    .page-wrap .live-form-grid,
+    .party-modal-card .live-form-grid,
+    .employee-modal .live-form-grid,
+    .page-wrap .custom-order-grid,
+    .page-wrap .custom-order-money,
+    .page-wrap .product-quick-create-grid,
+    .party-quick-grid,
+    .transaction-top-matrix { grid-template-columns: minmax(0, 1fr); }
+    .page-wrap .live-form-grid > label:has(textarea),
+    .page-wrap .custom-order-wide { grid-column: auto; }
+    .transaction-form { padding: 16px !important; }
+    .transaction-form .transaction-line { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .transaction-sticky-summary { margin-right: 0; }
+    .party-modal-card, .employee-modal { width: calc(100vw - 16px); }
+  }
+}
