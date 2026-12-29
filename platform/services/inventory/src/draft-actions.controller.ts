@@ -14,7 +14,7 @@ import {
   AgentRoute, clarify, npr, parserGuessIsWeak, routeAgentMessage,
 } from './agent-router';
 
-export type DraftIntent = 'record_sale' | 'record_purchase' | 'record_payment';
+export type DraftIntent = 'record_sale' | 'record_purchase' | 'record_payment' | 'create_lead';
 type Ctx = { tenantId: string; userId: string; permissions: string[] };
 const COLUMNS = `id, intent, status, source, transcript, language, payload, confidence,
   idempotency_key, created_by, confirmed_by, posted_ref, error_message, edit_count,
@@ -413,6 +413,27 @@ export class DraftActionsController {
             ? `Pachhillo record: ${rows.map((r: any) => `${r.transactionType === 'sale' ? 'Bikri' : 'Kharid'} ${r.partyName} ${npr(r.totalNpr)}`).join(' · ')}.`
             : 'Ahile samma kunai sale/purchase record chhaina.' };
       }
+      case 'follow_ups_today': {
+        if (!has(ctx, 'crm:read')) throw new ForbiddenException('Your role does not allow CRM access.');
+        const rows = (await this.database.query(
+          `SELECT name, phone, product_interest AS "productInterest", stage,
+                  next_follow_up_at AS "nextFollowUpAt"
+           FROM crm_leads WHERE tenant_id=$1 AND stage NOT IN ('won','lost')
+             AND next_follow_up_at::date <= (now() AT TIME ZONE 'Asia/Kathmandu')::date
+           ORDER BY next_follow_up_at LIMIT 20`, [ctx.tenantId])).rows;
+        return { ...base, answer: { items: rows },
+          reply: rows.length
+            ? `Aja follow-up: ${rows.map((r: any) => `${r.name}${r.productInterest ? ` (${r.productInterest})` : ''}`).join(', ')}.`
+            : 'Aja kunai CRM follow-up chhaina.' };
+      }
+      case 'create_lead': {
+        const lead = route.lead ?? { name: route.name ?? '', phone: '', productInterest: '', expectedAmountNpr: '0' };
+        const created: any = await this.create({ intent: 'create_lead', source: 'text',
+          transcript: `Add lead ${lead.name}`, language: route.language,
+          idempotencyKey: randomUUID(), payload: lead }, t, u, p);
+        return { ...base, draft: created.draft,
+          reply: `Lead draft: ${lead.name}${lead.phone ? ` · ${lead.phone}` : ''}${lead.productInterest ? ` · ${lead.productInterest}` : ''}. Confirm garepachi matra CRM ma save huncha.` };
+      }
       case 'create_product': {
         const products = await this.catalogProducts(ctx);
         return { ...base, answer: null,
@@ -628,6 +649,25 @@ export class DraftActionsController {
       const result: any = await this.finance.settle(draft.payload.partyType, body, t, u, p);
       return result.settlement.id as string;
     }
+    if (draft.intent === 'create_lead') {
+      const lead = draft.payload;
+      const existing = lead.phone ? await this.database.query(
+        `SELECT id FROM crm_leads WHERE tenant_id=$1 AND stage NOT IN ('lost')
+           AND regexp_replace(phone, '\\D', '', 'g') LIKE '%' || $2 ORDER BY created_at LIMIT 1`,
+        [ctx.tenantId, String(lead.phone).replace(/\D/g, '').slice(-10)]) : { rows: [] as any[] };
+      if (existing.rows.length) return existing.rows[0].id as string;
+      const id = randomUUID();
+      await this.database.query(
+        `INSERT INTO crm_leads (id, tenant_id, name, phone, product_interest, expected_amount_npr, source, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,'phone',$7)`,
+        [id, ctx.tenantId, lead.name, lead.phone ?? '', lead.productInterest ?? '',
+          lead.expectedAmountNpr ?? '0', ctx.userId]);
+      await this.database.query(
+        `INSERT INTO crm_activities (id, tenant_id, lead_id, activity_type, title, done_at, created_by)
+         VALUES ($1,$2,$3,'note','Lead created from assistant',now(),$4)`,
+        [randomUUID(), ctx.tenantId, id, ctx.userId]);
+      return id;
+    }
     const type = draft.intent === 'record_sale' ? 'sale' : 'purchase';
     const body = { ...draft.payload, idempotencyKey: draft.id };
     const result: any = await this.inventory.createTransaction(type, body, t, u, p);
@@ -652,7 +692,7 @@ export class DraftActionsController {
 
 export function parseCreate(value: unknown) {
   const body = asObject(value);
-  const intents: DraftIntent[] = ['record_sale', 'record_purchase', 'record_payment'];
+  const intents: DraftIntent[] = ['record_sale', 'record_purchase', 'record_payment', 'create_lead'];
   if (!intents.includes(body.intent as DraftIntent)) throw new BadRequestException('Invalid draft intent.');
   if (!isUuid(body.idempotencyKey)) throw new BadRequestException('A valid idempotency key is required.');
   const source = body.source === undefined ? 'text' : body.source;
@@ -672,6 +712,13 @@ export function parseCreate(value: unknown) {
 
 export function validatePayload(intent: DraftIntent, value: unknown): Record<string, unknown> {
   const payload = asObject(value);
+  if (intent === 'create_lead') {
+    return { name: readText(payload.name, 'Lead name', 160),
+      phone: readText(payload.phone ?? '', 'Phone', 40, true),
+      productInterest: readText(payload.productInterest ?? '', 'Product interest', 240, true),
+      expectedAmountNpr: payload.expectedAmountNpr === undefined ? '0'
+        : readDecimal(String(payload.expectedAmountNpr), 'Expected amount', 2, true) };
+  }
   if (intent === 'record_payment') {
     if (payload.partyType !== 'customer' && payload.partyType !== 'supplier') {
       throw new BadRequestException('Payment partyType must be customer or supplier.');
@@ -720,7 +767,7 @@ function assertEditable(status: string, allowConfirmed = false) {
   if (!ok.includes(status)) throw new ConflictException(`Draft is ${status} and can no longer change.`);
 }
 function requireIntentPermission(ctx: Ctx, intent: DraftIntent) {
-  const permission = intent === 'record_purchase' ? 'purchases:write' : 'sales:write';
+  const permission = intent === 'create_lead' ? 'crm:write' : intent === 'record_purchase' ? 'purchases:write' : 'sales:write';
   if (!has(ctx, permission)) throw new ForbiddenException('Your role does not allow this draft action.');
 }
 function has(ctx: Ctx, permission: string) {

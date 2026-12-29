@@ -15,7 +15,7 @@ export interface DraftLine { productId: string; productName?: string; quantity: 
 export interface Draft {
   id: string; intent: string; status: string; transcript: string; language: string; source?: string;
   confidence?: Record<string, number>;
-  payload: { partyName?: string; newParty?: { name: string }; paidNpr?: string; amountNpr?: string; lines?: DraftLine[] };
+  payload: { partyName?: string; newParty?: { name: string }; paidNpr?: string; amountNpr?: string; lines?: DraftLine[]; name?: string; phone?: string; productInterest?: string; expectedAmountNpr?: string };
   posted_ref?: string | null; error_message?: string; created_at: string;
 }
 interface Candidate { id: string; label: string; score: number }
@@ -23,7 +23,7 @@ export interface ChatMessage {
   id: string; role: 'user' | 'assistant'; text: string; source?: 'text' | 'voice';
   draft?: Draft; choices?: { kind: string; candidates: Candidate[]; command: string };
   needsProduct?: { name: string; catalog: { id: string; name: string }[]; command: string;
-    intent?: string; partyName?: string; quantity?: number; unitCode?: string;
+    intent?: string; partyName?: string; name?: string; phone?: string; productInterest?: string; expectedAmountNpr?: string; quantity?: number; unitCode?: string;
     totalNpr?: number; unitPriceNpr?: number; priceKind?: 'purchase' | 'sale' | 'catalog';
     suggestions?: { id: string; label: string; score: number }[] };
   needsParty?: { name: string; partyType: string;
@@ -569,7 +569,8 @@ function DraftCard({ draft, busy, onConfirm, onReject, onEditLine }: {
       <header><strong>{draft.intent.replace('_', ' ')}</strong><span>{draft.status}</span></header>
       {unsure.length > 0 && canEdit && (
         <p className="assistant-draft-warn">Check carefully: {unsure.map(([k, v]) => `${k} ${Math.round(v * 100)}%`).join(', ')}</p>)}
-      <p className="assistant-draft-party">{draft.payload.partyName || draft.payload.newParty?.name || 'Party'}</p>
+      <p className="assistant-draft-party">{draft.payload.partyName || draft.payload.newParty?.name || draft.payload.name || 'Party'}</p>
+      {draft.intent === 'create_lead' && <p>Lead{draft.payload.phone ? ` · ${draft.payload.phone}` : ''}{draft.payload.productInterest ? ` · ${draft.payload.productInterest}` : ''}{draft.payload.expectedAmountNpr ? ` · Expected ${money(Number(draft.payload.expectedAmountNpr))}` : ''}</p>}
       {(draft.payload.lines ?? []).map((line, i) => (
         <div key={i} className="assistant-draft-line">
           <span>{line.productName || line.productId}</span>

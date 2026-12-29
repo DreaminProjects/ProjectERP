@@ -16,7 +16,7 @@ import { hasDevanagari, parseAmount, parseTranscript, tokenize } from './voice-p
 export type AgentIntent =
   | 'greeting' | 'help' | 'thanks'
   | 'low_stock' | 'top_udharo' | 'recent_transactions'
-  | 'create_product' | 'create_party'
+  | 'create_product' | 'create_party' | 'create_lead' | 'follow_ups_today'
   | 'confirm_draft' | 'cancel_draft' | 'edit_draft'
   | 'clarify' | 'out_of_scope';
 
@@ -34,6 +34,7 @@ export interface AgentRoute {
   /** For create_product / create_party: the name the user asked to add. */
   name?: string;
   partyType?: 'customer' | 'supplier';
+  lead?: { name: string; phone: string; productInterest: string; expectedAmountNpr: string };
 }
 
 export const AGENT_SUGGESTIONS = [
@@ -43,6 +44,8 @@ export const AGENT_SUGGESTIONS = [
   'Ram ko baki kati chha?',
   'Kun stock sakina lagyo?',
   'Sabaibhanda dherai udharo kas ko chha?',
+  'Aja follow-up kas kas lai chha?',
+  'Add lead Ram 9812345678 sofa 65000',
 ];
 
 const HELP_REPLY_NE =
@@ -146,6 +149,25 @@ export function routeAgentMessage(raw: string, hasPendingDraft: boolean): AgentR
   }
   if (/(recent|pachhillo|bharkhar|latest|last).*(sale|bikri|purchase|kharid|transaction|record)|aja.*(bikri|sale) (list|dekha)/.test(joined)) {
     return { intent: 'recent_transactions', language };
+  }
+
+  // --- CRM: follow-ups today (read-only) and add-lead draft --------------
+  if (/(follow[- ]?up|lead).*(aja|today)|(aja|today).*(follow[- ]?up|lead)|kas kas lai.*follow/.test(joined)) {
+    return { intent: 'follow_ups_today', language };
+  }
+  const leadCreate = text.match(/(?:add|naya|new|create|thap)\s+lead\s+(.+)$/i)
+    ?? text.match(/lead\s+(.+?)\s+(?:add|thap|banau)\s*(?:gara|gar)?$/i);
+  if (leadCreate) {
+    const rest = leadCreate[1].trim();
+    const phone = rest.match(/(?:\+?977[- ]?)?(9\d{9})/)?.[1] ?? '';
+    const amount = rest.match(/(\d[\d,]*)(?:\s*(?:hajar|thousand))?\s*$/)?.[1]?.replace(/,/g, '') ?? '0';
+    const expected = /hajar|thousand/i.test(rest) && Number(amount) < 1000 ? String(Number(amount) * 1000) : amount;
+    const words = rest.replace(phone, ' ').replace(/\d[\d,]*(?:\s*(?:hajar|thousand))?\s*$/, ' ')
+      .replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+    const name = cleanName(words.slice(0, 2).join(' '));
+    const productInterest = words.slice(2).join(' ');
+    if (name) return { intent: 'create_lead', language, name,
+      lead: { name, phone, productInterest, expectedAmountNpr: expected } };
   }
 
   // --- Explicit create requests -------------------------------------------

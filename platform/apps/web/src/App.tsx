@@ -56,6 +56,7 @@ const PagePreview = lazy(() => import('./PagePreview').then((m) => ({ default: m
 const OverviewDashboard = lazy(() => import('./OverviewDashboard').then((m) => ({ default: m.OverviewDashboard })));
 const ErpDocumentsPage = lazy(() => import('./ErpDocumentsPage').then((m) => ({ default: m.ErpDocumentsPage })));
 const HrPage = lazy(() => import('./HrPage').then((m) => ({ default: m.HrPage })));
+const CrmPage = lazy(() => import('./CrmPage').then((m) => ({ default: m.CrmPage })));
 const FloatingAssistant = lazy(() => import('./FloatingAssistant').then((m) => ({ default: m.FloatingAssistant })));
 
 interface AuthUser {
@@ -682,7 +683,8 @@ export function App() {
           {activePage === 'customers' && <BusinessTransactionsPage key="customers" accessToken={accessToken} mode="customer" title="Customers" />}
           {activePage === 'employees' && <PeoplePage key="employees" accessToken={accessToken} mode="employees" />}
           {activePage === 'payroll' && <PaymentsPage key="payments" accessToken={accessToken} businessName={user.tenantName || user.displayName} />}
-          {isHrPage(activePage) && <HrPage key={activePage} accessToken={accessToken} section={activePage as never} />}
+          {activePage === 'crm' && <CrmPage accessToken={accessToken} onNavigate={(page) => navigateTo(page as PageId)} />}
+          {isHrPage(activePage) && activePage !== 'crm' && <HrPage key={activePage} accessToken={accessToken} section={activePage as never} />}
 
           {activePage !== 'overview' && activePage !== 'orders' && activePage !== 'review' && !isTransactionPage(activePage) && !isPeoplePage(activePage) && !isHrPage(activePage) && (
             <PagePreview
