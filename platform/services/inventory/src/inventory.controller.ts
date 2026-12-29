@@ -52,6 +52,7 @@ interface TransactionInput {
   reference: string;
   warehouseCode: string;
   paidNpr: string;
+  paymentMethod: string;
   idempotencyKey: string;
   lines: TransactionLineInput[];
 }
@@ -614,9 +615,9 @@ export class InventoryController {
       await client.query(
         `INSERT INTO inventory_transactions (
            id, tenant_id, party_id, transaction_type, receipt_no, reference, warehouse_code,
-           total_npr, paid_npr, balance_npr, idempotency_key, created_by
+           total_npr, paid_npr, balance_npr, payment_method, idempotency_key, created_by
          )
-         VALUES ($1, $2, $3, $4, $12, $5, $6, $7, $8, $9, $10, $11)`, 
+         VALUES ($1, $2, $3, $4, $12, $5, $6, $7, $8, $9, $13, $10, $11)`, 
         [
           transactionId,
           context.tenantId,
@@ -630,6 +631,7 @@ export class InventoryController {
           input.idempotencyKey,
           context.userId,
           receipt.rows[0].receipt_no,
+          input.paymentMethod,
         ],
       );
 
@@ -998,6 +1000,7 @@ function parseTransaction(value: unknown): TransactionInput {
     paidNpr: body.paidNpr === undefined
       ? '0'
       : readDecimal(body.paidNpr, 'Amount paid', 2, true),
+    paymentMethod: readPaymentMethod(body.paymentMethod),
     idempotencyKey: body.idempotencyKey,
     lines,
   };
@@ -1078,4 +1081,12 @@ function parseEquipment(value: unknown) {
     maintenanceNote: text(body.maintenanceNote, 'Maintenance note', 500),
     usefulLifeYears,
   };
+}
+
+function readPaymentMethod(value: unknown): string {
+  if (value === undefined) return 'cash';
+  if (typeof value !== 'string' || !['cash', 'bank', 'esewa', 'khalti', 'cheque', 'other'].includes(value)) {
+    throw new BadRequestException('Payment method must be cash, bank, eSewa, Khalti, cheque or other.');
+  }
+  return value;
 }

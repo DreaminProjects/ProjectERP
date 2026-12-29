@@ -59,7 +59,7 @@ describe('persisted business transactions', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<BusinessTransactionsPage accessToken="test-token" mode="purchase" title="Purchase receiving" />);
 
-    await screen.findByRole('button', { name: 'Receive purchase' });
+    await screen.findByRole('button', { name: 'Save Purchase' });
     expect(screen.queryByText(/Select existing product to add stock/)).toBeNull();
     expect(screen.queryByText(/Stock and supplier payable/)).toBeNull();
     fireEvent.change(screen.getByLabelText('Product'), { target: { value: product.id } });
@@ -70,7 +70,7 @@ describe('persisted business transactions', () => {
     fireEvent.change(screen.getByLabelText('Price per unit (NPR)'), { target: { value: '9500' } });
     expect(screen.getByLabelText('Line total for item 1')).toHaveTextContent('NPR 28,500.00');
     fireEvent.change(screen.getByPlaceholderText('e.g. 10000'), { target: { value: '1000' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Receive purchase' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Purchase' }));
 
     await screen.findByText(/Purchase received — NPR .*Supplier balance updated\./);
     const call = fetchMock.mock.calls.find(([input, init]) =>
@@ -133,7 +133,7 @@ describe('persisted business transactions', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<BusinessTransactionsPage accessToken="test-token" mode="purchase" title="Purchase receiving" />);
 
-    await screen.findByRole('button', { name: 'Receive purchase' });
+    await screen.findByRole('button', { name: 'Save Purchase' });
     fireEvent.click(screen.getByRole('button', { name: 'Create new product' }));
     fireEvent.change(screen.getByLabelText('SKU'), { target: { value: createdProduct.sku } });
     fireEvent.change(screen.getByLabelText('Product name'), { target: { value: createdProduct.name } });
@@ -168,7 +168,7 @@ describe('persisted business transactions', () => {
 
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2' } });
     fireEvent.change(screen.getByLabelText('Price per unit (NPR)'), { target: { value: '700' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Receive purchase' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Purchase' }));
     await screen.findByText(/Purchase received — NPR .*Supplier balance updated\./);
 
     const purchaseCall = fetchMock.mock.calls.find(([input, init]) =>
@@ -212,7 +212,7 @@ describe('persisted business transactions', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales receipts" />);
 
-    await screen.findByRole('button', { name: 'Save sales receipt' });
+    await screen.findByRole('button', { name: 'Save Sale' });
     fireEvent.click(screen.getByLabelText('Product'));
     expect(screen.queryByRole('option', { name: new RegExp(outOfStockProduct.name) })).toBeNull();
     expect(screen.queryByRole('option', { name: /Plywood sheet raw/ })).toBeNull(); // raw material never sold
@@ -225,7 +225,7 @@ describe('persisted business transactions', () => {
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2' } });
     fireEvent.change(screen.getByLabelText('Price per unit (NPR)'), { target: { value: '1200' } });
     fireEvent.change(screen.getByPlaceholderText('e.g. 10000'), { target: { value: '1200' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save sales receipt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Sale' }));
 
     await screen.findByText(/Sale saved — NPR .*Udharo balance .* tracked on the customer\./);
     expect(fetchMock.mock.calls.some(([input, init]) =>
@@ -256,7 +256,7 @@ describe('persisted business transactions', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     render(<BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales receipts" />);
-    await screen.findByRole('button', { name: 'Save sales receipt' });
+    await screen.findByRole('button', { name: 'Save Sale' });
     fireEvent.change(screen.getByLabelText('Product'), { target: { value: product.id } });
     fireEvent.change(screen.getByLabelText('Unit'), { target: { value: 'box' } });
     expect(screen.getByLabelText('Price per unit (NPR)')).toHaveValue('12000.00');
@@ -287,7 +287,7 @@ describe('persisted business transactions', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     render(<BusinessTransactionsPage accessToken="test-token" mode="purchase" title="Purchase receiving" />);
-    await screen.findByRole('button', { name: 'Receive purchase' });
+    await screen.findByRole('button', { name: 'Save Purchase' });
     const createSupplierButton = screen.getByRole('button', { name: 'New supplier' });
     expect(createSupplierButton).toHaveTextContent('New supplier');
     expect(screen.getByLabelText('Supplier').closest('.party-select-group')).toContainElement(createSupplierButton);
@@ -338,7 +338,7 @@ describe('persisted business transactions', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     render(<BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales receipts" />);
-    await screen.findByRole('button', { name: 'Save sales receipt' });
+    await screen.findByRole('button', { name: 'Save Sale' });
     const createCustomerButton = screen.getByRole('button', { name: 'New customer' });
     expect(createCustomerButton).toHaveTextContent('New customer');
     expect(screen.getByLabelText('Customer').closest('.party-select-group')).toContainElement(createCustomerButton);
@@ -416,15 +416,15 @@ describe('customers modal and udharo rules', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     render(<BusinessTransactionsPage accessToken="test-token" mode="sale" title="Sales" />);
-    await screen.findByRole('button', { name: 'Save sales receipt' });
+    await screen.findByRole('button', { name: 'Save Sale' });
     fireEvent.change(screen.getByLabelText('Product'), { target: { value: product.id } });
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '1' } });
     fireEvent.change(screen.getByLabelText('Price per unit (NPR)'), { target: { value: '1200' } });
     fireEvent.change(screen.getByPlaceholderText('e.g. 10000'), { target: { value: '500' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save sales receipt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Sale' }));
     expect(await screen.findByText(/Udharo balance needs a customer/)).toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText('e.g. 10000'), { target: { value: '1200' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save sales receipt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Sale' }));
     expect(await screen.findByText(/Fully paid walk-in sale/)).toBeInTheDocument();
     const call = fetchMock.mock.calls.find(([input, init]) => String(input).endsWith('/inventory/transactions/sale') && init?.method === 'POST');
     expect(JSON.parse(String(call?.[1]?.body)).partyId).toBeUndefined();
