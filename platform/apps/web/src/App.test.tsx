@@ -130,20 +130,20 @@ describe('industry dashboard review', () => {
     const pages = [
       ['Sales', 'Sales'],
       ['Inventory', 'Inventory'],
-      ['Custom orders', 'Custom orders'],
+      ['Custom Orders', 'Custom orders'],
       ['Returns', 'Returns'],
       ['Customers', 'Customers'],
       ['Purchases', 'Purchases'],
       ['Suppliers', 'Suppliers'],
       ['Employees', 'Employees'],
-      ['Payments due', 'Payments due'],
+      ['Payments Due', 'Payments due'],
       ['Accounting', 'Accounting'],
     ];
     const navigation = screen.getByRole('navigation', { name: 'Main navigation' });
     // Krishna-approved ranking 2026-12-27, exact order.
     const navLabels = within(navigation).getAllByRole('button').map((b) => b.textContent?.trim()).filter(Boolean);
-    expect(navLabels).toEqual(['Overview','Sales','Customers','Inventory','Purchases','Suppliers','Payments due','Accounting','Employees','Custom orders','Orders & quotes','Returns']);
-    expect(screen.queryByRole('button', { name: /Reports & insights|IRD sync|Settings/ })).not.toBeInTheDocument();
+    expect(navLabels).toEqual(['Dashboard','CRM Pipeline','Sales','Customers','Inventory','Purchases','Suppliers','Custom Orders','Orders & Quotes','Returns','Payments Due','Accounting','Reports','Employees','Designations & Departments','Attendance','Leave Management','Holidays','Shift & Schedule','Payroll','Salary Structure','Reimbursements','Messages','WhatsApp','SMS','Announcements','Business / HR Settings']);
+    expect(screen.queryByRole('button', { name: /IRD sync/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Secure workspace')).not.toBeInTheDocument();
     // Profile/logout live in the top-right avatar menu, not the sidebar.
     expect(within(navigation).queryByText(/Sample Owner/)).not.toBeInTheDocument();
@@ -169,12 +169,13 @@ describe('industry dashboard review', () => {
     expect(screen.getByLabelText('Message the assistant')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close assistant' }));
 
-    expect(within(navigation).queryByRole('button', { name: /Feature review|Settings/ })).not.toBeInTheDocument();
+    expect(within(navigation).queryByRole('button', { name: /Feature review/ })).not.toBeInTheDocument();
+    expect(within(navigation).getByRole('button', { name: 'Business / HR Settings' })).toBeInTheDocument();
     expect(within(navigation).queryByText('MANAGE')).not.toBeInTheDocument();
     window.location.hash = '#/settings'; fireEvent(window, new HashChangeEvent('hashchange'));
     expect((await screen.findAllByRole('heading', { name: 'Workspace settings' })).length).toBeGreaterThan(0);
     window.location.hash = '#/reports'; fireEvent(window, new HashChangeEvent('hashchange'));
-    expect(await screen.findByRole('heading', { name: 'Current operational summary' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Reports & Analytics' })).toBeInTheDocument();
     window.location.hash = '#/review'; fireEvent(window, new HashChangeEvent('hashchange'));
     expect(await screen.findByRole('heading', { name: 'Which features should we build?' })).toBeInTheDocument();
   });
@@ -278,7 +279,7 @@ describe('industry dashboard review', () => {
     expect(screen.queryByRole('button', { name: /Feature review/ })).not.toBeInTheDocument();
 
     // Navigating writes the hash; a hash change (back button) restores pages.
-    fireEvent.click(screen.getByRole('button', { name: 'Overview' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Dashboard' }));
     expect(window.location.hash).toBe('#/overview');
     window.location.hash = '#/sales';
     fireEvent(window, new HashChangeEvent('hashchange'));

@@ -10,6 +10,7 @@ import { DocumentsController } from './documents.controller';
 import { VerticalsController } from './verticals.controller';
 import { AccountingController } from './accounting.controller';
 import { DraftActionsController } from './draft-actions.controller';
+import { HrController } from './hr.controller';
 
 @Injectable()
 class DatabaseHealthService {
@@ -69,6 +70,7 @@ class HealthController {
     VerticalsController,
     AccountingController,
     DraftActionsController,
+    HrController,
   ],
   providers: [DatabaseHealthService, InventoryDatabase, InventoryController, FinanceController],
 })
