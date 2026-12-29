@@ -120,7 +120,7 @@ const navigationGroups: {
   ] },
   { label: 'PEOPLE / HRMS', items: [
     { id: 'employees', label: 'Employees', icon: Users, tone: 'lime' },
-    { id: 'designations', label: 'Designations & Departments', icon: BriefcaseBusiness, tone: 'green' },
+    { id: 'designations', label: 'Designations', icon: BriefcaseBusiness, tone: 'green' },
     { id: 'leave', label: 'Leave Management', icon: CalendarDays, tone: 'amber' },
     { id: 'holidays', label: 'Holidays', icon: CalendarDays, tone: 'gold' },
     { id: 'shifts', label: 'Shift & Schedule', icon: Clock3, tone: 'teal' },

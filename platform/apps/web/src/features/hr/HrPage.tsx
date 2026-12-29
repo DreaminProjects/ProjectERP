@@ -276,6 +276,9 @@ export function HrPage({ accessToken, section }: { accessToken: string; section:
       </>}
 
       {(section === 'whatsapp' || section === 'sms') && <>
+        {section === 'whatsapp' && <div className="panel live-form-card"><h2>WhatsApp lead links & QR</h2>
+          <p>Share a wa.me link or shop QR; customers message you, staff adds the lead manually. Campaigns live in CRM Pipeline.</p>
+          <a className="primary-action" href="/crm#whatsapp-lead-links">Open WhatsApp lead links in CRM</a></div>}
         <div className="panel live-form-card"><h2>Provider status: not configured</h2>
           <p>{section === 'whatsapp' ? 'Messages are saved to the outbox. For customer lead links and QR campaigns, open CRM Pipeline → WhatsApp lead links. Manual capture only.' : 'Messages are saved to the outbox only. No SMS is sent until an SMS provider is configured.'}</p>
           {shareUrl && <a className="primary-action" href={shareUrl} target="_blank" rel="noreferrer">Open WhatsApp share link</a>}
