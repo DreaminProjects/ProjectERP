@@ -52,6 +52,8 @@ describe('segmented payments', () => {
     expect(screen.getByText(/Retrying automatically in 2s/)).toBeTruthy();
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
     expect(screen.getByText('Receivable (Customers)')).toBeTruthy();
+    expect(screen.getByText('All due ageing')).toBeTruthy();
+    expect(screen.getByLabelText('Search payments')).toBeTruthy();
     expect(calls).toBe(2);
   });
 });

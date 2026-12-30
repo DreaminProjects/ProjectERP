@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BarChart3, BriefcaseBusiness, ChevronLeft, ChevronRight, Coins, Download, Eye, Filter, Maximize2, MoreVertical, Pencil, Phone, Plus, Printer, ReceiptText, RotateCcw, Search, ShoppingCart, Store, Trash2, Truck, Users, Wallet, X } from 'lucide-react';
+import { AlertTriangle, BarChart3, BriefcaseBusiness, ChevronLeft, ChevronRight, Coins, Download, Eye, Filter, Maximize2, MoreVertical, Pencil, Phone, Plus, Printer, ReceiptText, RotateCcw, Search, ShoppingCart, Store, Trash2, Truck, Users, Wallet, X } from 'lucide-react';
 import { ReceiptDocument, type BusinessIdentity } from '../documents/ReceiptDocument';
 import { PartySelectorWithCreate, type InlineNewParty, type PartyOption } from '../parties/PartySelectorWithCreate';
 import { CustomSelect, DateField, todayIso } from '../../components/controls';
@@ -137,6 +137,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
   const [partyPage, setPartyPage] = useState(1);
   const [partyRows, setPartyRows] = useState(10);
   const [selectedParties, setSelectedParties] = useState<Set<string>>(new Set());
+  const [partyDues, setPartyDues] = useState<{id:string;name:string;balance_npr:string;age_days:number}[] | null>(null);
   const [partyMenuId, setPartyMenuId] = useState('');
   const [partyFieldErrors, setPartyFieldErrors] = useState<Record<string, string>>({});
   const [quickProductLine, setQuickProductLine] = useState<number | null>(null);
@@ -166,6 +167,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
         apiRequest('/api/v1/catalog/products', accessToken),
         apiRequest('/api/v1/inventory/parties', accessToken),
         apiRequest('/api/v1/inventory/balances', accessToken),
+        ...(!isDocument ? [apiRequest('/api/v1/inventory/payments/overview?days=30', accessToken).catch(() => null)] : []),
         ...(isDocument ? [
           apiRequest(`/api/v1/inventory/transactions/${mode}`, accessToken),
           apiRequest('/api/v1/inventory/business-identity', accessToken).catch(() => null),
@@ -194,6 +196,13 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
         sessionStorage.removeItem('crm-sale-prefill');
       } else {
         setPartyId((current) => selectedParties.some((party) => party.id === current) ? current : selectedParties[0]?.id ?? '');
+      }
+      if (!isDocument) {
+        const duesResponse = responses[3]; const duesResult: unknown = duesResponse ? await duesResponse.json().catch(() => null) : null;
+        const dues = duesResult && typeof duesResult === 'object' && 'dues' in duesResult && Array.isArray((duesResult as {dues:unknown}).dues)
+          ? (duesResult as {dues:{id:string;segment:string;name:string;balance_npr:string;age_days:number}[]}).dues.filter((d)=>d.segment===partyType)
+          : null;
+        setPartyDues(dues);
       }
       if (isDocument) {
         const transactionResult: unknown = await responses[3].json();
@@ -224,6 +233,13 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
   const partyTotalNpr = parties.reduce((sum, party) => sum + Number(party.total_npr || 0), 0);
   const partyOutstandingNpr = parties.reduce((sum, party) => sum + Number(party.balance_npr || 0), 0);
   const partyPaidNpr = partyTotalNpr - partyOutstandingNpr;
+  const partiesWithBalance = parties.filter((party) => Number(party.balance_npr) > 0);
+  const overdueDues = (partyDues ?? []).filter((due) => due.age_days > 30);
+  const ageingBuckets = [[0,30,'0–30 days'],[31,60,'31–60 days'],[61,90,'61–90 days'],[91,Infinity,'90+ days']].map(([min,max,label]) => {
+    const rows = (partyDues ?? []).filter((due) => due.age_days >= Number(min) && due.age_days <= Number(max));
+    return { label: String(label), count: rows.length, total: rows.reduce((sum,row)=>sum+Number(row.balance_npr||0),0) };
+  });
+  const oldestDue = [...(partyDues ?? [])].sort((a,b)=>b.age_days-a.age_days)[0];
   const visibleParties = useMemo(() => {
     const query = partySearch.trim().toLowerCase();
     const filtered = parties.filter((party) => {
@@ -747,11 +763,23 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
         </>
       ) : (
         <div className="party-page list-page">
+          <div className={`needs-attention-strip${partiesWithBalance.length ? '' : ' all-clear'}`} role="status">
+            <strong><AlertTriangle size={16} /> Needs Attention <span>{overdueDues.length || partiesWithBalance.length}</span></strong>
+            {partiesWithBalance.length ? <button type="button" onClick={() => { setPartyTab('balance'); setPartySort('outstanding'); setPartyPage(1); }}>{partiesWithBalance.length} {partyType}{partiesWithBalance.length===1?'':'s'} with balance · {formatNpr(String(partyOutstandingNpr))} outstanding{overdueDues.length ? ` · ${overdueDues.length} due${overdueDues.length===1?'':'s'} overdue 30+ days` : ''} View →</button>
+            : <span>All {partyType} balances settled.</span>}
+          </div>
+          <div className="party-quick-actions" aria-label="Quick actions">
+            <a className="party-quick-action primary" href={`/payments?tab=${partyType}${oldestDue ? `&due=${encodeURIComponent(oldestDue.id)}` : ''}`}><Wallet size={18} /><span>{partyType==='supplier'?'Pay oldest due':'Collect oldest due'}</span><small>{oldestDue ? `${oldestDue.name} · ${oldestDue.age_days} days` : 'No open dues'}</small></a>
+            <button type="button" className="party-quick-action" onClick={openAddParty}><Plus size={18} /><span>New {partyLabel.toLowerCase()} account</span><small>Create record</small></button>
+            <button type="button" className="party-quick-action" onClick={() => { setPartyTab('balance'); setPartySort('outstanding'); }}><Coins size={18} /><span>With balance</span><small>{partiesWithBalance.length} accounts</small></button>
+            <button type="button" className="party-quick-action" onClick={() => exportPartiesCsv(visibleParties)}><Download size={18} /><span>Export CSV</span><small>{visibleParties.length} shown</small></button>
+          </div>
+          {partyDues && <section className="ageing-panel panel" aria-label={`${partyLabel} due ageing`}><div className="ageing-head"><h2>Due ageing</h2><span>Real open dues by age</span></div><div className="ageing-grid">{ageingBuckets.map((bucket)=><div key={bucket.label} className={bucket.label==='90+ days' && bucket.count ? 'ageing-bucket danger':'ageing-bucket'}><span>{bucket.label}</span><strong>{formatNpr(String(bucket.total))}</strong><small>{bucket.count} due{bucket.count===1?'':'s'}</small></div>)}</div></section>}
           <div className="list-kpis">
-            <div className="list-kpi"><span className="list-kpi-icon"><Users size={20} /></span><div><span>Total {partyLabel}s</span><strong>{parties.length}</strong></div></div>
-            <div className="list-kpi"><span className="list-kpi-icon"><ShoppingCart size={20} /></span><div><span>{partyType === 'supplier' ? 'Total Purchases' : 'Total Sales'}</span><strong>{formatNpr(String(partyTotalNpr))}</strong></div></div>
-            <div className="list-kpi"><span className="list-kpi-icon"><Wallet size={20} /></span><div><span>{partyType === 'supplier' ? 'Total Paid' : 'Total Collected'}</span><strong>{formatNpr(String(partyPaidNpr))}</strong></div></div>
-            <div className="list-kpi"><span className="list-kpi-icon"><Coins size={20} /></span><div><span>Outstanding</span><strong className={partyOutstandingNpr > 0 ? 'list-outstanding' : ''}>{formatNpr(String(partyOutstandingNpr))}</strong></div></div>
+            <div className="list-kpi"><span className="list-kpi-icon"><Users size={20} /></span><div><span>Total {partyLabel}s</span><strong>{parties.length}</strong><small>{partiesWithBalance.length} with balance</small></div></div>
+            <div className="list-kpi"><span className="list-kpi-icon"><ShoppingCart size={20} /></span><div><span>{partyType === 'supplier' ? 'Total Purchases' : 'Total Sales'}</span><strong>{formatNpr(String(partyTotalNpr))}</strong><small>All recorded</small></div></div>
+            <div className="list-kpi"><span className="list-kpi-icon"><Wallet size={20} /></span><div><span>{partyType === 'supplier' ? 'Total Paid' : 'Total Collected'}</span><strong>{formatNpr(String(partyPaidNpr))}</strong><small>Settled so far</small></div></div>
+            <div className="list-kpi"><span className="list-kpi-icon"><Coins size={20} /></span><div><span>Outstanding</span><strong className={partyOutstandingNpr > 0 ? 'list-outstanding' : ''}>{formatNpr(String(partyOutstandingNpr))}</strong><small>{overdueDues.length} overdue 30+ days</small></div></div>
           </div>
           <section className="preview-table-panel panel list-panel">
             <div className="list-toolbar">
@@ -794,6 +822,7 @@ export function BusinessTransactionsPage({ accessToken, mode, title, businessNam
                   <td><strong className={outstanding ? 'list-outstanding' : ''}>{formatNpr(party.balance_npr)}</strong></td>
                   <td><span className={`list-status ${outstanding ? 'due' : 'settled'}`}>{outstanding ? 'Outstanding' : 'Settled'}</span></td>
                   <td><span className="list-row-actions">
+                    {outstanding && <a className="party-row-settle" href={`/payments?tab=${partyType}`}>{partyType==='supplier'?'Pay':'Collect'}</a>}
                     <button type="button" className="row-action" aria-label={`Edit ${party.name}`} title="Edit" onClick={() => openEditParty(party)}><Pencil size={15} /></button>
                     <span className="list-menu-wrap">
                       <button type="button" className="row-action" aria-label={`More actions for ${party.name}`} aria-expanded={partyMenuId === party.id} onClick={() => setPartyMenuId((current) => current === party.id ? '' : party.id)}><MoreVertical size={15} /></button>
