@@ -794,6 +794,7 @@ export function OwnerBillingPage({ accessToken, displayName, onBack, onLogout }:
           <div><span>Active users / limit</span><strong>{String(billing.active_users ?? 0)} / {String(billing.max_users ?? 0)}</strong></div>
           <div><span>Access ends</span><strong>{formatDate(String(billing.trial_ends_at ?? billing.period_ends_at ?? ''))}</strong></div>
         </div>}
+        {billing && Number(billing.offerMonthsRemaining ?? 0) > 0 && <p className="portal-note">New Year offer: NPR {formatMoney(String(billing.payableAmountNpr ?? '0.00'))}/month for your next {String(billing.offerMonthsRemaining)} paid month{Number(billing.offerMonthsRemaining) === 1 ? '' : 's'}, then your saved monthly price applies. Existing workspaces keep their saved price if it is lower — no surprise increase.</p>}
         {billing && billing.effectiveStatus === 'trialing' && <p className="portal-note">Your approved free trial is active. It creates no payment record. You may submit payment proof after the trial expires.</p>}
         {billing && billing.effectiveStatus !== 'trialing' && <form className="portal-form" noValidate onSubmit={(event) => void submitPayment(event)}>
           <h2>Submit a bank or wallet payment</h2>

@@ -71,6 +71,17 @@ export function calculateDiscount(
   };
 }
 
+export function calculateNewYearOffer(amount: string | number): { discount: string; payable: string } {
+  const amountCents = toCents(amount);
+  // Advertised offer prices are whole rupees: 499 -> 250, 999 -> 500, 1999 -> 1000.
+  const payableCents = ((amountCents + 100n) / 200n) * 100n;
+  const cappedPayableCents = payableCents > amountCents ? amountCents : payableCents;
+  return {
+    discount: formatCents(amountCents - cappedPayableCents),
+    payable: formatCents(cappedPayableCents),
+  };
+}
+
 function toCents(value: string | number): bigint {
   const normalized = String(value);
   if (!isDecimalAmount(normalized)) {

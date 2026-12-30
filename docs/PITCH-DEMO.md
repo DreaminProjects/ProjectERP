@@ -55,7 +55,7 @@ below. Total run: ~5 minutes.
   names/products (सफा for सोफा). Demo voice only with the rehearsed
   sentence above; type everything else.
 - **Trial request / admin pricing pages** unless the client asks price.
-  If asked: Starter NPR 900, Business 1,900, Enterprise 2,900 / month.
+  If asked: Starter NPR 499, Business 999, Enterprise 1,999 / month; New Year offer first 3 paid months NPR 250/500/1,000 after the 15-day trial.
 - Do not claim "fully autonomous AI". Claim: supervised assistant,
   confirm-before-post. It is true and it is the selling point.
 

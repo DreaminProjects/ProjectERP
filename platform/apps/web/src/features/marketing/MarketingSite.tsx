@@ -30,15 +30,15 @@ interface Plan {
 }
 
 const FALLBACK_PLANS: Plan[] = [
-  { code: 'starter', name: 'Starter', monthly_price_npr: '900', max_users: 1, features: [
+  { code: 'starter', name: 'Starter', monthly_price_npr: '499', max_users: 1, features: [
     { code: 'inventory', name: 'Inventory & stock' }, { code: 'sales', name: 'Sales & receipts' },
     { code: 'credit', name: 'Customer udharo' }, { code: 'supplier', name: 'Supplier dues' },
     { code: 'assistant', name: 'Nepali / English assistant' } ] },
-  { code: 'business', name: 'Business', monthly_price_npr: '1900', max_users: 5, features: [
+  { code: 'business', name: 'Business', monthly_price_npr: '999', max_users: 5, features: [
     { code: 'inventory', name: 'Inventory & stock' }, { code: 'accounting', name: 'Accounting & cashbook' },
     { code: 'crm', name: 'CRM & WhatsApp lead links' }, { code: 'hr', name: 'Employees & attendance' },
     { code: 'assistant', name: 'Nepali / English assistant' } ] },
-  { code: 'enterprise', name: 'Enterprise', monthly_price_npr: '2900', max_users: 10, features: [
+  { code: 'enterprise', name: 'Enterprise', monthly_price_npr: '1999', max_users: 10, features: [
     { code: 'inventory', name: 'Inventory & stock' }, { code: 'accounting', name: 'Accounting & cashbook' },
     { code: 'crm', name: 'CRM & WhatsApp lead links' }, { code: 'payroll', name: 'Payroll & reimbursements' },
     { code: 'support', name: 'Priority setup support' } ] },
@@ -88,7 +88,7 @@ const COMPARISON: [string, string, string][] = [
 const FAQS = [
   ['Do I need a computer?', 'No. Softvisory runs in the browser on phone, tablet or computer. A computer helps for printing receipts, but daily entry works from a phone.'],
   ['How does the 15-day trial work?', 'Request a trial, we approve and activate your workspace, then you use the full product for 15 days. No payment is required to request the trial. If you continue, the limited New Year offer gives 50% off for your first 3 months and setup is free.'],
-  ['How does the New Year 50% offer work?', 'Every plan is half price for the first 3 paid months after your 15-day free trial: Starter NPR 450/month, Business NPR 950/month and Enterprise NPR 1,450/month. Regular monthly pricing applies after month 3, and setup is free.'],
+  ['How does the New Year 50% offer work?', 'Every plan is half price for the first 3 paid months after your 15-day free trial: Starter NPR 250/month, Business NPR 500/month and Enterprise NPR 1,000/month. Regular monthly pricing applies after month 3, and setup is free.'],
   ['Can I bring my existing stock and udharo?', 'Yes. Enter opening stock once, add customers with their current due, and continue from there. Setup help is available during onboarding.'],
   ['Does the assistant post entries by itself?', 'No. It prepares a draft from what you type or say in Nepali or English, and nothing is saved until you check and confirm. If an amount is unclear, it asks instead of guessing.'],
   ['Do WhatsApp messages become leads automatically?', 'Not yet. You share a WhatsApp link or QR; the customer messages you with the product already written, and staff tap “Add lead from WhatsApp” to save them in CRM. We will not claim automation that is not live.'],

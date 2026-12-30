@@ -10,6 +10,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import {
   calculateDiscount,
+  calculateNewYearOffer,
   compareDecimalAmounts,
   isBillingFeature,
   isDecimalAmount,
@@ -645,9 +646,9 @@ export class BillingService {
       const expiryHours = settingsRow.rows[0]?.activation_expiry_hours ?? 48;
       await client.query(
         `INSERT INTO tenant_subscriptions (
-           id, tenant_id, plan_id, status, trial_started_at, trial_ends_at, monthly_price_snapshot_npr
+           id, tenant_id, plan_id, status, trial_started_at, trial_ends_at, monthly_price_snapshot_npr, offer_months_remaining
          )
-         VALUES ($1, $2, $3, 'trialing', now(), now() + ($4 * interval '1 day'), $5)`,
+         VALUES ($1, $2, $3, 'trialing', now(), now() + ($4 * interval '1 day'), $5, 3)`,
         [
           subscriptionId,
           tenantId,
@@ -841,8 +842,8 @@ export class BillingService {
   async getTenantBilling(actor: TenantActor): Promise<unknown> {
     const result = await this.database.pool.query(
       `SELECT s.status, s.trial_started_at, s.trial_ends_at, s.period_started_at, s.period_ends_at,
-              s.monthly_price_snapshot_npr, s.discount_type, s.discount_value,
-              p.code AS plan_code, p.name AS plan_name, p.max_users,
+              s.monthly_price_snapshot_npr, s.discount_type, s.discount_value, s.offer_months_remaining,
+              p.code AS plan_code, p.name AS plan_name, p.max_users, p.monthly_price_npr AS current_plan_price_npr,
               (SELECT count(*) FROM users u WHERE u.tenant_id = s.tenant_id AND u.status = 'active') AS active_users
        FROM tenant_subscriptions s
        JOIN billing_plans p ON p.id = s.plan_id
@@ -859,16 +860,22 @@ export class BillingService {
         (!subscription.period_ends_at || new Date(subscription.period_ends_at).getTime() <= Date.now()))
           ? 'expired'
         : subscription.status;
-    const amount = calculateDiscount(
-      subscription.monthly_price_snapshot_npr as string,
-      subscription.discount_type as DiscountType | null,
-      subscription.discount_value as string | null,
-    );
+    const offerMonthsRemaining = Number(subscription.offer_months_remaining ?? 0);
+    const offerApplied = offerMonthsRemaining > 0 && !subscription.discount_type;
+    const amount = offerApplied
+      ? calculateNewYearOffer(subscription.monthly_price_snapshot_npr as string)
+      : calculateDiscount(
+          subscription.monthly_price_snapshot_npr as string,
+          subscription.discount_type as DiscountType | null,
+          subscription.discount_value as string | null,
+        );
     return {
       ...subscription,
       effectiveStatus,
       discountAmountNpr: amount.discount,
       payableAmountNpr: amount.payable,
+      offerMonthsRemaining,
+      offerApplied,
       canUseBusinessFeatures: effectiveStatus === 'trialing' || effectiveStatus === 'active',
     };
   }
@@ -881,9 +888,10 @@ export class BillingService {
       monthly_price_snapshot_npr: string;
       discount_type: DiscountType | null;
       discount_value: string | null;
+      offer_months_remaining: number;
     }>(
       `SELECT s.id, s.status, p.code AS plan_code, s.monthly_price_snapshot_npr,
-              s.discount_type, s.discount_value
+              s.discount_type, s.discount_value, s.offer_months_remaining
        FROM tenant_subscriptions s
        JOIN billing_plans p ON p.id = s.plan_id
        WHERE s.tenant_id = $1`,
@@ -924,7 +932,10 @@ export class BillingService {
       discountValue = discount.discount_value;
       appliedCode = code;
     }
-    const amounts = calculateDiscount(basePrice, discountType, discountValue);
+    const offerApplied = !appliedCode && !discountType && Number(subscription.offer_months_remaining ?? 0) > 0;
+    const amounts = offerApplied
+      ? calculateNewYearOffer(basePrice)
+      : calculateDiscount(basePrice, discountType, discountValue);
     const receiptBytes = decodeReceipt(input.receiptBase64);
     const fileName = input.receiptFileName.split(/[\\/]/).pop()?.trim() ?? '';
     if (!fileName || fileName.length > 180) {
@@ -940,9 +951,9 @@ export class BillingService {
         `INSERT INTO subscription_payments (
            id, tenant_id, subscription_id, submitted_by, base_amount_npr,
            discount_type, discount_value, discount_amount_npr, payable_amount_npr,
-           transaction_reference, receipt_content_type, receipt_file_name, receipt_bytes, discount_code
+           transaction_reference, receipt_content_type, receipt_file_name, receipt_bytes, discount_code, offer_applied
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
         [
           id,
           actor.tenantId,
@@ -958,6 +969,7 @@ export class BillingService {
           fileName,
           receiptBytes,
           appliedCode,
+          offerApplied,
         ],
       );
     } catch (error) {
@@ -1050,10 +1062,10 @@ export class BillingService {
       await client.query('BEGIN');
       const result = await client.query<{
         id: string; tenant_id: string; subscription_id: string; status: string;
-        payable_amount_npr: string; discount_code: string | null; owner_email: string; owner_name: string;
+        payable_amount_npr: string; discount_code: string | null; offer_applied: boolean; owner_email: string; owner_name: string;
         company_name: string; tenant_slug: string; period_ends_at: Date | null;
       }>(
-        `SELECT p.id, p.tenant_id, p.subscription_id, p.status, p.payable_amount_npr, p.discount_code,
+        `SELECT p.id, p.tenant_id, p.subscription_id, p.status, p.payable_amount_npr, p.discount_code, p.offer_applied,
                 u.email AS owner_email, u.display_name AS owner_name,
                 t.name AS company_name, t.slug AS tenant_slug, s.period_ends_at
          FROM subscription_payments p
@@ -1089,9 +1101,12 @@ export class BillingService {
                END,
                period_ends_at = GREATEST(COALESCE(period_ends_at, now()), now())
                  + interval '1 month',
+               offer_months_remaining = CASE WHEN $3
+                 THEN GREATEST(offer_months_remaining - 1, 0)
+                 ELSE offer_months_remaining END,
                updated_at = now()
            WHERE id = $1 AND tenant_id = $2`,
-          [payment.subscription_id, payment.tenant_id],
+          [payment.subscription_id, payment.tenant_id, payment.offer_applied],
         );
       } else {
         await client.query(
@@ -1317,8 +1332,8 @@ export class BillingService {
         [userId, tenantId, input.ownerEmail.trim().toLowerCase(), input.ownerName.trim(), unusablePasswordHash],
       );
       await client.query(
-        `INSERT INTO tenant_subscriptions (id, tenant_id, plan_id, status, trial_started_at, trial_ends_at, monthly_price_snapshot_npr)
-         VALUES ($1, $2, $3, 'trialing', now(), now() + ($4 * interval '1 day'), $5)`,
+        `INSERT INTO tenant_subscriptions (id, tenant_id, plan_id, status, trial_started_at, trial_ends_at, monthly_price_snapshot_npr, offer_months_remaining)
+         VALUES ($1, $2, $3, 'trialing', now(), now() + ($4 * interval '1 day'), $5, 3)`,
         [randomUUID(), tenantId, plan.rows[0].id, trialDays, plan.rows[0].monthly_price_npr],
       );
       const inviteToken = randomBytes(32).toString('base64url');
