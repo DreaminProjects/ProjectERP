@@ -41,7 +41,7 @@ describe('industry dashboard review', () => {
     window.history.replaceState({}, '', '/');
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: /Make work flow/ })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /Stock, udharo and sales/ })).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Client sign in' })).toHaveLength(2);
     expect(screen.getAllByRole('link', { name: 'Client sign in' })[0]).toHaveAttribute('href', '/login');
     expect(vi.mocked(fetch)).not.toHaveBeenCalledWith(
