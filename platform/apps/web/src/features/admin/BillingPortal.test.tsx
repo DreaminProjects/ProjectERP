@@ -22,7 +22,7 @@ describe('billing onboarding pages', () => {
       .mockResolvedValueOnce(response([{
         code: 'starter',
         name: 'Starter',
-        monthly_price_npr: '900.00',
+        monthly_price_npr: '499.00',
         max_users: 1,
         features: [],
       }]))
@@ -88,7 +88,7 @@ describe('platform admin dashboard', () => {
       activity: [],
     };
     const plans = [{
-      code: 'starter', name: 'Starter', monthly_price_npr: '900.00', max_users: 1,
+      code: 'starter', name: 'Starter', monthly_price_npr: '499.00', max_users: 1,
       features: [
         { code: 'inventory', name: 'Inventory & stock', category: 'Operations', enabled: true },
         { code: 'ai_chatbot', name: 'AI business assistant', category: 'Intelligence', enabled: false },
@@ -110,7 +110,7 @@ describe('platform admin dashboard', () => {
     const inventory = await screen.findByLabelText('Inventory & stock');
     expect(inventory).toBeChecked();
     expect(screen.getByLabelText('AI business assistant')).not.toBeChecked();
-    expect(screen.getByLabelText('Starter monthly price')).toHaveValue('900.00');
+    expect(screen.getByLabelText('Starter monthly price')).toHaveValue('499.00');
     fireEvent.click(screen.getByLabelText('AI business assistant'));
     expect(screen.getByLabelText('AI business assistant')).toBeChecked();
   });
@@ -119,7 +119,7 @@ describe('platform admin dashboard', () => {
 describe('trial form hints, inline errors and toasts', () => {
   it('shows what to type before typing, and plain inline errors instead of native tooltip', async () => {
     const fetchMock = vi.fn().mockResolvedValue(response([{
-      code: 'starter', name: 'Starter', monthly_price_npr: '900.00', max_users: 1, features: [],
+      code: 'starter', name: 'Starter', monthly_price_npr: '499.00', max_users: 1, features: [],
     }]));
     vi.stubGlobal('fetch', fetchMock);
     const { container } = render(<TrialRequestPage />);
@@ -142,9 +142,9 @@ describe('trial form hints, inline errors and toasts', () => {
 describe('trial plan selection and SVG logo', () => {
   it('defaults to Business as recommended and renders the SVG Softvisory logo', async () => {
     const fetchMock = vi.fn().mockResolvedValue(response([
-      { code: 'starter', name: 'Starter', monthly_price_npr: '900.00', max_users: 1, features: [] },
-      { code: 'business', name: 'Business', monthly_price_npr: '1900.00', max_users: 5, features: [] },
-      { code: 'enterprise', name: 'Enterprise', monthly_price_npr: '2900.00', max_users: 15, features: [] },
+      { code: 'starter', name: 'Starter', monthly_price_npr: '499.00', max_users: 1, features: [] },
+      { code: 'business', name: 'Business', monthly_price_npr: '999.00', max_users: 5, features: [] },
+      { code: 'enterprise', name: 'Enterprise', monthly_price_npr: '1999.00', max_users: 15, features: [] },
     ]));
     vi.stubGlobal('fetch', fetchMock);
     const { container } = render(<TrialRequestPage />);
@@ -152,11 +152,11 @@ describe('trial plan selection and SVG logo', () => {
     expect(container.querySelector('input[name="plan"][value="business"]')).toBeChecked();
     expect(container.querySelector('input[name="plan"][value="starter"]')).not.toBeChecked();
     expect(screen.getByText(/Limited New Year offer · 50% off/)).toBeInTheDocument();
-    expect(screen.getByText(/Business · NPR 950\/month/)).toBeInTheDocument();
+    expect(screen.getByText(/Business · NPR 500\/month/)).toBeInTheDocument();
     expect(screen.getByText(/First 3 months · then/)).toBeInTheDocument();
-    expect(screen.getAllByText('NPR 1,900/month').some((node) => node.tagName === 'S')).toBe(true);
-    expect(screen.getByText(/NPR 450\/month/)).toBeInTheDocument();
-    expect(screen.getByText(/NPR 1,450\/month/)).toBeInTheDocument();
+    expect(screen.getAllByText('NPR 999/month').some((node) => node.tagName === 'S')).toBe(true);
+    expect(screen.getByText(/NPR 250\/month/)).toBeInTheDocument();
+    expect(screen.getByText(/NPR 1,000\/month/)).toBeInTheDocument();
     expect(screen.getAllByText('50% OFF')).toHaveLength(3);
     expect(screen.getByText(/15 days free, then 50% off for 3 months\. Setup free\./)).toBeInTheDocument();
     const logo = container.querySelector('svg.brand-logo.trial-logo');

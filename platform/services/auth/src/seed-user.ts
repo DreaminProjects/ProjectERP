@@ -92,9 +92,9 @@ async function seedUser(): Promise<void> {
       );
       await client.query(
         `INSERT INTO tenant_subscriptions (
-           id, tenant_id, plan_id, status, trial_started_at, trial_ends_at, monthly_price_snapshot_npr
+           id, tenant_id, plan_id, status, trial_started_at, trial_ends_at, monthly_price_snapshot_npr, offer_months_remaining
          )
-         VALUES ($1, $2, $3, 'trialing', now(), now() + interval '15 days', $4)`,
+         VALUES ($1, $2, $3, 'trialing', now(), now() + interval '15 days', $4, 3)`,
         [randomUUID(), tenantId, planResult.rows[0].id, planResult.rows[0].monthly_price_npr],
       );
       await client.query('COMMIT');

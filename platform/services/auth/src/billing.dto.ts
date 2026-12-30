@@ -85,7 +85,7 @@ export class ActivateOwnerDto {
 }
 
 export class UpdatePlanDto {
-  @Matches(decimalPattern, { message: 'Enter the monthly price as numbers only, e.g. 1900.' })
+  @Matches(decimalPattern, { message: 'Enter the monthly price as numbers only, e.g. 999.' })
   monthlyPriceNpr!: string;
 
   @IsInt()

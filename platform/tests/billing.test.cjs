@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
   calculateDiscount,
+  calculateNewYearOffer,
   compareDecimalAmounts,
   isBillingFeature,
   isDecimalAmount,
@@ -17,6 +18,12 @@ test('fixed and percentage discounts use exact two-decimal currency arithmetic',
     discount: '2.00',
     payable: '17.99',
   });
+});
+
+test('New Year offer rounds advertised prices to whole rupees', () => {
+  assert.deepEqual(calculateNewYearOffer('499.00'), { discount: '249.00', payable: '250.00' });
+  assert.deepEqual(calculateNewYearOffer('999.00'), { discount: '499.00', payable: '500.00' });
+  assert.deepEqual(calculateNewYearOffer('1999.00'), { discount: '999.00', payable: '1000.00' });
 });
 
 test('decimal validation rejects excessive precision and billing features are allowlisted', () => {

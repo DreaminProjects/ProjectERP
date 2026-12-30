@@ -940,7 +940,7 @@ function PlansPage({ plans, setPlans, onSave }: {
           <article className="admin-plan-card" key={plan.code}>
             <h3>{plan.name}</h3>
             <label>Monthly price (NPR)<input aria-label={`${plan.name} monthly price`} inputMode="decimal"
-              placeholder="e.g. 1900" value={plan.monthly_price_npr}
+              placeholder="e.g. 999" value={plan.monthly_price_npr}
               onChange={(e) => setPlans(plans.map((p) => p.code === plan.code ? { ...p, monthly_price_npr: e.target.value } : p))} /></label>
             <label>Max users<input aria-label={`${plan.name} max users`} type="number" min={1} max={500}
               value={plan.max_users}
@@ -1142,7 +1142,7 @@ function DiscountModal({ plans, existing, onClose, onSubmit }: {
           <option value="fixed">Fixed amount (NPR)</option>
         </CustomSelect></label>
         <label>{form.discountType === 'percentage' ? 'Percent off' : 'Amount off (NPR)'}
-          <input placeholder={form.discountType === 'percentage' ? 'e.g. 50' : 'e.g. 950'} inputMode="decimal"
+          <input placeholder={form.discountType === 'percentage' ? 'e.g. 50' : 'e.g. 500'} inputMode="decimal"
             value={form.discountValue} onChange={(e) => set('discountValue', e.target.value)} /></label>
         <label>Plan<CustomSelect aria-label="Plan" value={form.planCode} onChange={(e) => set('planCode', e.target.value)}>
           <option value="">All plans</option>

@@ -16,7 +16,7 @@ stack, schema, license, and ownership are unverified. Re-check every
 | Auth/tenancy | multi-tenant workspaces, owner/staff roles, platform admin, trial approval, subscriptions/entitlements, auth defence, email reset/activation | unknown: possibly single-company users/roles |
 | API | gateway + auth/catalog/inventory/sales services, Postgres per service (Neon), `/api` same-origin rewrite | unknown stack/database |
 | Frontend | React/Vite SPA, hash routes, floating supervised assistant (Nepali/English, confirm-before-post) | unknown; Krishna likes its clean minimal UI |
-| Billing | NPR plans 900/1,900/2,900, 15-day trial, manual payment verification | unknown |
+| Billing | NPR plans 499/999/1,999, 15-day trial, manual payment verification | unknown |
 
 ## Overlap and conflicts
 
