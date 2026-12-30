@@ -92,3 +92,10 @@
     padding:12px 0 calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line);z-index:5}
 }
 @media (prefers-reduced-motion:reduce){.trial-page *{transition:none!important}}
+
+/* Limited New Year offer */
+.trial-summary s{text-decoration-thickness:2px}
+.trial-offer-badge{font-style:normal;background:#FFF3D6;color:#7A4A00;border:1px solid #E8C87A;
+  font-size:11px;font-weight:900;letter-spacing:.06em;padding:3px 9px;border-radius:999px}
+.trial-form .portal-plan small b{color:var(--green-dark)}
+.trial-form .portal-plan small s{text-decoration-thickness:1.5px}

@@ -10,6 +10,7 @@ import {
   ReceiptText, ShieldCheck, ShoppingCart, Users, Wallet, X,
 } from 'lucide-react';
 import { apiFetchRaw } from '../../lib/api-client';
+import { NEW_YEAR_OFFER, newYearOfferPrice } from './new-year-offer';
 
 /**
  * Softvisory landing — conversion redesign (2026-12-30).
@@ -86,7 +87,8 @@ const COMPARISON: [string, string, string][] = [
 
 const FAQS = [
   ['Do I need a computer?', 'No. Softvisory runs in the browser on phone, tablet or computer. A computer helps for printing receipts, but daily entry works from a phone.'],
-  ['How does the 15-day trial work?', 'Request a trial, we approve and activate your workspace, then you use the full product for 15 days. No payment is required to request the trial.'],
+  ['How does the 15-day trial work?', 'Request a trial, we approve and activate your workspace, then you use the full product for 15 days. No payment is required to request the trial. If you continue, the limited New Year offer gives 50% off for your first 3 months and setup is free.'],
+  ['How does the New Year 50% offer work?', 'Every plan is half price for the first 3 paid months after your 15-day free trial: Starter NPR 450/month, Business NPR 950/month and Enterprise NPR 1,450/month. Regular monthly pricing applies after month 3, and setup is free.'],
   ['Can I bring my existing stock and udharo?', 'Yes. Enter opening stock once, add customers with their current due, and continue from there. Setup help is available during onboarding.'],
   ['Does the assistant post entries by itself?', 'No. It prepares a draft from what you type or say in Nepali or English, and nothing is saved until you check and confirm. If an amount is unclear, it asks instead of guessing.'],
   ['Do WhatsApp messages become leads automatically?', 'Not yet. You share a WhatsApp link or QR; the customer messages you with the product already written, and staff tap “Add lead from WhatsApp” to save them in CRM. We will not claim automation that is not live.'],
@@ -156,6 +158,12 @@ export function MarketingSite() {
         </nav>
       </header>
 
+      <a className="sv-offer-banner" href="#pricing">
+        <strong>{NEW_YEAR_OFFER.headline}</strong>
+        <span>{NEW_YEAR_OFFER.terms}</span>
+        <span className="sv-offer-banner-cta">See offer prices <ArrowRight size={15} /></span>
+      </a>
+
       <section className="sv-hero" id="main-content">
         <div className="sv-hero-copy">
           <span className="sv-badge">For furniture, hardware &amp; tiles shops in Nepal</span>
@@ -171,7 +179,7 @@ export function MarketingSite() {
               <MessageCircle size={16} /> Chat on WhatsApp</a>
           </div>
           <p className="sv-microtrust">
-            <ShieldCheck size={15} /> No payment to request trial · Works on phone &amp; computer · NPR + VAT format
+            <ShieldCheck size={15} /> 15-day free trial · New Year 50% off first 3 months · Setup free
           </p>
         </div>
 
@@ -325,33 +333,41 @@ export function MarketingSite() {
         <div><span className="sv-index">Day 0</span><h3>Request trial</h3><p>Tell us your shop type. No payment to request.</p></div>
         <div><span className="sv-index">Day 1</span><h3>Workspace ready</h3><p>We approve and activate your shop workspace.</p></div>
         <div><span className="sv-index">Week 1</span><h3>Opening stock + udharo</h3><p>Enter what you have and who owes what, once.</p></div>
-        <div><span className="sv-index">Day 15</span><h3>Decide with real hisab</h3><p>Continue monthly only if it earns its place.</p></div>
+        <div><span className="sv-index">Day 15</span><h3>Decide with real hisab</h3><p>Continue with 50% off for your first 3 months, setup free.</p></div>
       </section>
 
       <section className="sv-section sv-section-alt" id="pricing" data-reveal>
         <div className="sv-section-head">
-          <span className="sv-kicker">Pricing</span>
-          <h2>Simple monthly plans in NPR</h2>
-          <p>Monthly billing. No payment required to request your 15-day trial — access begins after workspace approval.</p>
+          <span className="sv-kicker">New Year Offer</span>
+          <h2>50% off every plan for 3 months</h2>
+          <p>{NEW_YEAR_OFFER.terms} No payment required to request your trial — access begins after workspace approval.</p>
         </div>
         {plansLoading ? <p role="status">Loading current plans…</p> : (
           <div className="sv-plan-grid">
-            {plans.map((plan, index) => (
+            {plans.map((plan, index) => {
+              const offerPrice = newYearOfferPrice(plan.monthly_price_npr);
+              return (
               <article className={`sv-plan ${index === 1 ? 'is-popular' : ''}`} key={plan.code}>
                 <div className="sv-plan-head"><span>{plan.name}</span>
-                  {index === 1 && <span className="sv-popular">Most shops choose this</span>}</div>
+                  <span className="sv-plan-badges">
+                    <span className="sv-offer-badge">50% OFF</span>
+                    {index === 1 && <span className="sv-popular">Most shops choose this</span>}
+                  </span></div>
                 <p>{PLAN_BLURB[plan.code] ?? 'For businesses ready to bring their operations together.'}</p>
-                <div className="sv-plan-price">{formatNpr(plan.monthly_price_npr)}<span> / month</span></div>
+                <div className="sv-plan-regular"><s>{formatNpr(plan.monthly_price_npr)} / month</s></div>
+                <div className="sv-plan-price">{offerPrice === null ? 'Contact us' : formatNpr(String(offerPrice))}<span> / month</span></div>
+                <p className="sv-plan-offer-note">First 3 months after trial, then {formatNpr(plan.monthly_price_npr)} / month</p>
                 <ul>
                   <li><Check size={15} /> {plan.max_users} team member{plan.max_users === 1 ? '' : 's'} included</li>
                   {(plan.features ?? []).filter((f) => f.enabled !== false).slice(0, 5)
                     .map((f) => <li key={f.code}><Check size={15} /> {f.name}</li>)}
-                  <li><Check size={15} /> 15-day free trial</li>
+                  <li><Check size={15} /> 15-day free trial · setup free</li>
                 </ul>
                 <a className={`sv-plan-cta ${index === 1 ? 'is-featured' : ''}`} href="/request-trial">
                   Start with {plan.name} <ArrowRight size={15} /></a>
               </article>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
@@ -373,7 +389,7 @@ export function MarketingSite() {
 
       <section className="sv-final-cta">
         <h2>See your shop clearly from day one.</h2>
-        <p>Start with opening stock and today’s udharo. Fifteen days is enough to feel the difference.</p>
+        <p>Start with opening stock and today’s udharo. 15 days free, then 50% off your first 3 months — setup free.</p>
         <div className="sv-hero-actions is-centred">
           <a className="sv-button-light" href="/request-trial">Start 15-day free trial <ArrowRight size={16} /></a>
           <a className="sv-button-outline-light" href={WHATSAPP_DEMO} target="_blank" rel="noreferrer">

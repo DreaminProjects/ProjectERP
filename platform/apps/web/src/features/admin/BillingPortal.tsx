@@ -1,4 +1,5 @@
 import { BrandLogo } from '../marketing/brand';
+import { NEW_YEAR_OFFER, newYearOfferPrice } from '../marketing/new-year-offer';
 import '@fontsource-variable/manrope';
 import '@fontsource-variable/fraunces';
 import { AdminControlCenter } from './AdminControl';
@@ -203,19 +204,20 @@ export function TrialRequestPage() {
       <div className="trial-layout">
         <aside className="trial-aside">
           <a href="/" aria-label="Softvisory home"><BrandLogo className="trial-logo" /></a>
-          <p className="trial-kicker">15-day free trial</p>
+          <p className="trial-kicker">Limited New Year offer · 50% off</p>
           <h1>Try Softvisory with your <em>own shop data</em></h1>
-          <p className="trial-aside-lead">Stock, udharo and sales — clear in one place, in Nepali and English.</p>
+          <p className="trial-aside-lead">Stock, udharo and sales — clear in one place, in Nepali and English. {NEW_YEAR_OFFER.terms}</p>
           <ol className="trial-steps">
             <li><span>1</span><div><strong>Submit this form</strong><small>Takes about a minute. No payment, no card.</small></div></li>
             <li><span>2</span><div><strong>We approve and email you</strong><small>Owner activation link, valid for 48 hours.</small></div></li>
-            <li><span>3</span><div><strong>Run your shop for 15 days</strong><small>Full plan features. Pay only if you continue.</small></div></li>
+            <li><span>3</span><div><strong>Run your shop for 15 days</strong><small>Full plan features. Then 50% off for 3 months; setup free.</small></div></li>
           </ol>
           {chosenPlan && (
             <div className="trial-summary" aria-live="polite">
-              <small>Your plan after trial</small>
-              <strong>{chosenPlan.name} · NPR {formatMoney(chosenPlan.monthly_price_npr)}/month</strong>
-              <span>{chosenPlan.max_users} user{chosenPlan.max_users === 1 ? '' : 's'} · first 15 days free</span>
+              <small>New Year Offer · your plan after trial</small>
+              <strong>{chosenPlan.name} · NPR {formatOfferMoney(chosenPlan.monthly_price_npr)}/month</strong>
+              <span>First 3 months · then <s>NPR {formatPlanMoney(chosenPlan.monthly_price_npr)}/month</s></span>
+              <span>{chosenPlan.max_users} user{chosenPlan.max_users === 1 ? '' : 's'} · 15 days free · setup free</span>
             </div>
           )}
           <ul className="trial-trust">
@@ -268,7 +270,7 @@ export function TrialRequestPage() {
         </div>
         <fieldset className="portal-plans">
           <legend>Select a plan</legend>
-          <FieldHint id="trial-planCode-hint">15 days free on any plan. No payment now.</FieldHint>
+          <FieldHint id="trial-planCode-hint">15 days free, then 50% off for 3 months. Setup free. No payment now.</FieldHint>
           {loading && <p>Loading available plans…</p>}
           {plans.map((plan) => (
             <label className={`portal-plan ${selectedPlan === plan.code ? 'selected' : ''}`} key={plan.code}>
@@ -280,8 +282,8 @@ export function TrialRequestPage() {
                 onChange={() => { setSelectedPlan(plan.code); clearField('planCode'); }}
               />
               <span>
-                <strong>{plan.name}{plan.code === 'business' && <em className="trial-recommended">Recommended</em>}</strong>
-                <small>{plan.max_users} user{plan.max_users === 1 ? '' : 's'} · NPR {formatMoney(plan.monthly_price_npr)}/month</small>
+                <strong>{plan.name}{plan.code === 'business' && <em className="trial-recommended">Recommended</em>}<em className="trial-offer-badge">50% OFF</em></strong>
+                <small>{plan.max_users} user{plan.max_users === 1 ? '' : 's'} · <b>NPR {formatOfferMoney(plan.monthly_price_npr)}/month</b> first 3 months · then <s>NPR {formatPlanMoney(plan.monthly_price_npr)}/month</s></small>
               </span>
             </label>
           ))}
@@ -292,7 +294,7 @@ export function TrialRequestPage() {
           <button className="trial-submit" type="submit" disabled={loading || submitting || plans.length === 0}>
             {submitting ? 'Submitting…' : 'Submit trial request'}
           </button>
-          <small>No payment now · reviewed before access is created</small>
+          <small>No payment now · 15 days free · 50% off first 3 months · setup free</small>
         </div>
       </form>
         </section>
@@ -914,6 +916,15 @@ async function responseError(response: Response): Promise<string> {
 }
 
 
+
+function formatOfferMoney(value: string): string {
+  const offer = newYearOfferPrice(value);
+  return offer === null ? formatPlanMoney(value) : offer.toLocaleString('en-NP');
+}
+
+function formatPlanMoney(value: string): string {
+  return formatMoney(value).replace(/\.00$/, '');
+}
 
 function formatMoney(value: string): string {
   const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(value);
