@@ -151,6 +151,14 @@ describe('trial plan selection and SVG logo', () => {
     await screen.findByText('Recommended');
     expect(container.querySelector('input[name="plan"][value="business"]')).toBeChecked();
     expect(container.querySelector('input[name="plan"][value="starter"]')).not.toBeChecked();
+    expect(screen.getByText(/Limited New Year offer · 50% off/)).toBeInTheDocument();
+    expect(screen.getByText(/Business · NPR 950\/month/)).toBeInTheDocument();
+    expect(screen.getByText(/First 3 months · then/)).toBeInTheDocument();
+    expect(screen.getAllByText('NPR 1,900/month').some((node) => node.tagName === 'S')).toBe(true);
+    expect(screen.getByText(/NPR 450\/month/)).toBeInTheDocument();
+    expect(screen.getByText(/NPR 1,450\/month/)).toBeInTheDocument();
+    expect(screen.getAllByText('50% OFF')).toHaveLength(3);
+    expect(screen.getByText(/15 days free, then 50% off for 3 months\. Setup free\./)).toBeInTheDocument();
     const logo = container.querySelector('svg.brand-logo.trial-logo');
     expect(logo).not.toBeNull();
     expect(logo?.getAttribute('aria-label')).toContain('Softvisory');

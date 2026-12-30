@@ -21,9 +21,15 @@ describe('Softvisory conversion landing', () => {
     expect(screen.getByText('DEMO DATA')).toBeInTheDocument();
     expect(screen.getByText(/nothing posts behind your back/)).toBeInTheDocument();
     expect(screen.getByText(/Automatic capture is not live yet/)).toBeInTheDocument();
-    expect(await screen.findByText(/NPR 900/)).toBeInTheDocument();
-    expect(screen.getByText(/NPR 1,900/)).toBeInTheDocument();
-    expect(screen.getByText(/NPR 2,900/)).toBeInTheDocument();
+    expect(await screen.findByText('NPR 450')).toBeInTheDocument();
+    expect(screen.getByText('NPR 950')).toBeInTheDocument();
+    expect(screen.getByText('NPR 1,450')).toBeInTheDocument();
+    expect(screen.getByText('NPR 900 / month').tagName).toBe('S');
+    expect(screen.getByText('NPR 1,900 / month').tagName).toBe('S');
+    expect(screen.getByText('NPR 2,900 / month').tagName).toBe('S');
+    expect(screen.getByText(/Limited New Year offer: 50% off all plans/)).toBeInTheDocument();
+    expect(screen.getAllByText(/15-day free trial, then 50% off for your first 3 months\. Setup is free\./).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('50% OFF')).toHaveLength(3);
     expect(screen.queryByText(/annual/i)).not.toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: /Start 15-day free trial/ })[0])
       .toHaveAttribute('href', '/request-trial');
@@ -41,8 +47,9 @@ describe('Softvisory conversion landing', () => {
   it('falls back to published monthly plans when API unavailable', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ message: 'Unavailable' }, 503)));
     render(<MarketingSite />);
-    expect(await screen.findByText(/NPR 900/)).toBeInTheDocument();
-    expect(screen.getByText(/NPR 2,900/)).toBeInTheDocument();
+    expect(await screen.findByText('NPR 450')).toBeInTheDocument();
+    expect(screen.getByText('NPR 1,450')).toBeInTheDocument();
+    expect(screen.getByText('NPR 2,900 / month').tagName).toBe('S');
     expect(screen.getByText(/Do WhatsApp messages become leads automatically/)).toBeInTheDocument();
   });
 });
