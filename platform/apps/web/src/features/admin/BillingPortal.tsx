@@ -1,4 +1,6 @@
 import { BrandLogo } from '../marketing/brand';
+import '@fontsource-variable/manrope';
+import '@fontsource-variable/fraunces';
 import { AdminControlCenter } from './AdminControl';
 import { useEffect, useState } from 'react';
 import { ArrowLeft, BadgeCheck, Building2, CheckCircle, Clock3, CreditCard, Inbox, LockKeyhole, LogOut, ReceiptText, ShieldCheck, Store, TimerOff, Users } from 'lucide-react';
@@ -93,7 +95,7 @@ export function TrialRequestPage() {
         const result = await readJson<Plan[]>(response);
         if (active) {
           setPlans(result);
-          setSelectedPlan((current) => current || result[0]?.code || '');
+          setSelectedPlan((current) => current || result.find((plan) => plan.code === 'business')?.code || result[0]?.code || '');
         }
       })
       .catch((cause: unknown) => {
@@ -164,14 +166,15 @@ export function TrialRequestPage() {
 
   if (submitted) {
     return (
-      <PortalShell title="Request received">
-        <div className="portal-success">
-          <CheckCircle size={34} />
-          <h2>Your trial request is in review</h2>
-          <p>A platform administrator must approve your request before workspace access is created. No payment is collected for the 15-day trial.</p>
-          <a className="portal-primary" href="/login">Return to sign in</a>
-        </div>
-      </PortalShell>
+      <main className="trial-page">
+        <section className="trial-success">
+          <a href="/" aria-label="Softvisory home"><BrandLogo className="trial-logo" /></a>
+          <CheckCircle size={40} />
+          <h1>Your trial request is in review</h1>
+          <p>We review your request and email the owner an activation link (valid 48 hours). Your 15-day free trial starts when you activate. No payment is collected.</p>
+          <a className="trial-submit" href="/login">Return to sign in</a>
+        </section>
+      </main>
     );
   }
 
@@ -193,50 +196,79 @@ export function TrialRequestPage() {
   const describedBy = (name: keyof TrialFieldErrors) =>
     fieldErrors[name] ? `trial-${name}-error` : `trial-${name}-hint`;
 
+  const chosenPlan = plans.find((plan) => plan.code === selectedPlan);
+
   return (
-    <PortalShell title="Start your business trial">
-      <p className="portal-intro">Tell us about your business. If approved, your owner activation link will be valid for 48 hours and your free trial will run for 15 days.</p>
-      <form className="portal-form" noValidate onSubmit={(event) => void submit(event)}>
-        {field('companyName', 'Business name', 'Your shop or company name, e.g. Daunne Furniture.',
+    <main className="trial-page">
+      <div className="trial-layout">
+        <aside className="trial-aside">
+          <a href="/" aria-label="Softvisory home"><BrandLogo className="trial-logo" /></a>
+          <p className="trial-kicker">15-day free trial</p>
+          <h1>Try Softvisory with your <em>own shop data</em></h1>
+          <p className="trial-aside-lead">Stock, udharo and sales — clear in one place, in Nepali and English.</p>
+          <ol className="trial-steps">
+            <li><span>1</span><div><strong>Submit this form</strong><small>Takes about a minute. No payment, no card.</small></div></li>
+            <li><span>2</span><div><strong>We approve and email you</strong><small>Owner activation link, valid for 48 hours.</small></div></li>
+            <li><span>3</span><div><strong>Run your shop for 15 days</strong><small>Full plan features. Pay only if you continue.</small></div></li>
+          </ol>
+          {chosenPlan && (
+            <div className="trial-summary" aria-live="polite">
+              <small>Your plan after trial</small>
+              <strong>{chosenPlan.name} · NPR {formatMoney(chosenPlan.monthly_price_npr)}/month</strong>
+              <span>{chosenPlan.max_users} user{chosenPlan.max_users === 1 ? '' : 's'} · first 15 days free</span>
+            </div>
+          )}
+          <ul className="trial-trust">
+            <li><ShieldCheck size={16} /> Your shop data stays in your workspace</li>
+            <li><BadgeCheck size={16} /> Made for furniture, hardware, tiles &amp; sanitary shops</li>
+            <li><Clock3 size={16} /> Setup help in Nepali and English</li>
+          </ul>
+          <a className="trial-back" href="/"><ArrowLeft size={14} /> Back to Softvisory</a>
+        </aside>
+        <section className="trial-card">
+          <h2>Start your business trial</h2>
+          <p className="trial-card-intro">Tell us about your business. Approval and activation link come by email.</p>
+      <form className="portal-form trial-form" noValidate onSubmit={(event) => void submit(event)}>
+        {field('companyName', 'Business name', 'e.g. Daunne Furniture',
           <input id="trial-companyName" name="companyName" placeholder="e.g. Daunne Furniture" maxLength={160}
             aria-invalid={fieldErrors.companyName ? true : undefined} aria-describedby={describedBy('companyName')}
             onChange={() => clearField('companyName')} />)}
         {field('companyDomain', 'Business domain (optional)',
-          'Your website domain if you have one, e.g. daunnefurniture.com.np — or leave it blank.',
+          'e.g. daunnefurniture.com.np — or leave it blank.',
           <input id="trial-companyDomain" name="companyDomain" placeholder="e.g. daunnefurniture.com.np" maxLength={253}
             autoComplete="url" aria-invalid={fieldErrors.companyDomain ? true : undefined}
             aria-describedby={describedBy('companyDomain')} onChange={() => clearField('companyDomain')} />)}
         <div className="portal-form-row">
-          {field('businessType', 'Business type', 'Choose the closest match for your shop.',
+          {field('businessType', 'Business type', 'Closest match for your shop.',
             <CustomSelect id="trial-businessType" name="businessType" defaultValue="furniture">
               <option value="furniture">Furniture</option>
               <option value="tiles_marble">Tiles & marble</option>
               <option value="hardware">Hardware</option>
             </CustomSelect>)}
-          {field('location', 'Location', 'City or area of your shop, e.g. Kawasoti-4.',
+          {field('location', 'Location', 'e.g. Kawasoti-4',
             <input id="trial-location" name="location" placeholder="e.g. Kawasoti-4" maxLength={160}
               aria-invalid={fieldErrors.location ? true : undefined} aria-describedby={describedBy('location')}
               onChange={() => clearField('location')} />)}
         </div>
         {field('expectedMonthlySalesNpr', 'Expected monthly sales in NPR (optional)',
-          'Numbers only, e.g. 500000. Helps us suggest a plan — or leave it blank.',
+          'Numbers only, e.g. 500000 — or leave it blank.',
           <input id="trial-expectedMonthlySalesNpr" name="expectedMonthlySalesNpr" inputMode="decimal"
             placeholder="e.g. 500000" aria-invalid={fieldErrors.expectedMonthlySalesNpr ? true : undefined}
             aria-describedby={describedBy('expectedMonthlySalesNpr')}
             onChange={() => clearField('expectedMonthlySalesNpr')} />)}
         <div className="portal-form-row">
-          {field('ownerName', 'Owner name', 'Full name of the business owner, e.g. Ram Gaire.',
+          {field('ownerName', 'Owner name', 'e.g. Ram Gaire',
             <input id="trial-ownerName" name="ownerName" placeholder="e.g. Ram Gaire" maxLength={160} autoComplete="name"
               aria-invalid={fieldErrors.ownerName ? true : undefined} aria-describedby={describedBy('ownerName')}
               onChange={() => clearField('ownerName')} />)}
-          {field('ownerEmail', 'Owner email', 'We email the activation link here, e.g. owner@business.com.',
+          {field('ownerEmail', 'Owner email', 'Activation link goes here.',
             <input id="trial-ownerEmail" name="ownerEmail" type="email" placeholder="e.g. owner@business.com"
               maxLength={254} autoComplete="email" aria-invalid={fieldErrors.ownerEmail ? true : undefined}
               aria-describedby={describedBy('ownerEmail')} onChange={() => clearField('ownerEmail')} />)}
         </div>
         <fieldset className="portal-plans">
           <legend>Select a plan</legend>
-          <FieldHint id="trial-planCode-hint">15-day free trial on any plan. No payment now.</FieldHint>
+          <FieldHint id="trial-planCode-hint">15 days free on any plan. No payment now.</FieldHint>
           {loading && <p>Loading available plans…</p>}
           {plans.map((plan) => (
             <label className={`portal-plan ${selectedPlan === plan.code ? 'selected' : ''}`} key={plan.code}>
@@ -247,18 +279,25 @@ export function TrialRequestPage() {
                 checked={selectedPlan === plan.code}
                 onChange={() => { setSelectedPlan(plan.code); clearField('planCode'); }}
               />
-              <span><strong>{plan.name}</strong><small>{plan.max_users} user{plan.max_users === 1 ? '' : 's'} · NPR {formatMoney(plan.monthly_price_npr)}/month</small></span>
+              <span>
+                <strong>{plan.name}{plan.code === 'business' && <em className="trial-recommended">Recommended</em>}</strong>
+                <small>{plan.max_users} user{plan.max_users === 1 ? '' : 's'} · NPR {formatMoney(plan.monthly_price_npr)}/month</small>
+              </span>
             </label>
           ))}
           <FieldError id="trial-planCode-error">{fieldErrors.planCode}</FieldError>
         </fieldset>
         {error && <p className="portal-error" role="alert">{error}</p>}
-        <button className="portal-primary" type="submit" disabled={loading || submitting || plans.length === 0}>
-          {submitting ? 'Submitting…' : 'Submit trial request'}
-        </button>
+        <div className="trial-submit-bar">
+          <button className="trial-submit" type="submit" disabled={loading || submitting || plans.length === 0}>
+            {submitting ? 'Submitting…' : 'Submit trial request'}
+          </button>
+          <small>No payment now · reviewed before access is created</small>
+        </div>
       </form>
-      <p className="portal-footnote">Submitting this form does not create access automatically. The platform administrator reviews requests.</p>
-    </PortalShell>
+        </section>
+      </div>
+    </main>
   );
 }
 

@@ -139,6 +139,25 @@ describe('trial form hints, inline errors and toasts', () => {
   });
 });
 
+describe('trial plan selection and SVG logo', () => {
+  it('defaults to Business as recommended and renders the SVG Softvisory logo', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(response([
+      { code: 'starter', name: 'Starter', monthly_price_npr: '900.00', max_users: 1, features: [] },
+      { code: 'business', name: 'Business', monthly_price_npr: '1900.00', max_users: 5, features: [] },
+      { code: 'enterprise', name: 'Enterprise', monthly_price_npr: '2900.00', max_users: 15, features: [] },
+    ]));
+    vi.stubGlobal('fetch', fetchMock);
+    const { container } = render(<TrialRequestPage />);
+    await screen.findByText('Recommended');
+    expect(container.querySelector('input[name="plan"][value="business"]')).toBeChecked();
+    expect(container.querySelector('input[name="plan"][value="starter"]')).not.toBeChecked();
+    const logo = container.querySelector('svg.brand-logo.trial-logo');
+    expect(logo).not.toBeNull();
+    expect(logo?.getAttribute('aria-label')).toContain('Softvisory');
+    expect(container.querySelector('select')).toBeNull();
+  });
+});
+
 describe('platform admin forgot password', () => {
   it('shows forgot link and a generic reset message', async () => {
     const { AdminPortal } = await import('./BillingPortal');

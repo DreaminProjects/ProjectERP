@@ -40,6 +40,7 @@ import './styles/txn-alignment.css';
 import './styles/notifications.css';
 import './styles/payments.css';
 import './styles/employees.css';
+import './styles/trial-page.css';
 import { prewarmApi } from './lib/prewarm';
 import { installChunkRecovery, RouteErrorBoundary } from './lib/chunk-recovery';
 
