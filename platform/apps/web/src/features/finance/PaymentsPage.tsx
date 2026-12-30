@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Banknote, CalendarDays, Check, ChevronRight, Coins, CreditCard, Download, Eye, FileText, Landmark, LayoutGrid, MoreHorizontal, Plus, Printer, Truck, User, Users, Wallet, X, Zap } from 'lucide-react';
+import { AlertTriangle, Banknote, CalendarDays, Check, ChevronRight, Coins, CreditCard, Download, Eye, FileText, Landmark, LayoutGrid, MoreHorizontal, Search, Plus, Printer, Truck, User, Users, Wallet, X, Zap } from 'lucide-react';
 import { apiFetch, ApiClientError, errorMessage } from '../../lib/api-client';
 import { CustomSelect, DateField, todayIso } from '../../components/controls';
 import { ReceiptDocument, type BusinessIdentity } from '../documents/ReceiptDocument';
@@ -32,6 +32,8 @@ export function PaymentsPage({ accessToken, businessName }: { accessToken: strin
   const [receipt, setReceipt] = useState<History | null>(null);
   const [thermal, setThermal] = useState(false);
   const [showAllHistory, setShowAllHistory] = useState(false);
+  const [query, setQuery] = useState('');
+  const [ageFilter, setAgeFilter] = useState('all');
   const [retryIn, setRetryIn] = useState(0);
   const loadGeneration = useRef(0);
 
@@ -45,7 +47,9 @@ export function PaymentsPage({ accessToken, businessName }: { accessToken: strin
       try {
         const response = await apiFetch(`/api/v1/inventory/payments/overview?days=${days}`, { accessToken });
         if (generation !== loadGeneration.current) return;
-        setData(await response.json() as Data); setError(''); setRetryIn(0);
+        const loaded = await response.json() as Data; setData(loaded); setError(''); setRetryIn(0);
+        const dueId = new URLSearchParams(window.location.search).get('due');
+        if (dueId) { const due = loaded.dues.find((d) => d.id === dueId); if (due) { setTab(due.segment); setSettling(due); } }
         return;
       } catch (cause) {
         if (generation !== loadGeneration.current) return;
@@ -110,6 +114,10 @@ export function PaymentsPage({ accessToken, businessName }: { accessToken: strin
   const overdue = dues.filter((d) => d.age_days > 30);
   const segmentDues = (segment: Segment) => dues.filter((d) => d.segment === segment);
   const segmentHistory = (segment: Segment) => history.filter((h) => h.segment === segment);
+  const matchesQuery = (name: string, extra = '') => !query.trim() || `${name} ${extra}`.toLowerCase().includes(query.trim().toLowerCase());
+  const matchesAge = (age: number) => ageFilter==='all' || (ageFilter==='0-30' && age<=30) || (ageFilter==='31-60' && age>30 && age<=60) || (ageFilter==='61-90' && age>60 && age<=90) || (ageFilter==='90+' && age>90);
+  const visibleDues = (segment: Segment) => segmentDues(segment).filter((d)=>matchesQuery(d.name, `${d.source} ${d.phone ?? ''}`) && matchesAge(d.age_days));
+  const visibleHistory = (rows: History[]) => rows.filter((h)=>matchesQuery(h.name, `${h.source} ${h.reference ?? ''}`));
 
   const chartIn = data ? data.chart.reduce((t, d) => t + Number(d.cash_in_npr || 0), 0) : 0;
   const chartOut = data ? data.chart.reduce((t, d) => t + Number(d.cash_out_npr || 0), 0) : 0;
@@ -121,15 +129,24 @@ export function PaymentsPage({ accessToken, businessName }: { accessToken: strin
     </header>
     <nav className="payments-tabs" aria-label="Payment segments">{tabs.map((item) =>
       <button key={item.id} type="button" aria-pressed={tab === item.id} className={tab === item.id ? 'active' : ''} onClick={() => chooseTab(item.id)}>{item.icon}{item.label}</button>)}</nav>
+    {data && <div className={`needs-attention-strip${overdue.length ? '' : ' all-clear'}`} role="status">
+      <strong><AlertTriangle size={16} /> Needs Attention <span>{overdue.length}</span></strong>
+      {overdue.length ? <button type="button" onClick={() => { setAgeFilter('31-60'); chooseTab([...overdue].sort((a,b)=>b.age_days-a.age_days)[0].segment); }}>{overdue.length} dues overdue 30+ days · {npr(sum(overdue,'balance_npr'))} View →</button> : <span>No dues overdue 30+ days.</span>}
+    </div>}
+    {data && <div className="payments-tools">
+      <label className="list-search payments-search"><Search size={16} /><input aria-label="Search payments" placeholder="Search party, source or reference..." value={query} onChange={(e)=>setQuery(e.target.value)} /></label>
+      <div className="ageing-filter" role="group" aria-label="Due age filter">{[['all','All ages'],['0-30','0–30d'],['31-60','31–60d'],['61-90','61–90d'],['90+','90+d']].map(([value,label])=><button key={value} type="button" aria-pressed={ageFilter===value} className={ageFilter===value?'active':''} onClick={()=>setAgeFilter(value)}>{label}</button>)}</div>
+    </div>}
+    {data && <AgeingPanel dues={tab==='overview' ? dues : segmentDues(tab)} title={tab==='overview' ? 'All due ageing' : 'Due ageing'} />}
     {error && <ErrorState title="Payments need attention"
       description={retryIn > 0 ? `${error} Retrying automatically in ${retryIn}s…` : error}
       retrying={retryIn > 0} onRetry={() => void load(true)} />}
     {!data && !error && <p role="status">Loading payments…</p>}
     {data && tab === 'overview' && <>
       <div className="payments-kpis payments-kpis-overview">
-        <Kpi icon={<Users size={20} />} label="Receivable (Customers)" value={npr(sum(segmentDues('customer'), 'balance_npr'))} />
-        <Kpi icon={<Truck size={20} />} label="Payable (Suppliers)" value={npr(sum(segmentDues('supplier'), 'balance_npr'))} />
-        <Kpi icon={<User size={20} />} label="Employee Dues" value={npr(sum(segmentDues('employee'), 'balance_npr'))} />
+        <Kpi icon={<Users size={20} />} label="Receivable (Customers)" value={npr(sum(segmentDues('customer'), 'balance_npr'))} sub={`${segmentDues('customer').length} open dues`} />
+        <Kpi icon={<Truck size={20} />} label="Payable (Suppliers)" value={npr(sum(segmentDues('supplier'), 'balance_npr'))} sub={`${segmentDues('supplier').length} open dues`} />
+        <Kpi icon={<User size={20} />} label="Employee Dues" value={npr(sum(segmentDues('employee'), 'balance_npr'))} sub={`${segmentDues('employee').length} open dues`} />
         <Kpi icon={<Coins size={20} />} label="Collected This Month" value={npr(collectedMonth)} />
         <Kpi icon={<CreditCard size={20} />} label="Paid This Month" value={npr(paidMonth)} />
       </div>
@@ -144,10 +161,10 @@ export function PaymentsPage({ accessToken, businessName }: { accessToken: strin
           <button type="button" onClick={() => { setShowAllHistory(true); document.getElementById('payments-history')?.scrollIntoView({ behavior: 'smooth' }); }}><span className="payments-quick-icon"><FileText size={18} /></span><span>View All Payments</span><ChevronRight size={17} /></button>
         </section>
       </div>
-      <HistoryTable rows={showAllHistory ? history : history.slice(0, 10)} title="Recent Payment History" onReceipt={setReceipt}
+      <HistoryTable rows={visibleHistory(showAllHistory ? history : history.slice(0, 10))} title="Recent Payment History" onReceipt={setReceipt}
         onViewAll={() => setShowAllHistory(true)} showViewAll />
     </>}
-    {data && tab !== 'overview' && <SegmentDashboard segment={tab} dues={segmentDues(tab)} history={segmentHistory(tab)}
+    {data && tab !== 'overview' && <SegmentDashboard segment={tab} dues={visibleDues(tab)} history={visibleHistory(segmentHistory(tab))}
       employees={data.employees} busy={busy} onSettle={setSettling} onReceipt={setReceipt} post={post} />}
     {settling && <ModalShell size="md" busy={busy} ariaLabel="Settle payment" icon={<Wallet size={18} />}
       title={settling.segment === 'customer' ? 'Record collection' : 'Settle payment'}
@@ -184,8 +201,12 @@ export function PaymentsPage({ accessToken, businessName }: { accessToken: strin
   </section>;
 }
 
-function Kpi({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
-  return <div className="payments-kpi"><span className="payments-kpi-icon">{icon}</span><small>{label}</small><strong>{value}</strong></div>;
+function Kpi({ icon, label, value, sub }: { icon: React.ReactNode; label: string; value: string; sub?: string }) {
+  return <div className="payments-kpi"><span className="payments-kpi-icon">{icon}</span><small>{label}</small><strong>{value}</strong>{sub && <span className="payments-kpi-sub">{sub}</span>}</div>;
+}
+function AgeingPanel({ dues, title }: { dues: Due[]; title: string }) {
+  const buckets = [[0,30,'0–30 days'],[31,60,'31–60 days'],[61,90,'61–90 days'],[91,Infinity,'90+ days']].map(([min,max,label])=>{const rows=dues.filter(d=>d.age_days>=Number(min)&&d.age_days<=Number(max));return{label:String(label),count:rows.length,total:sum(rows,'balance_npr')};});
+  return <section className="ageing-panel panel" aria-label={title}><div className="ageing-head"><h2>{title}</h2><span>Real open dues by age</span></div><div className="ageing-grid">{buckets.map(b=><div key={b.label} className={b.label==='90+ days'&&b.count?'ageing-bucket danger':'ageing-bucket'}><span>{b.label}</span><strong>{npr(b.total)}</strong><small>{b.count} due{b.count===1?'':'s'}</small></div>)}</div></section>;
 }
 function CashChart({ chart, days }: { chart: ChartDay[]; days: number }) {
   const max = Math.max(1, ...chart.flatMap((d) => [Number(d.cash_in_npr), Number(d.cash_out_npr)]));
@@ -206,7 +227,7 @@ function PaymentDistribution({ cashIn, cashOut }: { cashIn: number; cashOut: num
   const total = cashIn + cashOut; const inPct = total ? cashIn / total * 100 : 0; const outPct = total ? 100 - inPct : 0;
   return <section className="panel payments-distribution" aria-label="Payment distribution">
     <h2><span className="payments-panel-icon"><Users size={19} /></span>Payment Distribution</h2>
-    <div className="payments-donut" style={{ background: total ? `conic-gradient(#2f9e44 0 ${inPct}%, #f5a623 ${inPct}% 100%)` : '#e2e8f0' }}>
+    <div className="payments-donut" style={{ background: total ? `conic-gradient(#65A30D 0 ${inPct}%, #111827 ${inPct}% 100%)` : '#e2e8f0' }}>
       <div><small>NPR</small><strong>{total.toLocaleString('en-NP', { minimumFractionDigits: 2 })}</strong><span>Total</span></div></div>
     <div className="payments-distribution-legend">
       <p><i className="in" />Cash In (Receipts)<b>{npr(cashIn)}</b><span>{inPct.toFixed(0)}%</span></p>
