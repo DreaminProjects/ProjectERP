@@ -159,6 +159,7 @@ export function App() {
   const [commandQuery, setCommandQuery] = useState('');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [navBadges, setNavBadges] = useState<Record<string, number>>({});
   const profileMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -187,6 +188,35 @@ export function App() {
     document.addEventListener('mousedown', onPointerDown);
     return () => document.removeEventListener('mousedown', onPointerDown);
   }, [profileMenuOpen]);
+
+  // Sidebar badges come from the same real summary/CRM records as the
+  // dashboard. Failures leave badges hidden rather than showing a guess.
+  useEffect(() => {
+    if (!user || !accessToken) { setNavBadges({}); return; }
+    let active = true;
+    const headers = { authorization: `Bearer ${accessToken}` };
+    void Promise.allSettled([
+      apiFetchRaw('/api/v1/inventory/reports/summary', { headers }),
+      apiFetchRaw('/api/v1/inventory/crm/overview', { headers }),
+    ]).then(async ([summaryResult, crmResult]) => {
+      if (!active) return;
+      const badges: Record<string, number> = {};
+      if (summaryResult.status === 'fulfilled' && summaryResult.value.ok) {
+        const payload = await summaryResult.value.json().catch(() => null) as { summary?: Record<string, string> } | null;
+        const low = Number(payload?.summary?.low_stock_products ?? 0);
+        const pending = Number(payload?.summary?.pending_custom_orders ?? 0);
+        if (low > 0) badges.inventory = low;
+        if (pending > 0) badges.workflow = pending;
+      }
+      if (crmResult.status === 'fulfilled' && crmResult.value.ok) {
+        const payload = await crmResult.value.json().catch(() => null) as { kpis?: Record<string, number> } | null;
+        const due = Number(payload?.kpis?.followUpsToday ?? 0) + Number(payload?.kpis?.overdue ?? 0);
+        if (due > 0) badges.crm = due;
+      }
+      if (active) setNavBadges(badges);
+    }).catch(() => { if (active) setNavBadges({}); });
+    return () => { active = false; };
+  }, [user, accessToken]);
 
   useEffect(() => {
     const syncRoute = () => {
@@ -602,6 +632,7 @@ export function App() {
                   >
                     <span className={`nav-icon nav-tone-${item.tone}`} aria-hidden="true"><Icon size={21} strokeWidth={2.5} /></span>
                     <span className="nav-label-text">{label}</span>
+                    {navBadges[item.id] ? <span className="nav-badge" aria-label={`${navBadges[item.id]} need attention`}>{navBadges[item.id]}</span> : null}
                   </button>
                 );
               })}

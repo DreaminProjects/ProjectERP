@@ -249,7 +249,19 @@ export class FinanceController {
          (SELECT COALESCE(sum(balance_npr), 0)::text FROM account_parties
           WHERE tenant_id = $1 AND party_type = 'customer' AND active) AS customer_credit_npr,
          (SELECT COALESCE(sum(balance_npr), 0)::text FROM account_parties
-          WHERE tenant_id = $1 AND party_type = 'supplier' AND active) AS supplier_credit_npr`,
+          WHERE tenant_id = $1 AND party_type = 'supplier' AND active) AS supplier_credit_npr,
+         (SELECT COALESCE(sum(l.line_total_npr - l.base_quantity * l.base_unit_cost_npr), 0)::numeric(18, 2)::text
+          FROM inventory_transaction_lines l
+          JOIN inventory_transactions t ON t.tenant_id = l.tenant_id AND t.id = l.transaction_id
+          WHERE l.tenant_id = $1 AND t.transaction_type = 'sale'
+            AND t.created_at >= date_trunc('month', now())) AS gross_profit_month_npr,
+         (SELECT count(*)::text FROM (
+            SELECT product_id FROM stock_balances
+            WHERE tenant_id = $1 GROUP BY product_id
+            HAVING sum(quantity) > 0 AND sum(quantity) <= 5
+          ) low_stock) AS low_stock_products,
+         (SELECT count(*)::text FROM custom_orders
+          WHERE tenant_id = $1 AND status NOT IN ('delivered', 'completed', 'cancelled')) AS pending_custom_orders`,
       [context.tenantId],
     );
     return { summary: result.rows[0] };
