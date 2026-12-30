@@ -158,6 +158,17 @@ password ≥12 chars with upper/lower/number/symbol). Same pattern with
 
 ## Free-tier limits — honest version
 
+- **Vercel Hobby**: 100 deployments/day for the account. On 2026-12-30
+  ProjectERP hit `api-deployments-free-per-day` after many branch/preview
+  deployments, so production stayed on the previous bundle even though newer
+  UI code was merged. `platform/apps/web/vercel.json` therefore sets
+  `git.deploymentEnabled` to `{ "**": false, "main": true }`: only pushes to
+  `main` auto-deploy; feature-branch and PR preview deployments are disabled.
+  Do not use an Ignored Build Step as a quota workaround — a skipped/cancelled
+  build still counts as a deployment. If the limit is hit, stop retrying and
+  wait for the rolling 24-hour window to reset; then deploy `main` once and
+  verify the live bundle before claiming the new UI is live. Batch merges
+  where practical so `main` does not spend the daily quota on tiny slices.
 - **Render free**: 750 instance-hours/month per workspace (shared with any
   other free services, e.g. Kalpit — one always-awake service ≈ 744h, so
   do not ping both awake 24/7). Spins down after ~15 min without traffic;
