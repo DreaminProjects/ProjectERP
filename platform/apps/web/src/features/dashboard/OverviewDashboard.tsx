@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  Banknote,
   CalendarCheck,
+  ClipboardList,
+  Target,
   ArrowDownLeft,
   ArrowRight,
   ArrowUpRight,
@@ -31,6 +35,9 @@ interface SummaryData {
   purchases_month_npr: string;
   customer_credit_npr: string;
   supplier_credit_npr: string;
+  gross_profit_month_npr: string;
+  low_stock_products: string;
+  pending_custom_orders: string;
 }
 
 interface RecentTransaction {
@@ -76,6 +83,9 @@ const emptySummary: SummaryData = {
   purchases_month_npr: '0.00',
   customer_credit_npr: '0.00',
   supplier_credit_npr: '0.00',
+  gross_profit_month_npr: '0.00',
+  low_stock_products: '0',
+  pending_custom_orders: '0',
 };
 
 function toNumber(value: string | undefined): number {
@@ -159,6 +169,9 @@ export function OverviewDashboard({
           purchases_month_npr: String(s.purchases_month_npr ?? '0.00'),
           customer_credit_npr: String(s.customer_credit_npr ?? '0.00'),
           supplier_credit_npr: String(s.supplier_credit_npr ?? '0.00'),
+          gross_profit_month_npr: String(s.gross_profit_month_npr ?? '0.00'),
+          low_stock_products: String(s.low_stock_products ?? '0'),
+          pending_custom_orders: String(s.pending_custom_orders ?? '0'),
         });
         stockedCount = toNumber(String(s.stocked_products ?? '0'));
         setSummaryUnavailable(false);
@@ -278,6 +291,27 @@ export function OverviewDashboard({
   }, [chartTransactions]);
 
   const firstName = displayName.trim().split(/\s+/)[0] || displayName;
+  const lowStockCount = toNumber(summary.low_stock_products);
+  const followUpsDue = crm ? Number(crm.kpis.followUpsToday ?? 0) + Number(crm.kpis.overdue ?? 0) : 0;
+  const attentionItems = [
+    ...(lowStockCount > 0 ? [{ label: `${lowStockCount} product${lowStockCount === 1 ? '' : 's'} at low stock (5 or fewer)`, page: 'inventory' as PreviewPageId }] : []),
+    ...(followUpsDue > 0 ? [{ label: `${followUpsDue} CRM follow-up${followUpsDue === 1 ? '' : 's'} due`, page: 'crm' as PreviewPageId }] : []),
+    ...(toNumber(summary.customer_credit_npr) > 0 ? [{ label: `Customer udharo ${formatNpr(summary.customer_credit_npr)} to collect`, page: 'customers' as PreviewPageId }] : []),
+    ...((openOrdersCount ?? toNumber(summary.pending_custom_orders)) > 0 ? [{ label: `${openOrdersCount ?? toNumber(summary.pending_custom_orders)} pending custom order${(openOrdersCount ?? toNumber(summary.pending_custom_orders)) === 1 ? '' : 's'}`, page: 'workflow' as PreviewPageId }] : []),
+  ];
+  const grossMargin = toNumber(summary.sales_month_npr) > 0
+    ? Math.round((toNumber(summary.gross_profit_month_npr) / toNumber(summary.sales_month_npr)) * 100)
+    : null;
+  const kpis = [
+    { label: 'Sales this month', value: formatNpr(summary.sales_month_npr), note: 'View sales', page: 'sales' as PreviewPageId, icon: TrendingUp },
+    { label: 'Gross profit', value: formatNpr(summary.gross_profit_month_npr), note: grossMargin === null ? 'From saved sale costs' : `${grossMargin}% margin`, page: 'accounting' as PreviewPageId, icon: Banknote },
+    { label: 'Stock value', value: formatNpr(summary.inventory_value_npr), note: `${summary.stocked_products} stocked products`, page: 'inventory' as PreviewPageId, icon: Package },
+    { label: 'Receivables', value: formatNpr(summary.customer_credit_npr), note: 'Customer udharo due', page: 'customers' as PreviewPageId, icon: Users },
+    { label: 'Payables', value: formatNpr(summary.supplier_credit_npr), note: 'Supplier amount due', page: 'suppliers' as PreviewPageId, icon: Wallet },
+    { label: 'Pending orders', value: String(openOrdersCount ?? summary.pending_custom_orders), note: 'Custom orders open', page: 'workflow' as PreviewPageId, icon: ClipboardList },
+    { label: 'Low-stock items', value: summary.low_stock_products, note: lowStockCount > 0 ? '5 or fewer in stock' : 'Nothing at 5 or fewer', page: 'inventory' as PreviewPageId, icon: AlertTriangle, danger: lowStockCount > 0 },
+    { label: 'Open leads', value: crm ? String(crm.kpis.openLeads ?? 0) : '—', note: followUpsDue > 0 ? `${followUpsDue} follow-ups due` : 'CRM pipeline', page: 'crm' as PreviewPageId, icon: Target },
+  ];
   const checklistSteps = setupCounts ? setupSteps(setupCounts) : [];
   const checklistNext = setupCounts ? nextSetupStep(setupCounts) : null;
   const showChecklist = Boolean(setupCounts && checklistNext && !setupDismissed);
@@ -335,6 +369,15 @@ export function OverviewDashboard({
       </section>
 
 
+      {!loading && !summaryUnavailable && (
+        <section className={`needs-attention-strip ${attentionItems.length ? 'has-items' : 'all-clear'}`} aria-label="Needs attention">
+          <strong><AlertTriangle size={16} aria-hidden /> Needs Attention <span>{attentionItems.length}</span></strong>
+          {attentionItems.length ? attentionItems.slice(0, 3).map((item) => (
+            <button type="button" key={item.label} onClick={() => onNavigate(item.page)}>{item.label} <ArrowRight size={13} aria-hidden /></button>
+          )) : <span>Nothing urgent in stock, udharo, orders or follow-ups.</span>}
+        </section>
+      )}
+
       {showChecklist && checklistNext && (
         <section className="panel setup-checklist" aria-label="Set up your workspace">
           <div className="setup-checklist-head">
@@ -385,62 +428,20 @@ export function OverviewDashboard({
       )}
 
       <section className="overview-kpi-grid" aria-label="Key business metrics">
-        <article className="metric-card kpi-card-accent">
-          <div className="metric-top">
-            <span className="metric-icon metric-icon-sales"><TrendingUp size={16} /></span>
-          </div>
-          <p className="metric-label">Sales this month</p>
-          <strong className="metric-value">{loading ? <span className="ui-skeleton-line metric-skeleton" role="status" aria-label="Loading" /> : formatNpr(summary.sales_month_npr)}</strong>
-          <button type="button" className="metric-link" onClick={() => onNavigate('sales')}>
-            View sales <ArrowRight size={12} />
-          </button>
-        </article>
-
-
-        <article className="metric-card">
-          <div className="metric-top">
-            <span className="metric-icon metric-icon-stock"><Package size={16} /></span>
-          </div>
-          <p className="metric-label">Stocked products</p>
-          <strong className="metric-value">{loading ? <span className="ui-skeleton-line metric-skeleton" role="status" aria-label="Loading" /> : summary.stocked_products}</strong>
-          <span className="metric-note">Value: {loading ? <span className="ui-skeleton-line metric-skeleton" role="status" aria-label="Loading" /> : formatNpr(summary.inventory_value_npr)}</span>
-        </article>
-
-        <article className="metric-card">
-          <div className="metric-top">
-            <span className="metric-icon metric-icon-credit"><Users size={16} /></span>
-          </div>
-          <p className="metric-label">Customer credit due</p>
-          <strong className="metric-value">{loading ? <span className="ui-skeleton-line metric-skeleton" role="status" aria-label="Loading" /> : formatNpr(summary.customer_credit_npr)}</strong>
-          <button type="button" className="metric-link" onClick={() => onNavigate('customers')}>
-            Collect payments <ArrowRight size={12} />
-          </button>
-        </article>
-
-        <article className="metric-card">
-          <div className="metric-top">
-            <span className="metric-icon metric-icon-payable"><Wallet size={16} /></span>
-          </div>
-          <p className="metric-label">Supplier payable due</p>
-          <strong className="metric-value">{loading ? <span className="ui-skeleton-line metric-skeleton" role="status" aria-label="Loading" /> : formatNpr(summary.supplier_credit_npr)}</strong>
-          <button type="button" className="metric-link" onClick={() => onNavigate('suppliers')}>
-            Settle suppliers <ArrowRight size={12} />
-          </button>
-        </article>
-
-        <article className="metric-card">
-          <div className="metric-top">
-            <span className="metric-icon metric-icon-sales"><Hammer size={16} /></span>
-          </div>
-          <p className="metric-label">Active custom orders</p>
-          <strong className="metric-value">{openOrdersCount === null ? '—' : openOrdersCount}</strong>
-          <button type="button" className="metric-link" onClick={() => onNavigate('workflow')}>
-            Open workflow <ArrowRight size={12} />
-          </button>
-        </article>
+        {kpis.map((kpi) => {
+          const Icon = kpi.icon;
+          return (
+            <article className={`metric-card ${kpi.danger ? 'metric-card-danger' : ''}`} key={kpi.label}>
+              <div className="metric-top"><span className="metric-icon"><Icon size={16} /></span></div>
+              <p className="metric-label">{kpi.label}</p>
+              <strong className="metric-value">{loading ? <span className="ui-skeleton-line metric-skeleton" role="status" aria-label="Loading" /> : kpi.value}</strong>
+              <button type="button" className="metric-link" onClick={() => onNavigate(kpi.page)}>{kpi.note} <ArrowRight size={12} /></button>
+            </article>
+          );
+        })}
       </section>
 
-      <section className="hrms-panels" aria-label="Business overview panels">
+      <section className="hrms-panels dashboard-main-grid" aria-label="Business overview panels">
         <article className="panel overview-panel hrms-chart-panel">
           <div className="panel-heading">
             <div><h3>Sales overview</h3><p>Daily sales and purchases, last 14 days</p></div>
@@ -448,8 +449,8 @@ export function OverviewDashboard({
           <div className="hrms-legend"><span><i className="dot-sales" /> Sales</span><span><i className="dot-purchases" /> Purchases</span></div>
           {dailyFlow.hasData ? (
             <svg className="hrms-chart" viewBox="0 0 600 190" role="img" aria-label="Daily sales and purchases chart">
-              <polyline points={dailyFlow.salesPoints} fill="none" stroke="#166534" strokeWidth="3" strokeLinejoin="round" />
-              <polyline points={dailyFlow.purchasePoints} fill="none" stroke="#d97706" strokeWidth="3" strokeLinejoin="round" />
+              <polyline points={dailyFlow.salesPoints} fill="none" stroke="#4D7C0F" strokeWidth="3" strokeLinejoin="round" />
+              <polyline points={dailyFlow.purchasePoints} fill="none" stroke="#111827" strokeWidth="3" strokeLinejoin="round" />
             </svg>
           ) : (
             <EmptyState title="No sales or purchases in the last 14 days" description="Saved sale and purchase receipts will draw this chart automatically." />
@@ -460,6 +461,20 @@ export function OverviewDashboard({
           </div>
         </article>
 
+        <article className="panel overview-panel dashboard-quick-panel">
+          <div className="panel-heading"><div><h3>Quick actions</h3><p>Start common work</p></div></div>
+          <div className="quick-action-grid">
+            <button type="button" onClick={() => onNavigate('sales')}><Plus size={18} /> New sale</button>
+            <button type="button" onClick={() => onNavigate('purchases')}><ShoppingCart size={18} /> New purchase</button>
+            <button type="button" onClick={() => onNavigate('customers')}><Users size={18} /> Customers</button>
+            <button type="button" onClick={() => onNavigate('inventory')}><Boxes size={18} /> Inventory</button>
+            <button type="button" onClick={() => onNavigate('employees')}><CalendarCheck size={18} /> Attendance</button>
+            <button type="button" onClick={() => onNavigate('accounting')}><Wallet size={18} /> Accounting</button>
+            <button type="button" onClick={() => onNavigate('suppliers')}><ShoppingCart size={18} /> Receive stock</button>
+            <button type="button" onClick={() => onNavigate('crm' as PreviewPageId)}><Target size={18} /> Add lead</button>
+            <button type="button" onClick={() => onNavigate('workflow')}><Hammer size={18} /> Custom order</button>
+          </div>
+        </article>
         <article className="panel overview-panel">
           <div className="panel-heading"><div><h3>Needs attention</h3><p>Real balances and open work</p></div></div>
           <div className="attention-list">
@@ -489,7 +504,7 @@ export function OverviewDashboard({
         </article>
       </section>
 
-      <section className="hrms-bottom" aria-label="Activity and quick actions">
+      <section className="hrms-bottom dashboard-bottom-grid" aria-label="Recent activity and announcements">
         <article className="panel overview-panel">
           <div className="panel-heading">
             <div>
@@ -551,17 +566,6 @@ export function OverviewDashboard({
           <EmptyState title="No announcements yet" description="Team announcements will appear here when this module is active. Nothing is posted automatically." />
         </article>
 
-        <article className="panel overview-panel">
-          <div className="panel-heading"><div><h3>Quick actions</h3><p>Start common work</p></div></div>
-          <div className="quick-action-grid">
-            <button type="button" onClick={() => onNavigate('sales')}><Plus size={18} /> New sale</button>
-            <button type="button" onClick={() => onNavigate('purchases')}><ShoppingCart size={18} /> New purchase</button>
-            <button type="button" onClick={() => onNavigate('customers')}><Users size={18} /> Customers</button>
-            <button type="button" onClick={() => onNavigate('inventory')}><Boxes size={18} /> Inventory</button>
-            <button type="button" onClick={() => onNavigate('employees')}><CalendarCheck size={18} /> Attendance</button>
-            <button type="button" onClick={() => onNavigate('accounting')}><Wallet size={18} /> Accounting</button>
-          </div>
-        </article>
       </section>
 
       <section className="panel workflow-strip">

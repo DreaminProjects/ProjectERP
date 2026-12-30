@@ -32,6 +32,9 @@ describe('industry dashboard review', () => {
         purchases_month_npr: '0.00',
         customer_credit_npr: '0.00',
         supplier_credit_npr: '0.00',
+        gross_profit_month_npr: '0.00',
+        low_stock_products: '0',
+        pending_custom_orders: '0',
       } });
       return response({}, 401);
     }));
@@ -81,10 +84,12 @@ describe('industry dashboard review', () => {
     expect(screen.queryByText('Rs 8.42L')).not.toBeInTheDocument();
     const kpiRegion = screen.getByRole('region', { name: 'Key business metrics' });
     expect(within(kpiRegion).getByText('Sales this month')).toBeInTheDocument();
-    expect(within(kpiRegion).getAllByRole('article')).toHaveLength(5);
+    expect(within(kpiRegion).getAllByRole('article')).toHaveLength(8);
     expect(screen.getByRole('heading', { name: 'Sales overview' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'CRM pipeline' })).toBeInTheDocument();
-    expect(within(kpiRegion).getByText('Stocked products')).toBeInTheDocument();
+    expect(within(kpiRegion).getByText('Gross profit')).toBeInTheDocument();
+    expect(within(kpiRegion).getByText('Low-stock items')).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Needs attention' })).toBeInTheDocument();
     expect(screen.queryByText('Choose a business dashboard')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Switch dashboard preview/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Area & quote calculator/ })).not.toBeInTheDocument();

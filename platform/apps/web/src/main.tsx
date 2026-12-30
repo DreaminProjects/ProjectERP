@@ -42,6 +42,7 @@ import './styles/payments.css';
 import './styles/employees.css';
 import './styles/trial-page.css';
 import './styles/responsive.css';
+import './styles/lime-theme.css';
 import { prewarmApi } from './lib/prewarm';
 import { installChunkRecovery, RouteErrorBoundary } from './lib/chunk-recovery';
 
