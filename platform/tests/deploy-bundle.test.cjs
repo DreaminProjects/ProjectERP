@@ -74,10 +74,19 @@ test('render.yaml: one free Singapore docker service, secrets sync:false', () =>
   assert.doesNotMatch(yaml, /BEGIN (RSA )?PRIVATE KEY|gsk_|re_[A-Za-z0-9]{10}/);
 });
 
-test('vercel.json: /api rewrite placeholder, SPA fallback, microphone allowed', () => {
+test('vercel.json: production-only deploys, rewrites, SPA fallback, microphone allowed', () => {
   const config = JSON.parse(fs.readFileSync(path.join(platform, 'apps/web/vercel.json'), 'utf8'));
-  assert.match(config.rewrites[0].destination, /projecterp-api\.onrender\.com\/api/);
-  assert.equal(config.rewrites[1].destination, '/index.html');
+  // Hobby allows 100 deployments/day. Deny every branch (including names
+  // with slashes), then allow only the production branch back. Branch/PR
+  // preview deployments must not consume the quota needed by main.
+  assert.deepEqual(config.git.deploymentEnabled, { '**': false, main: true });
+  // An ignored build still counts as a deployment, so it cannot protect
+  // the daily quota; do not add ignoreCommand as a quota workaround.
+  assert.equal(config.ignoreCommand, undefined);
+  const rewrites = Object.fromEntries(config.rewrites.map((r) => [r.source, r.destination]));
+  assert.match(rewrites['/api/:path*'], /projecterp-api\.onrender\.com\/api/);
+  assert.match(rewrites['/health/:path*'], /projecterp-api\.onrender\.com\/health/);
+  assert.equal(config.rewrites.at(-1).destination, '/index.html');
   const headers = Object.fromEntries(config.headers[0].headers.map((h) => [h.key, h.value]));
   assert.match(headers['Permissions-Policy'], /microphone=\(self\)/);
   assert.match(headers['Content-Security-Policy'], /connect-src 'self'/);
