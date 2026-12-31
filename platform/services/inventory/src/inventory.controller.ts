@@ -29,7 +29,20 @@ interface RequestContext {
 
 interface CatalogProduct {
   id: string;
+  name?: string;
+  base_unit_code?: string;
+  baseUnitCode?: string;
   conversions: { unitCode: string; toBaseFactor: string }[];
+}
+function unitNotConfigured(product: CatalogProduct, lineUnit: string): string {
+  const configured = [...new Map([
+    product.baseUnitCode ?? product.base_unit_code,
+    ...product.conversions.map((unit) => unit.unitCode),
+  ].filter(Boolean).map((unit) => [String(unit).toLowerCase(), String(unit)])).values()];
+  const name = product.name ?? 'This product';
+  return `${name} is configured in ${configured.map((unit) => `"${unit}"`).join(', ')}, `
+    + `but this line uses "${lineUnit}". Change the line unit to ${configured.map((unit) => `"${unit}"`).join(' or ')}, `
+    + `or add "${lineUnit}" as an alternate unit on ${name} in Inventory.`;
 }
 
 interface TransactionLineInput {
@@ -136,7 +149,7 @@ export class InventoryController {
     const conversion = product.conversions.find(
       (unit) => unit.unitCode.toLowerCase() === input.unitCode.toLowerCase(),
     );
-    if (!conversion) throw new BadRequestException('The selected unit is not configured for this product.');
+    if (!conversion) throw new BadRequestException(unitNotConfigured(product, input.unitCode));
 
     const client = await this.database.connect();
     try {
@@ -793,7 +806,7 @@ export class InventoryController {
       const unit = product.conversions.find(
         (conversion) => conversion.unitCode.toLowerCase() === line.unitCode.toLowerCase(),
       );
-      if (!unit) throw new BadRequestException('A transaction line uses a unit not configured for its product.');
+      if (!unit) throw new BadRequestException(unitNotConfigured(product, line.unitCode));
       const calculated = await this.database.query(
         `SELECT ($1::numeric * $2::numeric)::numeric(18, 4)::text AS base_quantity,
                 round($1::numeric * $3::numeric, 2)::numeric(12, 2)::text AS line_total`,

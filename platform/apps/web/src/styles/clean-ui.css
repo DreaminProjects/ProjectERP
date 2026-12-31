@@ -1596,3 +1596,6 @@ html, body { overflow-x: hidden; }
 @media(max-width:900px){.transaction-table-head{display:none}.transaction-form .transaction-line{grid-template-columns:repeat(2,minmax(0,1fr))}.transaction-form .transaction-product-picker{grid-column:span 2}.transaction-sticky-summary{grid-template-columns:1fr 1fr}.transaction-sticky-summary .primary-action{grid-column:span 2}}
 @media(max-width:560px){.transaction-form .transaction-line{grid-template-columns:1fr}.transaction-form .transaction-product-picker{grid-column:auto}.transaction-sticky-summary{bottom:8px;grid-template-columns:1fr 1fr;padding:13px}}
 .portal-notice{padding:12px 14px;border:1px solid #b3edc5;border-radius:12px;background:#f0fcf4;color:#14532d;font-size:14px}
+.assistant-draft-options { display: grid; gap: 8px; margin: 8px 0; }
+.assistant-draft-options > div > span { font-size: 13px; font-weight: 650; }
+.assistant-draft-options .assistant-choices button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 1px; }

@@ -8,12 +8,13 @@ export interface PartyRef { id: string; name: string; partyType: 'customer' | 's
 export interface ProductRef {
   id: string; name: string; sku?: string; baseUnitCode: string;
   salePriceNpr?: string; expectedCostNpr?: string;
+  conversions?: { unitCode: string; toBaseFactor: string }[];
 }
 export interface Candidate { id: string; label: string; score: number }
 export interface ParseResult {
   intent: VoiceIntent; language: 'ne' | 'en' | 'mixed';
   partyName?: string; productQuery?: string; quantity?: number; unitCode?: string;
-  totalNpr?: number; paidNpr?: number; amountNpr?: number;
+  totalNpr?: number; paidNpr?: number; amountNpr?: number; unitExplicit?: boolean;
   unitPriceNpr?: number; amountKind?: 'total' | 'unit' | 'ambiguous';
   direction?: 'received' | 'paid';
   confidence: Record<string, number>; warnings: string[];
@@ -53,9 +54,44 @@ export const NEAR_MISS_ALIASES: Record<string, string[]> = {
 export const isNearMissQuery = (q: string) => Boolean(NEAR_MISS_ALIASES[q.toLowerCase().trim()]);
 const UNITS: Record<string, string> = {
   ota: 'pcs', wata: 'pcs', piece: 'pcs', pieces: 'pcs', pcs: 'pcs', pc: 'pcs',
-  set: 'set', box: 'box', bora: 'bag', bag: 'bag', kg: 'kg', kilo: 'kg',
-  litre: 'ltr', liter: 'ltr', sqft: 'sqft', 'sq.ft': 'sqft', meter: 'm', metre: 'm',
+  set: 'set', sets: 'set', box: 'box', boxes: 'box', bora: 'bag', bag: 'bag', bags: 'bag',
+  kg: 'kg', kilo: 'kg', litre: 'ltr', liter: 'ltr', ltr: 'ltr', sqft: 'sqft', 'sq.ft': 'sqft',
+  meter: 'm', metre: 'm', dozen: 'dozen', sheet: 'sheet', sheets: 'sheet', cft: 'cft',
 };
+const UNIT_SYNONYMS: string[][] = [
+  ['pcs', 'pc', 'piece', 'pieces', 'ota', 'wata', 'unit', 'units'],
+  ['set', 'sets'], ['box', 'boxes'], ['bag', 'bags', 'bora'],
+  ['kg', 'kilo', 'kilogram', 'kilograms'], ['ltr', 'litre', 'liter', 'litres', 'liters'],
+  ['m', 'meter', 'metre', 'meters', 'metres'], ['sqft', 'sq.ft'],
+  ['sheet', 'sheets'], ['dozen'], ['cft'],
+];
+export function configuredUnits(product: ProductRef): string[] {
+  const units = [product.baseUnitCode,
+    ...(product.conversions ?? []).map((conversion) => conversion.unitCode)];
+  return [...new Map(units.filter(Boolean).map((unit) => [unit.toLowerCase(), unit])).values()];
+}
+/**
+ * Resolve a spoken unit against what the product actually supports.
+ * Generic count words (ota/pcs/piece) mean "one of this product", so they
+ * resolve to its configured base unit (e.g. Sofa 4 Head in set, Chair in
+ * piece). A specific alternate (set/box/bag/kg...) is used only when that
+ * unit or an equivalent synonym is configured; otherwise undefined tells
+ * the caller to ask with the configured options instead of dead-ending.
+ */
+export function resolveConfiguredUnit(
+  product: ProductRef, requested?: string, explicit = Boolean(requested),
+): string | undefined {
+  const configured = configuredUnits(product);
+  if (!requested || !explicit) return product.baseUnitCode;
+  const wanted = requested.toLowerCase();
+  const exact = configured.find((unit) => unit.toLowerCase() === wanted);
+  if (exact) return exact;
+  if (UNIT_SYNONYMS[0].includes(wanted)) return product.baseUnitCode;
+  const group = UNIT_SYNONYMS.find((synonyms) => synonyms.includes(wanted));
+  return group
+    ? configured.find((unit) => group.includes(unit.toLowerCase()))
+    : undefined;
+}
 
 export function parseAmount(text: string): number | undefined {
   const tokens = tokenize(text);
@@ -222,7 +258,7 @@ export function parseTranscript(raw: string): ParseResult {
     warnings.push('Party name looks like a supplier, so this is a purchase (kharid), not a sale. Check the card.');
   }
   let quantity = extractQuantity(tokens);
-  const unitCode = tokens.map((t) => UNITS[t]).find(Boolean) ?? 'pcs';
+  const unitCode = tokens.map((t) => UNITS[t]).find(Boolean);
   const productQuery = extractProductQuery(tokens);
   const partyName = extractPartyName(tokens);
   // Amount order: total first, advance/paid second when present.
@@ -264,7 +300,7 @@ export function parseTranscript(raw: string): ParseResult {
       warnings.push(`Rs. ${totalNpr.toLocaleString('en-IN')} total ho ki per piece ho? Confirm garnus.`);
     }
   }
-  return { intent, language, partyName, productQuery, quantity, unitCode,
+  return { intent, language, partyName, productQuery, quantity, unitCode, unitExplicit: Boolean(unitCode),
     totalNpr, paidNpr, unitPriceNpr, amountKind,
     confidence: { intent: intentConfidence, ...confidence }, warnings };
 }
@@ -295,19 +331,26 @@ function extractAmounts(tokens: string[]): number[] {
   return amounts;
 }
 function extractQuantity(tokens: string[]): number | undefined {
+  // Explicit quantity first: "65000 ko sofa kinyo 1 ota" is qty 1, never
+  // the Rs. 65,000 amount. Then number-before-product, then a small
+  // number before an ordinary word ("20 chair").
   for (let i = 0; i < tokens.length; i++) {
     const value = numericToken(tokens[i]);
-    if (value === undefined) continue;
-    // 'chha' is usually the verb "is", only 6 before a unit/product.
+    if (value === undefined || MULTIPLIERS[tokens[i + 1] ?? '']) continue;
     if (tokens[i] === 'chha' && !UNITS[tokens[i + 1] ?? '']
       && !PRODUCT_ALIASES[tokens[i + 1] ?? '']) continue;
-    if (MULTIPLIERS[tokens[i + 1] ?? '']) continue; // amount, not quantity
-    if (UNITS[tokens[i + 1] ?? ''] || PRODUCT_ALIASES[tokens[i + 1] ?? '']) return value;
-    if (value < 1000 && i + 1 < tokens.length && !MULTIPLIERS[tokens[i + 1]]) {
-      // "20 chair" — number directly before a word that is not an amount marker
-      const next = tokens[i + 1];
-      if (!['ma', 'lai', 'advance', 'rs', 'rupees', 'rupaiya'].includes(next)) return value;
-    }
+    if (UNITS[tokens[i + 1] ?? '']) return value;
+  }
+  for (let i = 0; i < tokens.length; i++) {
+    const value = numericToken(tokens[i]);
+    if (value === undefined || MULTIPLIERS[tokens[i + 1] ?? '']) continue;
+    if (PRODUCT_ALIASES[tokens[i + 1] ?? ''] || NEAR_MISS_ALIASES[tokens[i + 1] ?? '']) return value;
+  }
+  for (let i = 0; i < tokens.length; i++) {
+    const value = numericToken(tokens[i]);
+    if (value === undefined || value >= 1000 || MULTIPLIERS[tokens[i + 1] ?? '']) continue;
+    const next = tokens[i + 1];
+    if (next && !['ma', 'lai', 'advance', 'rs', 'rupees', 'rupaiya', 'ko'].includes(next)) return value;
   }
   return undefined;
 }

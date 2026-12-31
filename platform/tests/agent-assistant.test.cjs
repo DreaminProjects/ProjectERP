@@ -51,7 +51,7 @@ function fakeDb() {
     }
     const row = rows.find((x) => x.tenant_id === v[0] && x.id === v[1]);
     if (sql.includes("status='edited'")) {
-      row.payload = JSON.parse(v[2]); row.status = 'edited'; row.edit_count += 1;
+      row.payload = JSON.parse(v[2]); if (v[3]) row.confidence = JSON.parse(v[3]); row.status = 'edited'; row.edit_count += 1;
       return { rowCount: 1, rows: [row] };
     }
     if (sql.includes("status='rejected'")) { row.status = 'rejected'; return { rowCount: 1, rows: [row] }; }
