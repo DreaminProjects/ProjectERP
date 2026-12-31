@@ -15,7 +15,12 @@ export interface DraftLine { productId: string; productName?: string; quantity: 
 export interface Draft {
   id: string; intent: string; status: string; transcript: string; language: string; source?: string;
   confidence?: Record<string, number>;
-  payload: { partyName?: string; newParty?: { name: string }; paidNpr?: string; amountNpr?: string; lines?: DraftLine[]; name?: string; phone?: string; productInterest?: string; expectedAmountNpr?: string };
+  options?: { unitOptions?: string[]; configuredUnit?: string; productName?: string;
+    catalogPriceNpr?: number;
+    parties?: { id: string; name: string; partyType: string }[] };
+  payload: { partyId?: string; partyName?: string; newParty?: { name: string }; acknowledgedParty?: boolean; acknowledgedQuantity?: boolean;
+    paidNpr?: string; amountNpr?: string; lines?: DraftLine[]; name?: string; phone?: string;
+    productInterest?: string; expectedAmountNpr?: string };
   posted_ref?: string | null; error_message?: string; created_at: string;
 }
 interface Candidate { id: string; label: string; score: number }
@@ -29,6 +34,8 @@ export interface ChatMessage {
   needsParty?: { name: string; partyType: string;
     parties: { id: string; name: string; partyType: string }[]; command: string };
   suggestions?: string[];
+  clarification?: { field: string; productName?: string; requestedUnit?: string;
+    options: { label: string; value: string }[]; command: string };
   pendingCommand?: string;
   items?: { label: string; value: string }[];
   summary?: boolean; understanding?: { mode: 'ai' | 'deterministic'; provider?: string };
@@ -126,7 +133,7 @@ export function AssistantChat({ accessToken, embedded = false, onAiStatus }: {
     setMessages((prev) => prev.map((m) => (m.draft?.id === draft.id ? { ...m, draft } : m)));
 
   async function send(command: string, source: 'text' | 'voice',
-    selected?: { selectedProductId?: string; selectedPartyId?: string }) {
+    selected?: { selectedProductId?: string; selectedPartyId?: string; selectedUnitCode?: string }) {
     const text = command.trim();
     if (!text || busy) return;
     if (!selected) {
@@ -148,6 +155,12 @@ export function AssistantChat({ accessToken, embedded = false, onAiStatus }: {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         say(errorMessageFromBody(data, 'Could not understand that. Try one of the examples below.', res.status));
+        return;
+      }
+      if (data.clarification) {
+        say(data.reply || 'Tap one option — nothing is posted yet.',
+          { understanding: data.understanding, pendingCommand: data.pendingCommand,
+            clarification: { ...data.clarification, command: text } });
         return;
       }
       if (data.needsProduct) {
@@ -198,13 +211,17 @@ export function AssistantChat({ accessToken, embedded = false, onAiStatus }: {
     } finally { setBusy(false); }
   }
 
-  async function editLine(draft: Draft, index: number, field: 'quantity' | 'unitPriceNpr', value: string) {
-    const lines = (draft.payload.lines ?? []).map((l, i) => (i === index ? { ...l, [field]: value } : l));
+  async function editDraft(draft: Draft, payload: Draft['payload']) {
     const res = await apiFetchRaw(`/api/v1/inventory/draft-actions/${draft.id}`, {
-      method: 'PATCH', headers, body: JSON.stringify({ payload: { ...draft.payload, lines } }) });
+      method: 'PATCH', headers, body: JSON.stringify({ payload }) });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) { say(errorMessageFromBody(data, 'Edit was not saved. Check the numbers.', res.status)); return; }
     replaceDraft(data.draft);
+  }
+  async function editLine(draft: Draft, index: number,
+    field: 'quantity' | 'unitPriceNpr' | 'unitCode', value: string) {
+    const lines = (draft.payload.lines ?? []).map((l, i) => (i === index ? { ...l, [field]: value } : l));
+    await editDraft(draft, { ...draft.payload, lines });
   }
 
   async function act(draft: Draft, action: 'confirm' | 'reject') {
@@ -319,6 +336,17 @@ export function AssistantChat({ accessToken, embedded = false, onAiStatus }: {
                   ))}
                 </div>
               )}
+              {m.clarification && (
+                <div className="assistant-choices" aria-label={`Choose ${m.clarification.field}`}>
+                  {m.clarification.options.map((option) => (
+                    <button key={option.value} type="button" disabled={busy}
+                      onClick={() => void send(m.clarification!.command, 'text',
+                        { selectedUnitCode: option.value })}>
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              )}
               {m.items && m.items.length > 0 && (
                 <ul className="assistant-answer-list">
                   {m.items.map((item, i) => (
@@ -348,7 +376,9 @@ export function AssistantChat({ accessToken, embedded = false, onAiStatus }: {
               {m.draft && <DraftCard draft={m.draft} busy={busy}
                 onConfirm={() => void act(m.draft!, 'confirm')}
                 onReject={() => void act(m.draft!, 'reject')}
-                onEditLine={(i, f, v) => void editLine(m.draft!, i, f, v)} />}
+                onEditLine={(i, f, v) => void editLine(m.draft!, i, f, v)}
+                onEditDraft={(payload) => void editDraft(m.draft!, payload)}
+                onEditName={() => setInput(m.draft!.transcript)} />}
             </div>
           </div>
         ))}
@@ -467,6 +497,12 @@ function ProductRecovery({ needsProduct, busy, headers, onPick, onEditName }: {
         <label>Unit
           <input placeholder="e.g. piece" value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="Product unit" />
         </label>
+        <div className="assistant-choices" aria-label="Choose product unit">
+          {['piece', 'set', 'box', 'bag', 'kg', 'sqft'].map((option) => (
+            <button key={option} type="button" disabled={busy || creating}
+              aria-pressed={unit === option} onClick={() => setUnit(option)}>{option}</button>
+          ))}
+        </div>
         <label>{isPurchase ? 'Purchase price (NPR per unit)'
           : needsProduct.priceKind === 'catalog' ? 'Sale price (NPR, optional)' : 'Sale price (NPR)'}
           <input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal"
@@ -555,10 +591,12 @@ function PartyRecovery({ needsParty, busy, headers, onPick, onCreated, onEditNam
   );
 }
 
-function DraftCard({ draft, busy, onConfirm, onReject, onEditLine }: {
+function DraftCard({ draft, busy, onConfirm, onReject, onEditLine, onEditDraft, onEditName }: {
   draft: Draft; busy: boolean;
   onConfirm: () => void; onReject: () => void;
-  onEditLine: (index: number, field: 'quantity' | 'unitPriceNpr', value: string) => void;
+  onEditLine: (index: number, field: 'quantity' | 'unitPriceNpr' | 'unitCode', value: string) => void;
+  onEditDraft: (payload: Draft['payload']) => void;
+  onEditName: () => void;
 }) {
   const t = draftTotal(draft);
   const paid = Number(draft.payload.paidNpr ?? draft.payload.amountNpr ?? 0);
@@ -568,7 +606,76 @@ function DraftCard({ draft, busy, onConfirm, onReject, onEditLine }: {
     <article className="assistant-draft" aria-label={`${draft.intent.replace('_', ' ')} draft, ${draft.status}`}>
       <header><strong>{draft.intent.replace('_', ' ')}</strong><span>{draft.status}</span></header>
       {unsure.length > 0 && canEdit && (
-        <p className="assistant-draft-warn">Check carefully: {unsure.map(([k, v]) => `${k} ${Math.round(v * 100)}%`).join(', ')}</p>)}
+        <p className="assistant-draft-warn">Check carefully: {unsure.map(([k, v]) => `${k} ${Math.round(v * 100)}%`).join(', ')}
+          {' '}— tap an option below or edit the card. Confirm stays blocked until quantity/party are chosen.</p>)}
+      {canEdit && draft.payload.lines?.[0] && (
+        <div className="assistant-draft-options">
+          {(draft.confidence?.quantity ?? 1) < 0.8 && (
+            <div>
+              <span>Quantity kati?</span>
+              <div className="assistant-choices" aria-label="Choose quantity">
+                {[1, 2, 3, 5, 10].map((qty) => (
+                  <button key={qty} type="button" disabled={busy}
+                    onClick={() => {
+                      const line = draft.payload.lines![0];
+                      const total = Number(line.quantity) * Number(line.unitPriceNpr);
+                      const lines = draft.payload.lines!.map((item, i) => i === 0
+                        ? { ...item, quantity: String(qty),
+                            unitPriceNpr: String(Math.round((total / qty) * 100) / 100) } : item);
+                      onEditDraft({ ...draft.payload, lines, acknowledgedQuantity: true });
+                    }}>{qty} {draft.payload.lines![0].unitCode}</button>
+                ))}
+              </div>
+            </div>
+          )}
+          {(draft.options?.unitOptions?.length ?? 0) > 1 && (
+            <div>
+              <span>Unit chhannus:</span>
+              <div className="assistant-choices" aria-label="Choose configured unit">
+                {draft.options!.unitOptions!.map((unit) => (
+                  <button key={unit} type="button" disabled={busy}
+                    aria-pressed={draft.payload.lines![0].unitCode === unit}
+                    onClick={() => onEditLine(0, 'unitCode', unit)}>{unit}</button>
+                ))}
+              </div>
+            </div>
+          )}
+          {(draft.confidence?.party ?? 1) < 0.8 && draft.payload.partyName && (
+            <div>
+              <span>Party sahi ho?</span>
+              <div className="assistant-choices" aria-label="Choose party">
+                <button type="button" disabled={busy}
+                  onClick={() => onEditDraft({ ...draft.payload, acknowledgedParty: true })}>
+                  Use {draft.payload.partyName} (new)
+                </button>
+                {(draft.options?.parties ?? []).slice(0, 6).map((party) => (
+                  <button key={party.id} type="button" disabled={busy}
+                    onClick={() => {
+                      const { newParty: _newParty, ...rest } = draft.payload;
+                      onEditDraft({ ...rest, partyId: party.id, partyName: party.name,
+                        acknowledgedParty: true });
+                    }}>{party.name}</button>
+                ))}
+                <button type="button" disabled={busy} onClick={onEditName}>Edit name</button>
+              </div>
+            </div>
+          )}
+          {!(Number(draft.payload.lines[0].unitPriceNpr) > 0) && (
+            <div>
+              <span>Amount chahiyo:</span>
+              <div className="assistant-choices" aria-label="Choose amount">
+                {Boolean(draft.options?.catalogPriceNpr) && (
+                  <button type="button" disabled={busy}
+                    onClick={() => onEditLine(0, 'unitPriceNpr', String(draft.options!.catalogPriceNpr))}>
+                    Use catalog price {money(draft.options!.catalogPriceNpr!)}
+                  </button>
+                )}
+                <button type="button" disabled={busy} onClick={onEditName}>Edit amount and resend</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
       <p className="assistant-draft-party">{draft.payload.partyName || draft.payload.newParty?.name || draft.payload.name || 'Party'}</p>
       {draft.intent === 'create_lead' && <p>Lead{draft.payload.phone ? ` · ${draft.payload.phone}` : ''}{draft.payload.productInterest ? ` · ${draft.payload.productInterest}` : ''}{draft.payload.expectedAmountNpr ? ` · Expected ${money(Number(draft.payload.expectedAmountNpr))}` : ''}</p>}
       {(draft.payload.lines ?? []).map((line, i) => (

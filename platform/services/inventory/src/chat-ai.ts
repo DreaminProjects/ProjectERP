@@ -53,7 +53,7 @@ const MODEL_ENV: Record<ChatProvider, string> = {
   groq: 'CHAT_MODEL_GROQ', gemini: 'CHAT_MODEL_GEMINI', mistral: 'CHAT_MODEL_MISTRAL',
 };
 const ORDER: ChatProvider[] = ['groq', 'gemini', 'mistral'];
-const UNITS = new Set(['pcs', 'set', 'box', 'bag', 'kg', 'ltr', 'sqft', 'm']);
+const UNITS = new Set(['pcs', 'pc', 'piece', 'pieces', 'ota', 'wata', 'set', 'box', 'bag', 'bora', 'kg', 'ltr', 'sqft', 'm', 'dozen', 'sheet', 'cft']);
 const INTENTS = new Set<string>([
   'record_sale', 'record_purchase', 'record_payment', 'check_stock_price',
   'daily_summary', 'check_party_balance', 'general_question', 'unknown',
@@ -331,12 +331,12 @@ export function aiToParseResult(ai: AiUnderstanding, fallback: ParseResult,
     partyName: pick(ai.partyName, fallback.partyName),
     productQuery: pick(ai.productQuery, fallback.productQuery),
     quantity: pick(ai.quantity, fallback.quantity),
-    unitCode: pick(ai.unitCode, fallback.unitCode) ?? 'pcs',
+    unitCode: pick(ai.unitCode, fallback.unitCode), unitExplicit: Boolean(ai.unitCode ?? fallback.unitExplicit),
     totalNpr: guardedTotal ?? (sameIntent ? fallback.totalNpr : undefined),
     paidNpr: guardedPaid ?? (sameIntent ? fallback.paidNpr : undefined),
     amountNpr: guardedAmount ?? (sameIntent ? fallback.amountNpr : undefined),
     direction: pick(ai.direction, fallback.direction),
-    confidence: { intent: ai.confidence },
+    confidence: { ...(sameIntent ? fallback.confidence : {}), intent: ai.confidence },
     warnings,
   };
   if ((result.intent === 'record_sale' || result.intent === 'record_purchase')) {

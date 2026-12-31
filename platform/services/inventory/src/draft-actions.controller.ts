@@ -5,7 +5,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import { InventoryController, InventoryDatabase } from './inventory.controller';
 import { FinanceController } from './finance.controller';
-import { isAmbiguous, isNearMissQuery, matchCandidates, parseQuantityOnly, parseTranscript, ProductRef, tokenize } from './voice-parser';
+import { configuredUnits, isAmbiguous, isNearMissQuery, matchCandidates, parseQuantityOnly, parseTranscript, ProductRef, resolveConfiguredUnit, tokenize } from './voice-parser';
 import {
   aiToParseResult, chatAiConfig, chatAiStatus, ChatRateLimiter,
   deterministicNeedsAi, understandWithAi,
@@ -51,7 +51,7 @@ export class DraftActionsController {
        VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10) RETURNING ${COLUMNS}`,
       [randomUUID(), ctx.tenantId, input.intent, input.source, input.transcript, input.language,
        JSON.stringify(input.payload), JSON.stringify(input.confidence), input.idempotencyKey, ctx.userId]);
-    return { draft: result.rows[0], duplicate: false };
+    return { draft: await this.withDraftOptions(result.rows[0], ctx), duplicate: false };
   }
 
   // Slice 2: parse Nepali/English/mixed text (later: STT transcript) into a
@@ -81,6 +81,8 @@ export class DraftActionsController {
       transcript = `${pendingCommand} jamma`;
     } else if (pendingCommand && /^(per piece|prati|rate|ek ko)/i.test(transcript)) {
       transcript = `${pendingCommand} prati ota`;
+    } else if (pendingCommand && /^\d[\d,]*(\.\d+)?\s*(hajar|hazar|lakh)?$/i.test(transcript)) {
+      transcript = `${pendingCommand} ${transcript.replace(/,/g, '')} ma`;
     }
     // Chatbot (text) and voice assistant share this pipeline; source only
     // records which surface the command came from.
@@ -106,7 +108,8 @@ export class DraftActionsController {
       { mode: 'deterministic' };
     const aiWarnings: string[] = [];
     const isResubmit = typeof input.selectedProductId === 'string'
-      || typeof input.selectedPartyId === 'string';
+      || typeof input.selectedPartyId === 'string'
+      || typeof input.selectedUnitCode === 'string';
     if (!isResubmit && deterministicNeedsAi(deterministic, transcript)) {
       const config = chatAiConfig();
       if (config.enabled && config.providers.some((provider) => provider.apiKey)) {
@@ -151,6 +154,11 @@ export class DraftActionsController {
     }
     const warnings = [...aiWarnings, ...parsed.warnings];
     const confidence = { ...parsed.confidence };
+    if (typeof input.selectedUnitCode === 'string' && input.selectedUnitCode.trim()) {
+      parsed.unitCode = input.selectedUnitCode.trim().toLowerCase();
+      parsed.unitExplicit = true;
+      confidence.unit = 1;
+    }
 
     if (parsed.intent === 'daily_summary') {
       const result = await this.database.query(
@@ -253,13 +261,32 @@ export class DraftActionsController {
       else if (isAmbiguous(candidates)) {
         return { intent: parsed.intent, language: parsed.language, understanding, needsChoice: 'product',
           candidates, parsed, warnings };
+      } else if (candidates[0].score < 0.8 && parsed.intent !== 'check_stock_price') {
+        return { intent: parsed.intent, language: parsed.language, understanding, warnings,
+          reply: `Product match "${candidates[0].label}" is uncertain (${Math.round(candidates[0].score * 100)}%). Tap the correct product — I will not guess.`,
+          needsChoice: 'product', candidates, parsed };
       } else {
         product = products.find((item) => item.id === candidates[0].id);
         confidence.product = candidates[0].score;
-        if (candidates[0].score < 0.8) warnings.push(`Product match "${candidates[0].label}" is uncertain — check before confirming.`);
       }
     }
 
+    // A number inside the matched product name is a model/size, not a
+    // quantity: "Sofa 4 Head 50000 ma" is 1 set unless a unit was spoken.
+    if (product && parsed.quantity !== undefined && !parsed.unitExplicit) {
+      const nameTokens = tokenize(product.name);
+      const spoken = tokenize(transcript);
+      const nameHasQty = nameTokens.includes(String(parsed.quantity));
+      const nameSpoken = nameTokens.every((token) => spoken.includes(token));
+      if (nameHasQty && nameSpoken) {
+        warnings.splice(0, warnings.length,
+          ...warnings.filter((warning) => !warning.includes(`total for ${parsed.quantity}`)));
+        parsed.quantity = 1;
+        confidence.quantity = 0.5;
+        if (parsed.totalNpr !== undefined) parsed.amountKind = 'total';
+        warnings.push(`Quantity not spoken — assumed 1 ${product.baseUnitCode}. Tap a quantity option on the card.`);
+      }
+    }
     if (parsed.intent === 'check_stock_price') {
       if (!product) return { intent: parsed.intent, language: parsed.language, understanding, answer: null, warnings,
         reply: `"${parsed.productQuery ?? 'Product'}" catalog ma chhaina — stock herna mildaina. `
@@ -282,11 +309,14 @@ export class DraftActionsController {
       else if (candidates.length && isAmbiguous(candidates)) {
         return { intent: parsed.intent, language: parsed.language, understanding, needsChoice: 'party',
           candidates, parsed, warnings };
+      } else if (candidates.length && candidates[0].score < 0.8) {
+        return { intent: parsed.intent, language: parsed.language, understanding, warnings,
+          reply: `Party match "${candidates[0].label}" is uncertain (${Math.round(candidates[0].score * 100)}%). Tap the correct ${partyType}, or edit the name.`,
+          needsChoice: 'party', candidates, parsed };
       } else if (candidates.length) {
         party = parties.find((item: any) => item.id === candidates[0].id);
         confidence.party = candidates[0].score;
-        if (candidates[0].score < 0.8) warnings.push(`Party match "${candidates[0].label}" is uncertain — check before confirming.`);
-      } else warnings.push(`"${parsed.partyName}" is new — it will be created when you confirm.`);
+      } else warnings.push(`"${parsed.partyName}" is new — tap "Use ${parsed.partyName}" on the draft card, pick an existing ${partyType}, or edit the name before confirming.`);
     }
 
     if (!isUuid(input.idempotencyKey)) {
@@ -333,6 +363,24 @@ export class DraftActionsController {
           suggestions: ['2 ota', '5 ota', '10 ota'] };
       }
       if (parsed.amountKind === 'ambiguous' && parsed.totalNpr && parsed.quantity > 1) {
+        const catalogUnitPrice = Number(parsed.intent === 'record_purchase'
+          ? product.expectedCostNpr ?? 0 : product.salePriceNpr ?? 0);
+        if (catalogUnitPrice > 0) {
+          const asTotalRate = parsed.totalNpr / parsed.quantity;
+          const totalRatio = Math.max(asTotalRate / catalogUnitPrice, catalogUnitPrice / asTotalRate);
+          const unitRatio = Math.max(parsed.totalNpr / catalogUnitPrice, catalogUnitPrice / parsed.totalNpr);
+          if (totalRatio <= 3 && unitRatio > 10) {
+            parsed.amountKind = 'total';
+            warnings.push(`Rs. ${parsed.totalNpr.toLocaleString('en-IN')} treated as the total for ${parsed.quantity} ${product.baseUnitCode} (catalog price Rs. ${catalogUnitPrice.toLocaleString('en-IN')}).`);
+          } else if (unitRatio <= 3 && totalRatio > 10) {
+            parsed.amountKind = 'unit';
+            parsed.unitPriceNpr = parsed.totalNpr;
+            parsed.totalNpr = parsed.totalNpr * parsed.quantity;
+            warnings.push(`Rs. ${parsed.unitPriceNpr.toLocaleString('en-IN')} treated as per ${product.baseUnitCode} (catalog price Rs. ${catalogUnitPrice.toLocaleString('en-IN')}).`);
+          }
+        }
+      }
+      if (parsed.amountKind === 'ambiguous' && parsed.totalNpr && parsed.quantity > 1) {
         const amt = parsed.totalNpr; const qty = parsed.quantity;
         return { intent: parsed.intent, language: parsed.language, understanding, warnings,
           reply: `Rs. ${amt.toLocaleString('en-IN')} total ho ki per piece ho? `
@@ -341,6 +389,40 @@ export class DraftActionsController {
             + `per piece bhaye total Rs. ${(amt * qty).toLocaleString('en-IN')}. Tap garnus — ahile kei post bhayeko chhaina.`,
           pendingCommand: transcript,
           suggestions: [`Total ${amt} ho`, `Per piece ${amt} ho`] };
+      }
+      const resolvedUnit = resolveConfiguredUnit(product, parsed.unitCode, parsed.unitExplicit);
+      if (!resolvedUnit) {
+        const options = configuredUnits(product);
+        return { intent: parsed.intent, language: parsed.language, understanding, warnings,
+          reply: `${product.name} is configured in ${options.map((unit) => `"${unit}"`).join(', ')}, `
+            + `but you said "${parsed.unitCode}". Tap a configured unit — nothing is posted yet. `
+            + `To use "${parsed.unitCode}", first add it as an alternate unit on ${product.name}.`,
+          clarification: { field: 'unit', productName: product.name,
+            requestedUnit: parsed.unitCode, options: options.map((unit) => ({
+              label: `${parsed.quantity} ${unit}`, value: unit })) },
+          pendingCommand: transcript };
+      }
+      if (parsed.unitExplicit && parsed.unitCode
+        && parsed.unitCode.toLowerCase() !== resolvedUnit.toLowerCase()) {
+        warnings.push(`${product.name} uses "${resolvedUnit}", so ${parsed.quantity} ${parsed.unitCode} was recorded as ${parsed.quantity} ${resolvedUnit}.`);
+      }
+      confidence.unit = confidence.unit ?? (parsed.unitExplicit ? 0.9 : 1);
+      const catalogPrice = Number(parsed.intent === 'record_purchase'
+        ? product.expectedCostNpr ?? 0 : product.salePriceNpr ?? 0);
+      if (parsed.totalNpr === undefined && parsed.unitPriceNpr === undefined && !catalogPrice) {
+        return { intent: parsed.intent, language: parsed.language, understanding, warnings,
+          reply: `${product.name} ko amount kati ho? Total bhannus — jastai "50 hajar ma" wa "50000 ma". Ahile kei post bhayeko chhaina.`,
+          pendingCommand: transcript,
+          suggestions: ['50 hajar ma', '15 hajar ma', '10 hajar ma'] };
+      }
+      if (!party && !parsed.partyName
+        && (parsed.intent === 'record_purchase' || (parsed.paidNpr ?? 0) < (parsed.totalNpr ?? catalogPrice * parsed.quantity))) {
+        return { intent: parsed.intent, language: parsed.language, understanding, warnings,
+          reply: parsed.intent === 'record_purchase'
+            ? 'Supplier ko naam bhannus, wa list bata chhannus — udharo supplier bina post hudaina.'
+            : 'Customer ko naam bhannus, wa list bata chhannus — udharo customer bina post hudaina.',
+          needsParty: { name: '', partyType,
+            parties: parties.map((item: any) => ({ id: item.id, name: item.name, partyType: item.partyType })) } };
       }
       const unitPrice = parsed.unitPriceNpr ?? (parsed.totalNpr
         ? Math.round((parsed.totalNpr / parsed.quantity) * 100) / 100
@@ -353,14 +435,15 @@ export class DraftActionsController {
         reference: source, warehouseCode: 'MAIN',
         paidNpr: String(parsed.paidNpr ?? 0),
         lines: [{ productId: product.id, productName: product.name,
-          quantity: String(parsed.quantity), unitCode: parsed.unitCode ?? product.baseUnitCode,
+          quantity: String(parsed.quantity), unitCode: resolvedUnit,
           unitPriceNpr: String(unitPrice) }],
       };
     }
-    const created = await this.create({ intent: parsed.intent, source,
+    const created: any = await this.create({ intent: parsed.intent, source,
       transcript, language: parsed.language, confidence, warnings,
       idempotencyKey: input.idempotencyKey, payload }, t, u, p);
-    return { intent: parsed.intent, language: parsed.language, understanding, warnings, ...created };
+    return { intent: parsed.intent, language: parsed.language, understanding, warnings,
+      ...created, draft: await this.withDraftOptions(created.draft, ctx, parties) };
   }
 
   // Agent-route handling: conversation replies, read-only answers computed
@@ -452,9 +535,18 @@ export class DraftActionsController {
       }
       case 'confirm_draft': case 'cancel_draft': {
         if (!pendingDraftId) return { ...base, ...clarify(route.language), answer: null };
-        const result: any = route.intent === 'confirm_draft'
-          ? await this.confirm(pendingDraftId, t, u, p)
-          : await this.reject(pendingDraftId, t, u, p);
+        let result: any;
+        try {
+          result = route.intent === 'confirm_draft'
+            ? await this.confirm(pendingDraftId, t, u, p)
+            : await this.reject(pendingDraftId, t, u, p);
+        } catch (error) {
+          if (route.intent !== 'confirm_draft') throw error;
+          const draft = await this.withDraftOptions(await this.find(ctx.tenantId, pendingDraftId), ctx);
+          return { ...base, draft,
+            reply: error instanceof Error ? error.message : 'Draft check garnus.',
+            suggestions: ['1 ota', '2 ota', `Use ${draft.payload.partyName ?? 'party'}`] };
+        }
         return { ...base, draft: result.draft,
           reply: route.intent === 'confirm_draft'
             ? `Huncha — posted. Reference ${result.draft.posted_ref ?? ''}.`
@@ -488,6 +580,7 @@ export class DraftActionsController {
             `SELECT id, name FROM account_parties WHERE tenant_id=$1 AND active`,
             [ctx.tenantId])).rows;
           const match = matchCandidates(route.edit.value, parties)[0];
+          payload.acknowledgedParty = true;
           if (match && match.score >= 0.8) {
             payload.partyId = match.id; delete payload.newParty; payload.partyName = match.label;
           } else {
@@ -524,7 +617,7 @@ export class DraftActionsController {
       intent: parsed.intent,
       partyName: parsed.partyName,
       quantity: parsed.quantity,
-      unitCode: parsed.unitCode ?? 'pcs',
+      unitCode: parsed.unitCode && !['pcs','pc','piece','pieces','ota','wata'].includes(parsed.unitCode) ? parsed.unitCode : 'piece',
       totalNpr: parsed.totalNpr,
       unitPriceNpr,
       priceKind: isPurchase ? 'purchase' : 'sale',
@@ -546,9 +639,13 @@ export class DraftActionsController {
       const data: any = await response.json();
       return (data.products ?? []).map((row: any) => ({
         id: row.id, name: row.name, sku: row.sku,
-        baseUnitCode: row.baseUnitCode ?? row.base_unit_code ?? 'pcs',
+        baseUnitCode: row.baseUnitCode ?? row.base_unit_code ?? 'piece',
         salePriceNpr: row.salePriceNpr ?? row.sale_price_npr,
         expectedCostNpr: row.expectedCostNpr ?? row.expected_cost_npr,
+        conversions: Array.isArray(row.conversions) ? row.conversions
+          .filter((unit: any) => typeof unit?.unitCode === 'string')
+          .map((unit: any) => ({ unitCode: unit.unitCode,
+            toBaseFactor: String(unit.toBaseFactor ?? '1') })) : [],
       }));
     } catch { return []; }
   }
@@ -572,14 +669,14 @@ export class DraftActionsController {
     const result = await this.database.query(
       `SELECT ${COLUMNS} FROM draft_actions WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 100`,
       [ctx.tenantId]);
-    return { drafts: result.rows };
+    return { drafts: await Promise.all(result.rows.map((draft: any) => this.withDraftOptions(draft, ctx))) };
   }
 
   @Get(':id')
   async get(@Param('id') id: string, @Headers('x-tenant-id') t?: string,
     @Headers('x-user-permissions') p?: string) {
     const ctx = getContext(t, undefined, p);
-    return { draft: await this.find(ctx.tenantId, id) };
+    return { draft: await this.withDraftOptions(await this.find(ctx.tenantId, id), ctx) };
   }
 
   @Patch(':id')
@@ -590,14 +687,21 @@ export class DraftActionsController {
     requireIntentPermission(ctx, draft.intent);
     assertEditable(draft.status);
     const payload = validatePayload(draft.intent, asObject(body).payload);
+    await this.validateDraftUnits(payload, ctx, true);
+    const confidence = { ...(draft.confidence ?? {}) };
+    const oldLine = draft.payload?.lines?.[0]; const newLine = (payload.lines as any[])?.[0];
+    if ((payload as any).acknowledgedQuantity || (newLine && oldLine && String(newLine.quantity) !== String(oldLine.quantity))) confidence.quantity = 1;
+    if (newLine && oldLine && String(newLine.unitCode) !== String(oldLine.unitCode)) confidence.unit = 1;
+    if (newLine && Number(newLine.unitPriceNpr) > 0) confidence.total = Math.max(confidence.total ?? 0, 0.9);
+    if ((payload as any).partyId || (payload as any).acknowledgedParty) confidence.party = 1;
     const result = await this.database.query(
-      `UPDATE draft_actions SET payload=$3::jsonb, status='edited', edit_count=edit_count+1,
+      `UPDATE draft_actions SET payload=$3::jsonb, confidence=$4::jsonb, status='edited', edit_count=edit_count+1,
          error_message='', updated_at=now()
        WHERE tenant_id=$1 AND id=$2 AND status IN ('proposed','edited','failed')
        RETURNING ${COLUMNS}`,
-      [ctx.tenantId, id, JSON.stringify(payload)]);
+      [ctx.tenantId, id, JSON.stringify(payload), JSON.stringify(confidence)]);
     if (!result.rowCount) throw new ConflictException('Draft can no longer be edited.');
-    return { draft: result.rows[0] };
+    return { draft: await this.withDraftOptions(result.rows[0], ctx) };
   }
 
   @Post(':id/reject')
@@ -624,6 +728,28 @@ export class DraftActionsController {
     requireIntentPermission(ctx, draft.intent);
     if (draft.status === 'posted') return { draft, duplicate: true };
     assertEditable(draft.status, true);
+    if (draft.intent === 'record_sale' || draft.intent === 'record_purchase') {
+      const repaired = await this.validateDraftUnits(draft.payload, ctx, true);
+      if (repaired) {
+        draft.payload = repaired;
+        await this.database.query(
+          `UPDATE draft_actions SET payload=$3::jsonb, error_message='', updated_at=now()
+           WHERE tenant_id=$1 AND id=$2`, [ctx.tenantId, id, JSON.stringify(repaired)]);
+      }
+      const unsure = Object.entries(draft.confidence ?? {})
+        .filter(([field, value]: [string, any]) => ['quantity', 'party'].includes(field) && Number(value) < 0.8)
+        .map(([field]) => field);
+      const zeroPrice = (draft.payload.lines ?? []).some((line: any) => !(Number(line.unitPriceNpr) > 0));
+      if (unsure.length || zeroPrice) {
+        const choices = [
+          ...(unsure.includes('quantity') ? ['quantity (tap 1, 2, 3, 5 or edit it)'] : []),
+          ...(unsure.includes('party') ? [`party (tap "Use ${draft.payload.partyName ?? 'this name'}", pick an existing party, or edit the name)`] : []),
+          ...(zeroPrice ? ['amount (enter a unit price above zero)'] : []),
+        ];
+        throw new BadRequestException(
+          `Check ${choices.join(' and ')} on the draft card before confirming. Nothing was posted.`);
+      }
+    }
     await this.database.query(
       `UPDATE draft_actions SET status='confirmed', confirmed_by=$3, updated_at=now()
        WHERE tenant_id=$1 AND id=$2`, [ctx.tenantId, id, ctx.userId]);
@@ -632,7 +758,7 @@ export class DraftActionsController {
       const result = await this.database.query(
         `UPDATE draft_actions SET status='posted', posted_ref=$3, error_message='', updated_at=now()
          WHERE tenant_id=$1 AND id=$2 RETURNING ${COLUMNS}`, [ctx.tenantId, id, postedRef]);
-      return { draft: result.rows[0], duplicate: false };
+      return { draft: await this.withDraftOptions(result.rows[0], ctx), duplicate: false };
     } catch (error) {
       const message = error instanceof Error ? error.message.slice(0, 500) : 'Posting failed.';
       await this.database.query(
@@ -672,6 +798,63 @@ export class DraftActionsController {
     const body = { ...draft.payload, idempotencyKey: draft.id };
     const result: any = await this.inventory.createTransaction(type, body, t, u, p);
     return result.transaction.id as string;
+  }
+
+  private async withDraftOptions(draft: any, ctx: Ctx, knownParties?: any[]) {
+    if (!draft || !['record_sale', 'record_purchase'].includes(draft.intent)) return draft;
+    const products = await this.catalogProducts(ctx).catch(() => []);
+    const line = draft.payload?.lines?.[0];
+    const product = products.find((item) => item.id === line?.productId);
+    const partyType = draft.intent === 'record_purchase' ? 'supplier' : 'customer';
+    let parties = knownParties;
+    if (!parties) {
+      parties = (await this.database.query(
+        `SELECT id, name, party_type AS "partyType" FROM account_parties
+         WHERE tenant_id=$1 AND active AND party_type=$2 ORDER BY lower(name) LIMIT 12`,
+        [ctx.tenantId, partyType]).catch(() => ({ rows: [] }))).rows;
+    }
+    return { ...draft, options: {
+      unitOptions: product ? configuredUnits(product) : line?.unitCode ? [line.unitCode] : [],
+      configuredUnit: product?.baseUnitCode,
+      catalogPriceNpr: product ? Number(draft.intent === 'record_purchase' ? product.expectedCostNpr ?? 0 : product.salePriceNpr ?? 0) : undefined,
+      productName: product?.name ?? line?.productName,
+      parties: parties.slice(0, 12).map((item: any) => ({
+        id: item.id, name: item.name, partyType: item.partyType ?? partyType })),
+    } };
+  }
+
+  /** Validate draft line units against the catalog before edit/confirm.
+   * Generic count words and synonyms are repaired to the configured unit
+   * (fixes already-failed drafts); a truly unconfigured unit gets a plain
+   * error naming product, configured units, line unit and the fix. */
+  private async validateDraftUnits(payload: any, ctx: Ctx, repair: boolean) {
+    if (!Array.isArray(payload?.lines)) return undefined;
+    const products = await this.catalogProducts(ctx);
+    if (!products.length) return undefined; // catalog down: posting layer still validates
+    let changed = false;
+    const lines = payload.lines.map((line: any) => {
+      const product = products.find((item) => item.id === line.productId);
+      if (!product) {
+        throw new BadRequestException(
+          `"${line.productName || 'Product'}" is no longer in the catalog. Pick an existing product on the draft card, or create it again before confirming.`);
+      }
+      const resolved = resolveConfiguredUnit(product, line.unitCode, true);
+      if (!resolved) {
+        const options = configuredUnits(product);
+        throw new BadRequestException(
+          `${product.name} is configured in ${options.map((unit) => `"${unit}"`).join(', ')}, `
+          + `but this draft line uses "${line.unitCode}". Tap a configured unit on the draft card `
+          + `(${options.join(', ')}), or add "${line.unitCode}" as an alternate unit on ${product.name} in Inventory. Nothing was posted.`);
+      }
+      if (resolved !== line.unitCode) changed = true;
+      return { ...line, productName: product.name, unitCode: resolved };
+    });
+    if (changed && repair) {
+      payload.lines = lines;
+      return payload;
+    }
+    if (changed) payload.lines = lines;
+    return changed ? payload : undefined;
   }
 
   private async find(tenantId: string, id: string) {
@@ -758,6 +941,8 @@ export function validatePayload(intent: DraftIntent, value: unknown): Record<str
     reference: readText(payload.reference ?? '', 'Reference', 120, true),
     warehouseCode: payload.warehouseCode === undefined ? 'MAIN' : readText(payload.warehouseCode, 'Warehouse code', 40),
     paidNpr: payload.paidNpr === undefined ? '0' : readDecimal(payload.paidNpr, 'Amount paid', 2, true),
+     ...(payload.acknowledgedParty === true ? { acknowledgedParty: true } : {}),
+    ...(payload.acknowledgedQuantity === true ? { acknowledgedQuantity: true } : {}),
     lines,
   };
 }

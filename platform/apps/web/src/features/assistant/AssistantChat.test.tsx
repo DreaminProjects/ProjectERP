@@ -254,4 +254,55 @@ describe('AssistantChat (chatbot + voice surface)', () => {
     expect(screen.getByRole('button', { name: /Ram \(customer\)/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Create & continue/ })).toBeTruthy();
   });
+
+  it('Hari Sofa set draft shows quantity/party options and patches choices', async () => {
+    const hariDraft = { ...draft, confidence: { party: 0.6, quantity: 0.5 },
+      options: { unitOptions: ['set'], configuredUnit: 'set',
+        parties: [{ id: 'p1', name: 'Ram', partyType: 'customer' }] },
+      payload: { partyName: 'Hari', newParty: { name: 'Hari' }, paidNpr: '0', lines: [
+        { productId: 'sofa', productName: 'Sofa 4 Head', quantity: '1',
+          unitCode: 'set', unitPriceNpr: '50000' }] } };
+    const calls = mockFetch((url, init) => {
+      const b = base(url); if (b) return b;
+      if (url.endsWith('/parse')) return { intent: 'record_sale', draft: hariDraft, warnings: [] };
+      if (init?.method === 'PATCH') {
+        const body = JSON.parse(init.body);
+        return { draft: { ...hariDraft, payload: body.payload,
+          confidence: { party: body.payload.acknowledgedParty ? 1 : 0.6,
+            quantity: body.payload.acknowledgedQuantity ? 1 : 0.5 } } };
+      }
+      return {};
+    });
+    render(<AssistantChat accessToken="token" />);
+    fireEvent.change(screen.getByLabelText('Message the assistant'),
+      { target: { value: 'Hari lai Sofa 4 Head 50000 ma becheko' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+    expect(await screen.findByText(/Quantity kati/)).toBeTruthy();
+    expect(screen.getAllByText(/Sofa 4 Head/).length).toBeGreaterThan(1);
+    fireEvent.click(screen.getByRole('button', { name: '1 set' }));
+    await waitFor(() => expect(calls.some((c) => c.body?.payload?.acknowledgedQuantity)).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: /Use Hari \(new\)/ }));
+    await waitFor(() => expect(calls.some((c) => c.body?.payload?.acknowledgedParty)).toBe(true));
+  });
+
+  it('unconfigured unit clarification resubmits selected configured unit', async () => {
+    let parses = 0;
+    const calls = mockFetch((url) => {
+      const b = base(url); if (b) return b;
+      parses += 1;
+      return parses === 1
+        ? { intent: 'record_sale', warnings: [],
+            reply: 'Chair is configured in "piece", "dozen", but you said "box". Tap a configured unit.',
+            clarification: { field: 'unit', productName: 'Chair', requestedUnit: 'box',
+              options: [{ label: '2 piece', value: 'piece' }, { label: '2 dozen', value: 'dozen' }] } }
+        : { intent: 'record_sale', draft, warnings: [] };
+    });
+    render(<AssistantChat accessToken="token" />);
+    fireEvent.change(screen.getByLabelText('Message the assistant'),
+      { target: { value: 'Ram lai 2 box chair 15000 ma becheko' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send/ }));
+    fireEvent.click(await screen.findByRole('button', { name: '2 piece' }));
+    await waitFor(() => expect(screen.getByText(/Draft ready/)).toBeTruthy());
+    expect(calls.filter((c) => c.url.endsWith('/parse'))[1].body.selectedUnitCode).toBe('piece');
+  });
 });

@@ -250,6 +250,11 @@ test('acceptance: buyer-subject sale draft -> confirm posts sales record; cancel
           const row = drafts.get(v[1]);
           return row ? { rowCount: 1, rows: [row] } : { rowCount: 0, rows: [] };
         }
+        if (sql.includes("status='edited'")) {
+          const row = drafts.get(v[1]); row.payload = JSON.parse(v[2]);
+          if (v[3]) row.confidence = JSON.parse(v[3]); row.status = 'edited';
+          return { rowCount: 1, rows: [row] };
+        }
         if (sql.includes("SET status='confirmed'")) {
           drafts.get(v[1]).status = 'confirmed'; return { rowCount: 1, rows: [] };
         }
@@ -286,6 +291,10 @@ test('acceptance: buyer-subject sale draft -> confirm posts sales record; cancel
       assert.equal(salesRecords.length, 0); // zero unconfirmed postings
 
       if (source === 'text') {
+        // Quantity was assumed (50%): user taps the "1 pcs" option first.
+        await controller.edit(result.draft.id,
+          { payload: { ...result.draft.payload, acknowledgedQuantity: true } },
+          tenant, user, perms);
         const confirmed = await controller.confirm(result.draft.id, tenant, user, perms);
         assert.equal(confirmed.draft.status, 'posted');
         assert.equal(salesRecords.length, 1);
